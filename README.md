@@ -14,11 +14,18 @@ npm run build      # typecheck + production build to dist/
 | --- | --- |
 | `src/config.ts` | **All balance numbers** (GDD values marked `[GDD]`) and map layout |
 | `src/state.ts` | Game state, plots, derived values, canonical snapshot |
-| `src/sim.ts` | Simulation: energy, waves/phases, construction, research, disasters, collapse |
+| `src/sim.ts` | Simulation: energy, waves/phases, construction, research, disasters, injuries, collapse |
+| `src/people.ts` | Individual people: jobs, walking, taking cover, shelter/clinic capacity, defense coverage, injuries |
+| `src/report.ts` | Event reports: scoring, prosperity, lessons, shareable PNG card |
+| `src/save.ts` | Save slots, autosave, JSON export/import |
 | `src/bots.ts` | Co-op bot allies |
 | `src/render.ts` | Canvas 2D map, camera (pan/zoom/pinch), buildings, disaster FX |
 | `src/theme.ts` | Graphics / Dev theme (asset modes, colors, layers), persisted to localStorage |
-| `src/ui.ts` | HUD, forecast, Build / Research / Log / Debug / Graphics panels |
+| `src/ui.ts` | HUD + info panels, forecast, menu (saves), report modal, Build / Research / Reports / Log / Debug / Graphics panels |
 | `src/i18n.ts` | English + Spanish strings |
+| `src/three/world.ts` | 3D overview (Three.js, display-only): syncs buildings, people, drones, coverage domes, scan beams, risk holograms; tap a sector to open the map |
+| `src/three/terrain.ts` | Height field (mesa, raised center, river basin), sky, clouds, mountains |
+| `src/three/models.ts` | Procedural low-poly building models, scaffolding, rubble, drones |
+| `src/three/fx.ts` | Disaster effects (meteors, lightning, flood water, cracks, rain/snow/embers/dust) and lighting mood |
 
 `window.hs.state` exposes the live state in the browser console.

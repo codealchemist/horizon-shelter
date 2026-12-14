@@ -1,0 +1,670 @@
+// The 3D overview: a display-only isometric-style view of the whole city.
+// It reads the game state every frame and never changes it. The only input it
+// handles is a tap on a sector, which the UI turns into "open the map there".
+import * as THREE from 'three';
+import { OutlineEffect } from 'three/examples/jsm/effects/OutlineEffect.js';
+import { Line2 } from 'three/examples/jsm/lines/Line2.js';
+import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
+import { DISASTER_DEFS, DisasterId, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, WORLD } from '../config';
+import { droneTargets } from '../bots';
+import { t } from '../i18n';
+import { defenseRadius } from '../people';
+import { activeEvents, forecast } from '../sim';
+import { Building, GameState, hpFrac, isBuilt, plotOf, sectorAt } from '../state';
+import { DisasterFX, glowSprite, glowTexture } from './fx';
+import { glow, LIGHT_OFF, makeDrone, makeModel, makeRubble, makeScaffold, Model } from './models';
+import { buildClouds, buildMountains, buildSky, buildTerrain, heightAt, OX, OZ, padHeight } from './terrain';
+
+export type Quality = 'high' | 'low';
+
+interface Entry { b: Building; model: Model; scaffold: THREE.Group | null; root: THREE.Group; smokeT: number; tilt: number }
+interface Holo { sector: SectorId; fence: THREE.Mesh; mat: THREE.ShaderMaterial; outline: Line2 }
+
+const DRONE_COLORS = ['#4ee1c1', '#ffb347', '#ff6b9d'];
+const MAX_PEOPLE = 220;
+/** Models are drawn a bit larger than their plot so they read from the overview camera. */
+const MODEL_SCALE = 1.3;
+/** People are exaggerated so you can still tell who is outside from far away. */
+const PERSON_SCALE = 1.8;
+const PAD_GEO = new THREE.CylinderGeometry(PLOT_SIZE * 0.47, PLOT_SIZE * 0.5, 6, 8);
+const PAD_MAT = new THREE.MeshLambertMaterial({ color: '#7d786c' });
+
+export class World3D {
+  readonly canvas: HTMLCanvasElement;
+  private renderer: THREE.WebGLRenderer;
+  private outline: OutlineEffect;
+  private scene = new THREE.Scene();
+  private camera = new THREE.PerspectiveCamera(24, 1, 10, 16000);
+  private camBase = new THREE.Vector3();
+  private camTarget = new THREE.Vector3(0, 20, -40);
+  private sun = new THREE.DirectionalLight('#fff0d4', 2.3);
+  private hemi = new THREE.HemisphereLight('#c9d6e3', '#6b5a45', 1.15);
+  private sky = buildSky();
+  private clouds = buildClouds();
+  private fx: DisasterFX;
+  private resolution = new THREE.Vector2(1, 1);
+  private entries = new Map<string, Entry>();
+  private ruins = new Map<string, { g: THREE.Group; wave: number }>();
+  private people: THREE.InstancedMesh;
+  private rings: THREE.InstancedMesh;
+  private disp = new Map<number, THREE.Vector3>();
+  private drones: THREE.Group[] = [];
+  private domes = new Map<string, THREE.Mesh>();
+  private domeMat: THREE.ShaderMaterial;
+  private beams = new Map<string, THREE.Mesh>();
+  private beamMat: THREE.ShaderMaterial;
+  private holos: Holo[] = [];
+  private hoverLines = new Map<SectorId, Line2[]>();
+  private labels = new Map<string, HTMLElement>();
+  private smoke: THREE.Points;
+  private smokeState: { p: THREE.Vector3; v: THREE.Vector3; life: number }[] = [];
+  private fire: THREE.Sprite[] = [];
+  private dummy = new THREE.Object3D();
+  private clock = 0;
+  private fxLevel = 0;
+  private alertLevel = 0;
+  private hover: SectorId | null = null;
+  private quality: Quality = 'high';
+  private ready = false;
+
+  onSectorTap: (sector: SectorId, x: number, y: number) => void = () => {};
+
+  constructor(canvas: HTMLCanvasElement, private labelLayer: HTMLElement, private getPreviewFx: () => DisasterId[]) {
+    this.canvas = canvas;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.outline = new OutlineEffect(this.renderer, { defaultThickness: 0.0042, defaultColor: [0.09, 0.07, 0.06], defaultAlpha: 0.9 });
+
+    const sc = this.scene;
+    sc.fog = new THREE.FogExp2('#aeb8b6', 0.00011);
+    sc.add(this.sky.mesh, buildMountains(), this.clouds, this.hemi);
+    const terrain = buildTerrain();
+    sc.add(terrain);
+
+    this.sun.position.set(-1000, 950, -250);
+    this.sun.target.position.set(0, 0, 0);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    const sh = this.sun.shadow.camera;
+    sh.left = -1050; sh.right = 1050; sh.top = 900; sh.bottom = -900; sh.near = 100; sh.far = 3200;
+    this.sun.shadow.bias = -0.0008;
+    this.sun.shadow.normalBias = 1.2;
+    sc.add(this.sun, this.sun.target);
+
+    this.fx = new DisasterFX(this.resolution);
+    sc.add(this.fx.group);
+
+    // people: small capsule figures
+    const body = new THREE.CylinderGeometry(2.6, 3.4, 10, 6).translate(0, 5, 0);
+    const head = new THREE.SphereGeometry(2.8, 6, 4).translate(0, 12.5, 0);
+    const personGeo = mergeGeos(body, head);
+    const pm = new THREE.MeshLambertMaterial({ color: '#ffffff' });
+    pm.userData.outlineParameters = { visible: false };
+    this.people = new THREE.InstancedMesh(personGeo, pm, MAX_PEOPLE);
+    this.people.castShadow = true;
+    this.people.frustumCulled = false;
+    this.people.setColorAt(0, new THREE.Color('#fff'));
+    sc.add(this.people);
+    const rm = new THREE.MeshBasicMaterial({ color: '#ff4646', transparent: true, opacity: 0.8, depthWrite: false });
+    rm.userData.outlineParameters = { visible: false };
+    this.rings = new THREE.InstancedMesh(new THREE.TorusGeometry(9, 1.4, 4, 16).rotateX(Math.PI / 2), rm, MAX_PEOPLE);
+    this.rings.frustumCulled = false;
+    sc.add(this.rings);
+
+    this.domeMat = new THREE.ShaderMaterial({
+      uniforms: { color: { value: new THREE.Color('#5ff0ff') }, opacity: { value: 0.55 }, time: { value: 0 } },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      vertexShader: `varying vec3 vN; varying vec3 vV; varying float vY;
+        void main(){ vec4 wp = modelMatrix * vec4(position,1.0); vY = position.y;
+          vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - wp.xyz);
+          gl_Position = projectionMatrix * viewMatrix * wp; }`,
+      fragmentShader: `uniform vec3 color; uniform float opacity; uniform float time; varying vec3 vN; varying vec3 vV; varying float vY;
+        void main(){ float f = pow(1.0 - abs(dot(vN, vV)), 2.5);
+          float hex = step(0.92, fract(vY * 6.0 - time * 0.4));
+          gl_FragColor = vec4(color, (f * 0.6 + hex * 0.08) * opacity); }`,
+    });
+    this.domeMat.userData.outlineParameters = { visible: false };
+    this.beamMat = new THREE.ShaderMaterial({
+      uniforms: { color: { value: new THREE.Color('#6ff5ff') }, opacity: { value: 0.3 } },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      vertexShader: `varying float vT; void main(){ vT = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+      fragmentShader: `uniform vec3 color; uniform float opacity; varying float vT; void main(){ gl_FragColor = vec4(color, pow(vT, 1.6) * opacity); }`,
+    });
+    this.beamMat.userData.outlineParameters = { visible: false };
+
+    // smoke from damaged buildings
+    const n = 360;
+    const sp = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { this.smokeState.push({ p: new THREE.Vector3(), v: new THREE.Vector3(), life: 0 }); sp[i * 3 + 1] = -999; }
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
+    this.smoke = new THREE.Points(sg, new THREE.PointsMaterial({ color: '#3b3733', size: 30, map: glowTexture(), transparent: true, opacity: 0.55, depthWrite: false }));
+    this.smoke.frustumCulled = false;
+    sc.add(this.smoke);
+    for (let i = 0; i < 12; i++) { const f = glowSprite('#ff7a2e', 50, 0.85); f.visible = false; sc.add(f); this.fire.push(f); }
+
+    this.buildHolograms();
+    this.buildSectorUi();
+    this.bindInput();
+    new ResizeObserver(() => this.resize()).observe(canvas);
+    this.resize();
+    this.setQuality('high');
+    this.ready = true;
+  }
+
+  // ── Setup ─────────────────────────────────────────────────────────────────
+
+  setQuality(q: Quality) {
+    this.quality = q;
+    this.renderer.shadowMap.enabled = q === 'high';
+    this.sun.castShadow = q === 'high';
+    this.scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; });
+    this.resize();
+  }
+
+  resize() {
+    const r = this.canvas.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, this.quality === 'high' ? 2 : 1);
+    this.renderer.setPixelRatio(dpr);
+    this.renderer.setSize(r.width, r.height, false);
+    this.resolution.set(r.width * dpr, r.height * dpr);
+    this.camera.aspect = r.width / r.height;
+    this.fitCamera();
+  }
+
+  /** Back the camera off until the whole play area fits the canvas. */
+  private fitCamera() {
+    const dir = new THREE.Vector3(-0.13, 0.52, 0.84).normalize();
+    const corners: THREE.Vector3[] = [];
+    for (const x of [-OX, OX]) for (const z of [-OZ, OZ]) for (const y of [0, 120]) corners.push(new THREE.Vector3(x, y, z));
+    // Find the closest camera (and the target offset) that keeps the whole play area in view,
+    // leaving the top of the frame for the sky.
+    // On tall (portrait) screens let the outer edges crop so the city isn't tiny; the map has the detail.
+    const sideCrop = this.camera.aspect < 1 ? 1 + (1 - this.camera.aspect) * 1.1 : 1;
+    const fits = (tz: number, dist: number) => {
+      this.camTarget.set(0, 20, tz);
+      this.camera.position.copy(this.camTarget).addScaledVector(dir, dist);
+      this.camera.lookAt(this.camTarget);
+      this.camera.updateMatrixWorld();
+      this.camera.updateProjectionMatrix();
+      // the two front corners are bare Lowlands edge: they may crop slightly
+      return corners.every((c) => { const p = c.clone().project(this.camera); return Math.abs(p.x) < (c.z > 0 ? 1.1 : 0.98) * sideCrop && p.y > -0.96 && p.y < 0.66; });
+    };
+    let best = { tz: 0, dist: 6000 };
+    for (let tz = -400; tz <= 400; tz += 25) {
+      let lo = 600, hi = best.dist;
+      if (!fits(tz, hi)) continue;
+      while (hi - lo > 10) { const mid = (lo + hi) / 2; if (fits(tz, mid)) hi = mid; else lo = mid; }
+      if (hi < best.dist) best = { tz, dist: hi };
+    }
+    // Several offsets may fit at that distance (e.g. a narrow, tall canvas): centre the city vertically.
+    const dist = best.dist * 1.01;
+    let bestErr = Infinity;
+    for (let tz = -500; tz <= 500; tz += 10) {
+      if (!fits(tz, dist)) continue;
+      const ys = corners.map((c) => c.clone().project(this.camera).y);
+      const err = Math.abs((Math.max(...ys) + Math.min(...ys)) / 2 - (0.66 - 0.96) / 2);
+      if (err < bestErr) { bestErr = err; best = { tz, dist }; }
+    }
+    fits(best.tz, best.dist);
+    this.camBase.copy(this.camera.position);
+  }
+
+  private rectLoop(r: { x: number; y: number; w: number; h: number }, inset: number, lift: number) {
+    const pts: number[] = [];
+    const path: [number, number][] = [];
+    const x0 = r.x + inset, x1 = r.x + r.w - inset, y0 = r.y + inset, y1 = r.y + r.h - inset;
+    const step = 20;
+    for (let x = x0; x < x1; x += step) path.push([x, y0]);
+    for (let y = y0; y < y1; y += step) path.push([x1, y]);
+    for (let x = x1; x > x0; x -= step) path.push([x, y1]);
+    for (let y = y1; y > y0; y -= step) path.push([x0, y]);
+    path.push([x0, y0]);
+    for (const [x, y] of path) pts.push(x - OX, heightAt(x, y) + lift, y - OZ);
+    return { pts, path };
+  }
+
+  private buildHolograms() {
+    for (const sector of SECTORS) {
+      for (const r of SECTOR_RECTS[sector]) {
+        const { pts, path } = this.rectLoop(r, 14, 2);
+        // fence: vertical ribbon along the outline, fading upward
+        const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+        let along = 0;
+        path.forEach(([x, y], i) => {
+          if (i > 0) along += Math.hypot(x - path[i - 1][0], y - path[i - 1][1]);
+          const h = heightAt(x, y);
+          pos.push(x - OX, h + 1, y - OZ, x - OX, h + 46, y - OZ);
+          uv.push(along / 40, 0, along / 40, 1);
+          if (i > 0) { const a = (i - 1) * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+        });
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+        geo.setIndex(idx);
+        const mat = new THREE.ShaderMaterial({
+          uniforms: { color: { value: new THREE.Color('#ff4b3e') }, opacity: { value: 0 }, time: { value: 0 } },
+          transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+          vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+          fragmentShader: `uniform vec3 color; uniform float opacity; uniform float time; varying vec2 vUv;
+            void main(){ float fade = pow(1.0 - vUv.y, 1.4);
+              float scan = 0.55 + 0.45 * step(0.5, fract(vUv.y * 7.0 - time * 1.5));
+              float edge = step(0.93, 1.0 - vUv.y) * 0.8;
+              gl_FragColor = vec4(color, (fade * scan + edge) * opacity); }`,
+        });
+        mat.userData.outlineParameters = { visible: false };
+        const fence = new THREE.Mesh(geo, mat);
+        fence.visible = false;
+        this.scene.add(fence);
+        const outline = this.line(pts, '#ff5a4a', 3);
+        outline.visible = false;
+        this.scene.add(outline);
+        this.holos.push({ sector, fence, mat, outline });
+        // hover outline
+        const hover = this.line(this.rectLoop(r, 6, 3).pts, '#7ff3ff', 2.5);
+        hover.visible = false;
+        this.scene.add(hover);
+        const list = this.hoverLines.get(sector) ?? [];
+        list.push(hover);
+        this.hoverLines.set(sector, list);
+      }
+    }
+  }
+
+  private line(pts: number[], color: string, width: number) {
+    const geo = new LineGeometry();
+    geo.setPositions(pts);
+    const mat = new LineMaterial({ color: new THREE.Color(color).getHex(), linewidth: width, transparent: true, depthWrite: false });
+    mat.resolution = this.resolution;
+    const l = new Line2(geo, mat);
+    l.computeLineDistances();
+    l.frustumCulled = false;
+    return l;
+  }
+
+  /** HTML labels (one per sector wing) that float over the scene and open the map. */
+  private buildSectorUi() {
+    for (const sector of SECTORS) {
+      SECTOR_RECTS[sector].forEach((_r, i) => {
+        const el = document.createElement('button');
+        el.className = 'sector-label';
+        el.dataset.sector = sector;
+        el.dataset.wing = String(i);
+        el.addEventListener('click', () => {
+          const r = SECTOR_RECTS[sector][i];
+          this.onSectorTap(sector, r.x + r.w / 2, r.y + r.h / 2);
+        });
+        el.addEventListener('pointerenter', () => (this.hover = sector));
+        el.addEventListener('pointerleave', () => (this.hover = null));
+        this.labelLayer.appendChild(el);
+        this.labels.set(`${sector}:${i}`, el);
+      });
+    }
+  }
+
+  private bindInput() {
+    const pick = (e: PointerEvent) => {
+      const r = this.canvas.getBoundingClientRect();
+      const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(ndc, this.camera);
+      // Intersect the height field by refining a horizontal plane a few times.
+      let h = 0;
+      const p = new THREE.Vector3();
+      for (let k = 0; k < 4; k++) {
+        if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -h), p)) return null;
+        h = heightAt(p.x + OX, p.z + OZ);
+      }
+      const x = p.x + OX, y = p.z + OZ;
+      if (x < 0 || y < 0 || x > WORLD.w || y > WORLD.h) return null;
+      return { x, y, sector: sectorAt(x, y) };
+    };
+    let down: { x: number; y: number } | null = null;
+    this.canvas.addEventListener('pointerdown', (e) => (down = { x: e.clientX, y: e.clientY }));
+    this.canvas.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      const hit = pick(e);
+      this.hover = hit?.sector ?? null;
+      this.canvas.style.cursor = hit ? 'pointer' : 'default';
+    });
+    this.canvas.addEventListener('pointerleave', () => (this.hover = null));
+    this.canvas.addEventListener('pointerup', (e) => {
+      if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) { down = null; return; }
+      down = null;
+      const hit = pick(e);
+      if (hit) this.onSectorTap(hit.sector, hit.x, hit.y);
+    });
+  }
+
+  // ── Per-frame sync ────────────────────────────────────────────────────────
+
+  draw(s: GameState, dt: number) {
+    if (!this.ready) return;
+    this.clock += dt;
+    const time = this.clock;
+    const events = [...new Set([...activeEvents(s), ...this.getPreviewFx()])];
+    this.fxLevel += ((events.length ? 1 : 0) - this.fxLevel) * Math.min(1, dt * 1.2);
+    const fc = forecast(s);
+    const alert = s.wave.phase === 'alert' || (fc.revealed && !s.wave.impactTriggered && s.wave.phase !== 'prep') ? 1 : 0;
+    this.alertLevel += (alert - this.alertLevel) * Math.min(1, dt * 0.8);
+
+    this.syncBuildings(s, dt, time);
+    this.syncPeople(s, dt, time, events);
+    this.syncDrones(s, dt, time);
+    this.syncCoverage(s, time);
+    this.syncBeams(s, time, fc.revealed && !s.wave.impactEnded);
+    this.syncHolograms(s, time, fc.revealed && !s.wave.impactEnded ? fc.riskSectors : [], events);
+    this.updateSmoke(dt);
+
+    const foreshadow = fc.revealed && !s.wave.impactTriggered ? s.wave.events : [];
+    this.fx.update(dt, time, events, this.fxLevel, foreshadow);
+    this.applyMood(s, events);
+
+    for (const c of this.clouds.children) {
+      if (dt > 0) c.position.x += (c.userData.speed as number) * dt * (1 + this.fxLevel * 2);
+      if (c.position.x > 2100) c.position.x = -2100;
+    }
+    for (const [sec, lines] of this.hoverLines) for (const l of lines) l.visible = this.hover === sec;
+
+    // camera: gentle idle drift + shake
+    const sh = this.fx.shake;
+    this.camera.position.copy(this.camBase);
+    this.camera.position.x += Math.sin(time * 0.05) * 18;
+    if (sh > 0 && dt > 0) this.camera.position.add(new THREE.Vector3((Math.random() - 0.5) * 16 * sh, (Math.random() - 0.5) * 10 * sh, 0));
+    this.camera.lookAt(this.camTarget);
+
+    if (this.quality === 'high') this.outline.render(this.scene, this.camera);
+    else this.renderer.render(this.scene, this.camera);
+    this.placeLabels(s);
+  }
+
+  private applyMood(s: GameState, events: DisasterId[]) {
+    const m = this.fx.mood(s.wave.phase, this.alertLevel, events, this.fxLevel);
+    this.sky.uniforms.top.value.copy(m.top);
+    this.sky.uniforms.horizon.value.copy(m.hor);
+    this.sky.uniforms.flash.value = this.fx.skyFlash;
+    const fog = this.scene.fog as THREE.FogExp2;
+    fog.color.copy(m.fog);
+    fog.density = m.density;
+    this.sun.color.copy(m.sun);
+    this.sun.intensity = m.sunI + this.fx.skyFlash * 2;
+    this.hemi.intensity = m.hemiI + this.fx.skyFlash * 1.5;
+    this.hemi.color.copy(m.hor).lerp(new THREE.Color('#ffffff'), 0.5);
+    const cloudDark = 0.35 + 0.4 * (1 - Math.min(1, this.alertLevel + this.fxLevel));
+    const cm = (this.clouds.children[0]?.children[0] as THREE.Mesh | undefined)?.material as THREE.MeshToonMaterial | undefined;
+    cm?.color.setScalar(cloudDark);
+  }
+
+  private syncBuildings(s: GameState, dt: number, time: number) {
+    const seen = new Set<string>();
+    const strike: DisasterFX['strikeTargets'] = [];
+    for (const b of s.buildings) {
+      seen.add(b.uid);
+      let e = this.entries.get(b.uid);
+      const plot = plotOf(b);
+      if (!e) {
+        const model = makeModel(b.type);
+        const root = new THREE.Group();
+        root.position.set(plot.x - OX, padHeight(plot.x, plot.y), plot.y - OZ);
+        root.scale.setScalar(MODEL_SCALE);
+        const pad = new THREE.Mesh(PAD_GEO, PAD_MAT);
+        pad.position.y = -2.5;
+        pad.receiveShadow = true;
+        root.add(pad, model.group);
+        this.scene.add(root);
+        e = { b, model, scaffold: null, root, smokeT: 0, tilt: (hash(b.uid) - 0.5) * 2 };
+        this.entries.set(b.uid, e);
+        const ruinKey = `${b.sector}:${b.slotIndex}`;
+        const ruin = this.ruins.get(ruinKey);
+        if (ruin) { this.scene.remove(ruin.g); this.ruins.delete(ruinKey); }
+      }
+      e.b = b;
+      const built = isBuilt(b);
+      const hp = hpFrac(b);
+      const staffed = built && b.present > 0 && hp > 0;
+      // construction: rises out of its scaffolding
+      e.model.group.scale.y = built ? 1 : 0.12 + 0.88 * b.progress;
+      const needScaffold = !built || b.repairing;
+      if (needScaffold && !e.scaffold) { e.scaffold = makeScaffold(Math.min(80, e.model.height + 8)); e.root.add(e.scaffold); }
+      if (!needScaffold && e.scaffold) { e.root.remove(e.scaffold); e.scaffold = null; }
+      // lights only on while someone is working there
+      for (const l of e.model.lights) l.mesh.material = glow(staffed || b.type === 'main_shelter' ? l.color : LIGHT_OFF);
+      if (dt > 0 && staffed) for (const sp of e.model.spin) sp.obj.rotation[sp.axis] += sp.speed * dt;
+      // damage: lean + smoke
+      e.model.group.rotation.z = built ? (1 - hp) * 0.07 * e.tilt : 0;
+      if (built && hp < 0.6 && dt > 0) {
+        e.smokeT -= dt;
+        if (e.smokeT <= 0) {
+          e.smokeT = 0.08 + hp * 0.5;
+          this.emitSmoke(e.root.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 30, e.model.height * MODEL_SCALE * 0.7, (Math.random() - 0.5) * 20)));
+        }
+      }
+      if (built && (b.type === 'generator' || b.type === 'detection' || b.type === 'defense' || b.type === 'engineering')) {
+        strike.push({ x: e.root.position.x, y: e.root.position.y + e.model.height * MODEL_SCALE, z: e.root.position.z, sector: b.sector });
+      }
+    }
+    this.fx.strikeTargets = strike;
+    // removed buildings: leave rubble if they were destroyed by a disaster
+    for (const [uid, e] of this.entries) {
+      if (seen.has(uid)) continue;
+      this.scene.remove(e.root);
+      this.entries.delete(uid);
+      if (activeEvents(s).length || s.wave.phase === 'impact') {
+        const g = makeRubble();
+        g.position.copy(e.root.position);
+        this.scene.add(g);
+        this.ruins.set(`${e.b.sector}:${e.b.slotIndex}`, { g, wave: s.wave.number });
+      }
+    }
+    for (const [k, r] of this.ruins) if (r.wave !== s.wave.number) { this.scene.remove(r.g); this.ruins.delete(k); }
+    // fire on badly damaged buildings
+    let fi = 0;
+    for (const e of this.entries.values()) {
+      if (fi >= this.fire.length) break;
+      if (isBuilt(e.b) && hpFrac(e.b) < 0.3) {
+        const f = this.fire[fi++];
+        f.visible = true;
+        f.position.copy(e.root.position).add(new THREE.Vector3(0, e.model.height * 0.4, 12));
+        f.scale.setScalar(40 + Math.sin(time * 13 + fi) * 8);
+      }
+    }
+    for (; fi < this.fire.length; fi++) this.fire[fi].visible = false;
+  }
+
+  private emitSmoke(p: THREE.Vector3) {
+    const d = this.smokeState.find((x) => x.life <= 0);
+    if (!d) return;
+    d.life = 3 + Math.random() * 2;
+    d.p.copy(p);
+    d.v.set(8 + Math.random() * 10, 26 + Math.random() * 14, (Math.random() - 0.5) * 8);
+  }
+
+  private updateSmoke(dt: number) {
+    const a = this.smoke.geometry.getAttribute('position');
+    const arr = a.array as Float32Array;
+    this.smokeState.forEach((d, i) => {
+      if (d.life > 0 && dt > 0) { d.life -= dt; d.p.addScaledVector(d.v, dt); }
+      arr[i * 3] = d.p.x; arr[i * 3 + 1] = d.life > 0 ? d.p.y : -999; arr[i * 3 + 2] = d.p.z;
+    });
+    a.needsUpdate = true;
+  }
+
+  private syncPeople(s: GameState, dt: number, time: number, events: DisasterId[]) {
+    const danger = new Set(events.flatMap((e) => DISASTER_DEFS[e].sectors));
+    const col = new THREE.Color();
+    const seen = new Set<number>();
+    let i = 0, r = 0;
+    for (const p of s.people) {
+      if (i >= MAX_PEOPLE) break;
+      seen.add(p.id);
+      if (p.inside === 'shelter' || p.inside === 'clinic') { this.disp.delete(p.id); continue; }
+      let tx = p.x, ty = p.y;
+      if (p.inside === 'work' && p.at) {
+        const b = s.buildings.find((x) => x.uid === p.at);
+        if (b) {
+          const pl = plotOf(b);
+          const a = time * 0.9 + p.id * 2.1;
+          tx = pl.x + Math.cos(a) * PLOT_SIZE * 0.5;
+          ty = pl.y + Math.sin(a) * PLOT_SIZE * 0.3 + PLOT_SIZE * 0.32;
+        }
+      }
+      let d = this.disp.get(p.id);
+      if (!d) { d = new THREE.Vector3(tx, 0, ty); this.disp.set(p.id, d); }
+      const k = Math.min(1, dt * 6);
+      d.x += (tx - d.x) * k; d.z += (ty - d.z) * k;
+      const h = heightAt(d.x, d.z);
+      const bob = !p.injured && dt > 0 ? Math.abs(Math.sin(time * 9 + p.id)) * 1.5 : 0;
+      this.dummy.position.set(d.x - OX, h + bob, d.z - OZ);
+      this.dummy.rotation.set(p.injured ? Math.PI / 2.4 : 0, 0, 0);
+      this.dummy.scale.setScalar(PERSON_SCALE);
+      this.dummy.updateMatrix();
+      this.people.setMatrixAt(i, this.dummy.matrix);
+      col.set(p.injured ? '#ff5d5d' : p.dest.kind === 'shelter' ? '#4ee1c1' : p.inside === 'work' ? '#ffd36b' : p.dest.kind === 'job' ? '#f0b03a' : '#d9dde3');
+      this.people.setColorAt(i, col);
+      i++;
+      if (!p.inside && danger.has(sectorAt(d.x, d.z))) {
+        this.dummy.position.y = h + 1;
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.setScalar(PERSON_SCALE * (1 + 0.25 * Math.sin(time * 10)));
+        this.dummy.updateMatrix();
+        this.rings.setMatrixAt(r++, this.dummy.matrix);
+      }
+    }
+    for (const id of this.disp.keys()) if (!seen.has(id)) this.disp.delete(id);
+    this.people.count = i;
+    this.rings.count = r;
+    this.people.instanceMatrix.needsUpdate = true;
+    if (this.people.instanceColor) this.people.instanceColor.needsUpdate = true;
+    this.rings.instanceMatrix.needsUpdate = true;
+  }
+
+  private syncDrones(s: GameState, dt: number, time: number) {
+    const bots = s.botAllies ? s.playersCount - 1 : 0;
+    while (this.drones.length < bots) {
+      const d = makeDrone(DRONE_COLORS[this.drones.length % 3]);
+      d.position.set(0, 160, 0);
+      this.scene.add(d);
+      this.drones.push(d);
+    }
+    while (this.drones.length > bots) this.scene.remove(this.drones.pop()!);
+    this.drones.forEach((d, i) => {
+      const tg = droneTargets[i];
+      if (tg && dt > 0) {
+        const k = Math.min(1, dt * 1.5);
+        const tx = tg.x - OX + Math.cos(time + i * 2) * 50, tz = tg.y - OZ + Math.sin(time * 1.3 + i) * 30;
+        const ty = heightAt(tg.x, tg.y) + 95 + Math.sin(time * 2 + i) * 6;
+        d.position.x += (tx - d.position.x) * k; d.position.y += (ty - d.position.y) * k; d.position.z += (tz - d.position.z) * k;
+      }
+    });
+  }
+
+  private syncCoverage(s: GameState, time: number) {
+    this.domeMat.uniforms.time.value = time;
+    const seen = new Set<string>();
+    for (const b of s.buildings) {
+      if (b.type !== 'defense' || !isBuilt(b) || b.hp <= 0 || b.present <= 0) continue;
+      seen.add(b.uid);
+      let m = this.domes.get(b.uid);
+      if (!m) {
+        m = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), this.domeMat);
+        const p = plotOf(b);
+        m.position.set(p.x - OX, padHeight(p.x, p.y) - 10, p.y - OZ);
+        this.scene.add(m);
+        this.domes.set(b.uid, m);
+      }
+      const r = defenseRadius(b);
+      m.scale.set(r, r * 0.42, r);
+    }
+    for (const [uid, m] of this.domes) if (!seen.has(uid)) { this.scene.remove(m); this.domes.delete(uid); }
+  }
+
+  private syncBeams(s: GameState, time: number, alerting: boolean) {
+    this.beamMat.uniforms.opacity.value = alerting ? 0.55 : 0.22;
+    const seen = new Set<string>();
+    let i = 0;
+    for (const b of s.buildings) {
+      if (b.type !== 'detection' || !isBuilt(b) || b.hp <= 0 || b.present <= 0) continue;
+      const e = this.entries.get(b.uid);
+      if (!e?.model.beamFrom) continue;
+      seen.add(b.uid);
+      let m = this.beams.get(b.uid);
+      if (!m) {
+        const geo = new THREE.ConeGeometry(110, 1, 18, 1, true).translate(0, -0.5, 0).rotateX(-Math.PI / 2);
+        m = new THREE.Mesh(geo, this.beamMat);
+        this.scene.add(m);
+        this.beams.set(b.uid, m);
+      }
+      const from = e.model.beamFrom.getWorldPosition(new THREE.Vector3());
+      const a = time * (alerting ? 0.7 : 0.25) + i * 2.3;
+      const to = new THREE.Vector3(Math.cos(a) * 900, 120 + Math.sin(a * 1.7) * 80, -500 + Math.sin(a) * 500);
+      m.position.copy(from);
+      m.lookAt(to);
+      m.scale.set(1, 1, from.distanceTo(to));
+      i++;
+    }
+    for (const [uid, m] of this.beams) if (!seen.has(uid)) { this.scene.remove(m); this.beams.delete(uid); }
+  }
+
+  private syncHolograms(s: GameState, time: number, risk: SectorId[], events: DisasterId[]) {
+    const striking = new Set(events.flatMap((e) => DISASTER_DEFS[e].sectors));
+    for (const h of this.holos) {
+      const on = risk.includes(h.sector) || striking.has(h.sector);
+      h.fence.visible = on;
+      h.outline.visible = on;
+      if (!on) continue;
+      h.mat.uniforms.time.value = time;
+      h.mat.uniforms.opacity.value = 0.55 + 0.25 * Math.sin(time * 4);
+      (h.outline.material as LineMaterial).opacity = 0.6 + 0.4 * Math.sin(time * 4);
+    }
+    void s;
+  }
+
+  private placeLabels(s: GameState) {
+    const r = this.canvas.getBoundingClientRect();
+    const fc = forecast(s);
+    const events = activeEvents(s);
+    const striking = new Set(events.flatMap((e) => DISASTER_DEFS[e].sectors));
+    for (const [key, el] of this.labels) {
+      const [sector, wing] = key.split(':') as [SectorId, string];
+      const rect = SECTOR_RECTS[sector][Number(wing)];
+      // anchor near the front edge of the sector, toward the camera
+      const x = rect.x + rect.w / 2, y = rect.y + rect.h * 0.86;
+      const p = new THREE.Vector3(x - OX, heightAt(x, y) + 8, y - OZ).project(this.camera);
+      const visible = p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05;
+      el.style.display = visible ? '' : 'none';
+      el.style.transform = `translate(-50%, -50%) translate(${((p.x + 1) / 2) * r.width}px, ${((1 - p.y) / 2) * r.height}px)`;
+      const danger = striking.has(sector) || (fc.revealed && fc.riskSectors.includes(sector) && !s.wave.impactEnded);
+      const n = s.buildings.filter((b) => b.sector === sector).length;
+      const text = `${danger ? '⚠ ' : ''}${t('s.' + sector)} · ${n}`;
+      if (el.textContent !== text) el.textContent = text;
+      el.classList.toggle('danger', danger);
+      el.classList.toggle('hover', this.hover === sector);
+    }
+  }
+
+  /** Snapshot of the current frame (for report cards). */
+  snapshot(): string {
+    return this.canvas.toDataURL('image/png');
+  }
+}
+
+function hash(s: string) {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return ((h >>> 0) % 1000) / 1000;
+}
+
+function mergeGeos(a: THREE.BufferGeometry, b: THREE.BufferGeometry): THREE.BufferGeometry {
+  const ga = a.toNonIndexed(), gb = b.toNonIndexed();
+  const out = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal'] as const) {
+    const x = ga.getAttribute(name).array as Float32Array, y = gb.getAttribute(name).array as Float32Array;
+    const arr = new Float32Array(x.length + y.length);
+    arr.set(x); arr.set(y, x.length);
+    out.setAttribute(name, new THREE.BufferAttribute(arr, 3));
+  }
+  return out;
+}

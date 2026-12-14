@@ -2,7 +2,8 @@ import { BuildingType, DISASTER_DEFS, DisasterId, PLOT_SIZE, SECTOR_RECTS, SECTO
 import { droneTargets } from './bots';
 import { t } from './i18n';
 import { activeEvents, energy, forecast } from './sim';
-import { Building, GameState, isBuilt, Plot, plotAt, PLOTS } from './state';
+import { clinicBeds, defenseRadius, insideAt, reservedAt, shelterCapacity } from './people';
+import { Building, buildingAtPlot, GameState, isBuilt, Plot, plotAt, PLOTS, sectorAt } from './state';
 import { imageFor, Theme } from './theme';
 
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; kind: string; size: number }
@@ -24,6 +25,10 @@ export class Renderer {
   private drones: { x: number; y: number }[] = [];
   private decor: { x: number; y: number; r: number; s: SectorId }[] = [];
   private fxLevel = 0; // smoothed 0..1
+  /** Animation clock: only advances while the game runs, so pausing freezes every animation. */
+  private clock = 0;
+  private lastDt = 0;
+  private disp = new Map<number, { x: number; y: number }>();
   private userMoved = false; // auto-fit on resize until the player pans/zooms
   private pointers = new Map<number, { x: number; y: number }>();
   private drag: { x: number; y: number; moved: boolean; pinch?: number } | null = null;
@@ -55,6 +60,17 @@ export class Renderer {
     this.cam.zoom = Math.min(r.width / WORLD.w, r.height / WORLD.h) * 0.96;
     this.cam.x = WORLD.w / 2;
     this.cam.y = WORLD.h / 2;
+  }
+
+  /** Frame a world-space rectangle (used when opening a sector from the overview). */
+  focus(r: { x: number; y: number; w: number; h: number }) {
+    const c = this.canvas.getBoundingClientRect();
+    if (c.width < 2) return;
+    this.userMoved = true;
+    const pad = 60;
+    this.cam.zoom = Math.max(0.2, Math.min(3, Math.min(c.width / (r.w + pad * 2), c.height / (r.h + pad * 2))));
+    this.cam.x = r.x + r.w / 2;
+    this.cam.y = r.y + r.h / 2;
   }
 
   zoomBy(f: number, sx?: number, sy?: number) {
@@ -161,7 +177,9 @@ export class Renderer {
     const target = events.length ? 1 : 0;
     this.fxLevel += (target - this.fxLevel) * Math.min(1, dt * 1.5);
     const fx = this.fxLevel * this.theme.fxIntensity;
-    const time = performance.now() / 1000;
+    this.clock += dt;
+    this.lastDt = dt;
+    const time = this.clock;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#12161c';
@@ -169,7 +187,7 @@ export class Renderer {
 
     const cw = canvas.width / this.dpr, ch = canvas.height / this.dpr;
     let shakeX = 0, shakeY = 0;
-    if (events.includes('earthquake') && fx > 0.05) {
+    if (events.includes('earthquake') && fx > 0.05 && dt > 0) {
       shakeX = (Math.random() - 0.5) * 14 * fx;
       shakeY = (Math.random() - 0.5) * 10 * fx;
     }
@@ -181,8 +199,10 @@ export class Renderer {
     if (events.includes('flood')) this.drawFlood(fx, time);
     if (this.theme.layers.grid) this.drawPlots(s);
     this.drawPowerLines(s, time);
+    if (this.theme.layers.coverage) this.drawCoverage(s);
     for (const b of s.buildings) this.drawBuilding(b, time);
-    if (this.theme.layers.workers) { this.drawWorkers(s, time); this.drawDrones(s, dt, time); }
+    if (this.theme.layers.workers) { this.drawPeople(s, dt, time, events); this.drawDrones(s, dt, time); }
+    this.drawBadges(s);
     if (this.theme.layers.labels) this.drawLabels();
     this.drawSelection(time);
     this.updateParticles(events, fx, dt);
@@ -360,22 +380,97 @@ export class Renderer {
     ctx.restore();
 
     // damage smoke
-    if (built && b.hp < b.maxHp * 0.6 && Math.random() < 0.15) {
+    if (built && this.lastDt > 0 && b.hp < b.maxHp * 0.6 && Math.random() < 0.15) {
       this.particles.push({ x: p.x + (Math.random() - 0.5) * 30, y: p.y - 10, vx: (Math.random() - 0.5) * 8, vy: -25 - Math.random() * 15, life: 0, max: 2.2, kind: 'smoke', size: 8 + Math.random() * 6 });
     }
   }
 
-  private drawWorkers(s: GameState, time: number) {
+  private drawCoverage(s: GameState) {
     const { ctx } = this;
+    const sel = this.selected ? buildingAtPlot(s, this.selected.sector, this.selected.slot) : undefined;
+    for (const d of s.buildings) {
+      if (d.type !== 'defense' || !isBuilt(d)) continue;
+      const p = this.plotOf(d);
+      if (!p) continue;
+      const active = d.present > 0;
+      const focus = sel === d;
+      ctx.fillStyle = active ? `rgba(123,211,137,${focus ? 0.14 : 0.06})` : 'rgba(160,160,160,0.05)';
+      ctx.strokeStyle = active ? `rgba(123,211,137,${focus ? 0.9 : 0.45})` : 'rgba(180,180,180,0.35)';
+      ctx.lineWidth = focus ? 4 : 2;
+      ctx.setLineDash(active ? [] : [10, 8]);
+      ctx.beginPath(); ctx.arc(p.x, p.y, defenseRadius(d), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+
+  private drawPeople(s: GameState, dt: number, time: number, events: DisasterId[]) {
+    const { ctx } = this;
+    const danger = new Set(events.flatMap((e) => DISASTER_DEFS[e].sectors));
+    const seen = new Set<number>();
+    for (const p of s.people) {
+      seen.add(p.id);
+      if (p.inside === 'shelter' || p.inside === 'clinic') { this.disp.delete(p.id); continue; }
+      let tx = p.x, ty = p.y;
+      if (p.inside === 'work' && p.at) {
+        const b = s.buildings.find((x) => x.uid === p.at);
+        const pl = b && this.plotOf(b);
+        if (pl) {
+          const a = time * 1.3 + p.id * 2.1;
+          tx = pl.x + Math.cos(a) * PLOT_SIZE * 0.42;
+          ty = pl.y + Math.sin(a) * PLOT_SIZE * 0.22 + PLOT_SIZE * 0.25;
+        }
+      }
+      let d = this.disp.get(p.id);
+      if (!d) { d = { x: tx, y: ty }; this.disp.set(p.id, d); }
+      const k = Math.min(1, dt * 8);
+      d.x += (tx - d.x) * k; d.y += (ty - d.y) * k;
+
+      const exposed = !p.inside && danger.has(sectorAt(d.x, d.y));
+      if (exposed) {
+        ctx.strokeStyle = `rgba(255,70,70,${0.5 + 0.5 * Math.sin(time * 10)})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(d.x, d.y, 12, 0, Math.PI * 2); ctx.stroke();
+      }
+      const color = p.injured ? '#ff5d5d'
+        : p.dest.kind === 'shelter' ? '#4ee1c1'
+        : p.inside === 'work' ? '#ffe8a3'
+        : p.dest.kind === 'job' ? '#ffd93d' : '#c9d1dc';
+      ctx.fillStyle = color; ctx.strokeStyle = '#1b1f26'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(d.x, d.y, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      if (p.injured) {
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(d.x - 4, d.y - 1.2, 8, 2.4); ctx.fillRect(d.x - 1.2, d.y - 4, 2.4, 8);
+      }
+    }
+    for (const id of this.disp.keys()) if (!seen.has(id)) this.disp.delete(id);
+  }
+
+  private pill(x: number, y: number, label: string, bg: string, fg = '#0b0e13') {
+    const { ctx } = this;
+    ctx.font = 'bold 15px system-ui';
+    const w = ctx.measureText(label).width + 14;
+    ctx.fillStyle = bg;
+    ctx.beginPath(); ctx.roundRect(x - w / 2, y - 11, w, 22, 11); ctx.fill();
+    ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, x, y + 1);
+  }
+
+  /** Occupancy for shelters/clinics, and a warning on buildings nobody is working. */
+  private drawBadges(s: GameState) {
     for (const b of s.buildings) {
       const p = this.plotOf(b);
       if (!p) continue;
-      for (let i = 0; i < b.workers; i++) {
-        const a = time * 1.3 + i * Math.PI + b.slotIndex;
-        const x = p.x + Math.cos(a) * PLOT_SIZE * 0.42;
-        const y = p.y + Math.sin(a) * PLOT_SIZE * 0.22 + PLOT_SIZE * 0.25;
-        ctx.fillStyle = '#ffe8a3'; ctx.strokeStyle = '#2b2b2b'; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      const y = p.y + PLOT_SIZE * 0.52;
+      const cap = shelterCapacity(s, b);
+      if (cap > 0) {
+        const inside = insideAt(s, b.uid, 'shelter');
+        const coming = reservedAt(s, b.uid, 'shelter') - inside;
+        this.pill(p.x, y, `🛡 ${inside}/${cap}${coming > 0 ? ` +${coming}` : ''}`, inside >= cap ? '#ffd93d' : '#4ee1c1');
+      } else if (b.type === 'clinic' && isBuilt(b)) {
+        this.pill(p.x, y, `✚ ${insideAt(s, b.uid, 'clinic')}/${clinicBeds(b)}`, '#f4f4f4');
+      }
+      if (b.type !== 'main_shelter' && b.present === 0) {
+        this.pill(p.x + PLOT_SIZE * 0.36, p.y - PLOT_SIZE * 0.42, '👷 0', '#ff5d5d', '#fff');
       }
     }
   }
@@ -616,6 +711,13 @@ function drawVector(ctx: CanvasRenderingContext2D, type: BuildingType, size: num
       ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(-s * 0.9, -s * 0.05); ctx.lineTo(0, -s * 0.8); ctx.lineTo(s * 0.9, -s * 0.05); ctx.closePath(); ctx.fill(); ctx.stroke();
       box(-s * 0.15, s * 0.3, s * 0.3, s * 0.45, '#6b4f3a');
       ctx.fillStyle = '#ff5d5d'; ctx.fillRect(s * 0.3, s * 0.05, s * 0.25, s * 0.08); ctx.fillRect(s * 0.385, -s * 0.03, s * 0.08, s * 0.25);
+      break;
+    case 'clinic':
+      box(-s * 0.85, -s * 0.45, s * 1.7, s * 1.2, color);
+      ctx.fillStyle = '#e63946';
+      ctx.fillRect(-s * 0.12, -s * 0.3, s * 0.24, s * 0.75);
+      ctx.fillRect(-s * 0.4, -s * 0.04, s * 0.8, s * 0.24);
+      if (active) { ctx.fillStyle = `rgba(230,57,70,${0.5 + 0.5 * Math.sin(time * 4)})`; ctx.beginPath(); ctx.arc(s * 0.65, -s * 0.6, s * 0.1, 0, Math.PI * 2); ctx.fill(); }
       break;
   }
 }

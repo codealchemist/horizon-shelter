@@ -8,7 +8,7 @@
 export type SectorId = 'center' | 'lowlands' | 'north_ridge' | 'perimeter';
 export type BuildingType =
   | 'main_shelter' | 'extractor' | 'generator' | 'warehouse'
-  | 'engineering' | 'defense' | 'detection' | 'housing';
+  | 'engineering' | 'defense' | 'detection' | 'housing' | 'clinic';
 export type DisasterId =
   | 'earthquake' | 'flood' | 'meteor_shower' | 'lightning_storm' | 'heatwave' | 'blizzard';
 export type TechId = 'det_1' | 'det_2' | 'det_3' | 'eng_1' | 'eng_2' | 'eng_3' | 'pwr_1' | 'pwr_2';
@@ -16,7 +16,7 @@ export type PhaseId = 'prep' | 'alert' | 'impact' | 'recovery';
 
 export const SECTORS: SectorId[] = ['center', 'lowlands', 'north_ridge', 'perimeter'];
 export const BUILDING_TYPES: BuildingType[] = [
-  'main_shelter', 'extractor', 'generator', 'warehouse', 'engineering', 'defense', 'detection', 'housing',
+  'main_shelter', 'extractor', 'generator', 'warehouse', 'engineering', 'defense', 'detection', 'housing', 'clinic',
 ];
 export const DISASTERS: DisasterId[] = [
   'earthquake', 'flood', 'meteor_shower', 'lightning_storm', 'heatwave', 'blizzard',
@@ -94,19 +94,21 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   defense:      { cost: 65, energy: -8, buildTime: 18, maxWorkers: 1, maxHp: 140, buildable: true }, // [GDD]
   detection:    { cost: 90, energy: -15, buildTime: 24, maxWorkers: 2, maxHp: 90, buildable: true }, // [GDD]
   housing:      { cost: 75, energy: -6, buildTime: 20, maxWorkers: 1, maxHp: 100, buildable: true }, // [GDD]
+  clinic:       { cost: 85, energy: -6, buildTime: 20, maxWorkers: 2, maxHp: 100, buildable: true },
 };
 
 export const PRODUCTION = {
-  extractorPerWorker: 0.26,   // materials/sec per assigned worker at full power
-  extractorUnstaffed: 0.1,    // trickle with 0 workers
+  extractorPerWorker: 0.34,   // materials/sec per assigned worker at full power
   shelterScavengePerWorker: 0.12,
   lowlandsExtractorBonus: 0.25,   // [GDD]
   northRidgeGenDetBonus: 0.2,     // [GDD]
   perimeterDefenseBonus: 0.2,     // [GDD]
-  generatorUnstaffedFactor: 0.5,  // generator without its worker runs at half output
   warehouseProtection: 0.5,       // [GDD] fraction of stock protected
   engineeringSpeedPerHub: 0.35,   // [GDD]
   engineeringSpeedPerWorker: 0.1,
+  /** Stability lost per death / per injury. */
+  stabilityPerDeath: 2,
+  stabilityPerInjury: 0.5,
   repairHpPerSec: 4,
   repairCostPerHp: 0.35,
   stabilityRegenPerSec: 0.06,
@@ -116,6 +118,10 @@ export const PRODUCTION = {
   recoveryPopMultiplier: 2,
   recoveryMaterialCushion: 65,    // [GDD]
   recoveryStabilityAfterCollapse: 35,
+  /** After a collapse, stability cannot trigger another one for this long. */
+  collapseGraceSec: 90,
+  /** On collapse, people outside any shelter survive with this chance (sheltered people always survive). */
+  collapseExposedSurvival: 0.4,
   regroupStability: 15,           // [GDD] +15% stability action
   regroupCooldownSec: 30,
   recoveryExitPopFraction: 0.5,
@@ -187,14 +193,7 @@ export const DISASTER_DEFS: Record<DisasterId, DisasterDef> = {
 
 export const IMPACT = {
   pulseIntervalSec: 2.5,      // damage is resolved in pulses through the impact phase
-  defenseReductionPerUnit: 0.15,
-  defenseReductionCap: 0.6,
-  defenseStabilityPerUnit: 0.04,
-  defenseStabilityCap: 0.3,
   engineeringReductionPerHub: 0.05,
-  casualtyStabilityThreshold: 30,
-  casualtyChancePerPulse: 0.18,
-  centerFloodProtection: 1,   // center is high ground: immune to flood damage
   /** Per-event damage multiplier when several disasters combine (waves 7+). */
   combinedEventFactor: 0.7,
 };
@@ -217,4 +216,58 @@ export const PLOT_GRID: Record<SectorId, [number, number][]> = {
   perimeter: [[2, 2], [2, 2]],
   center: [[3, 2]],
   lowlands: [[5, 2]],
+};
+
+// ── People, shelters, clinics, defenses ─────────────────────────────────────
+
+/** Buildings people can take cover in, and how many each holds at full HP. */
+export const SHELTER_CAPACITY: Partial<Record<BuildingType, number>> = {
+  main_shelter: 8,
+  defense: 4,
+  housing: 3,
+};
+
+export const PEOPLE = {
+  walkSpeed: 55,          // world units / game second
+  shelterEntrySec: 4,     // time to get inside a shelter or clinic once at the door
+  jobEntrySec: 1,
+  /** The Main Shelter cannot fall below this HP fraction (it is indestructible). */
+  mainShelterMinHp: 0.3,
+  /** Max crew while a building is under construction or being repaired. */
+  buildCrewMax: 4,
+  /** Construction/repair speed: 1 + this × (crew − 1). No crew = no progress. */
+  crewSpeedPerExtraWorker: 0.6,
+  autoAssignOnBuild: 2,
+};
+
+export const INJURY = {
+  /** Expected injuries per person over one full impact in a target sector, before modifiers. */
+  openRisk: 0.7,
+  buildingRisk: 0.15,
+  /** Disaster severity = hpDamage / this. Above heavyThreshold the event counts as heavy. */
+  severityDivisor: 75,
+  heavyThreshold: 1.05,
+  heavyMultiplier: 1.6,
+  deathChanceOpen: 0.15,      // × severity (× heavy) when an injury happens in the open
+  deathChanceBuilding: 0.05,
+  reinjuryDeathChance: 0.5,
+  collapseInjuryChance: 0.5,  // occupants of a building destroyed around them
+};
+
+export const CLINIC = {
+  beds: 3,                  // at full HP
+  healSec: 40,              // with one medic; each extra medic +50%
+  extraMedicBonus: 0.5,
+  bleedOutSec: 150,         // untreated injured roll once for death after this long
+  bleedOutDeathChance: 0.35,
+  naturalHealSec: 360,      // untreated injured eventually recover
+};
+
+export const DEFENSE = {
+  radius: 300,
+  perimeterRadiusBonus: 0.2,  // [GDD] perimeter defenses are stronger: bigger area
+  reductionPerDefense: 0.2,   // damage & injury reduction for anything inside the area
+  reductionCap: 0.65,
+  stabilityPerDefense: 0.04,  // per staffed defense covering part of a target sector
+  stabilityCap: 0.3,
 };

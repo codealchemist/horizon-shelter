@@ -1,34 +1,56 @@
 import {
-  BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PHASES, SECTORS, SectorId, TECHS, TechId,
+  BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PEOPLE, PHASES, PRODUCTION, SECTOR_RECTS, SECTORS, SectorId,
+  TECHS, TechId,
 } from './config';
 import { getLang, Lang, setLang, t } from './i18n';
-import { Renderer } from './render';
 import {
-  build, canBuild, collapse, demolish, energy, forecast, regroup, repair, repairCost, setWorkers, skipPhase,
+  assignJob, clinicBeds, defenseRadius, insideAt, reservedAt, shelterCapacity, totalShelterCapacity, unassignJob,
+  workerCap,
+} from './people';
+import { Renderer } from './render';
+import { eventNames, shareReport, tipText } from './report';
+import { AUTOSAVE, deleteSlot, exportGame, importGame, loadSlot, saveSlot, slotInfo, SLOTS } from './save';
+import {
+  build, canBuild, collapse, demolish, energy, forecast, regroup, repair, repairCost, setCover, skipPhase,
   startResearch, startWave, techAvailable, triggerManual, warningLevel,
 } from './sim';
 import {
-  buildCost, buildingAtPlot, GameState, hasTech, idleWorkers, isBuilt, materialCap, popCap, snapshot,
+  addPerson, buildCost, buildingAtPlot, GameState, hasTech, idleWorkers, isBuilt, materialCap, operational, popCap,
+  Report, snapshot,
 } from './state';
 import { AssetMode, defaultTheme, mergeTheme, saveTheme, Theme } from './theme';
 
-type Tab = 'build' | 'research' | 'log' | 'debug' | 'graphics';
+type Tab = 'build' | 'research' | 'reports' | 'log' | 'debug' | 'graphics';
+type InfoKey = 'wave' | 'materials' | 'energy' | 'population' | 'stability';
+type Modal = { kind: 'menu' } | { kind: 'info'; key: InfoKey } | { kind: 'report'; id: number } | null;
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const fmt = (sec: number) => {
   const v = Math.max(0, Math.round(sec));
   return `${String(Math.floor(v / 60)).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}`;
 };
+const r0 = (n: number) => Math.round(n);
 
 const SECTOR_BONUS: Partial<Record<BuildingType, SectorId>> = {
   extractor: 'lowlands', generator: 'north_ridge', detection: 'north_ridge', defense: 'perimeter',
 };
 
+const PEOPLE_COLORS = { sheltered: '#4ee1c1', inBuildings: '#4ea8de', moving: '#ffd93d', open: '#ff5d5d' };
+
+export type View = 'overview' | 'map';
+
 export class UI {
   tab: Tab = 'build';
-  private panelBusy = false;
-  private gameStarted = false;
+  /** Overview = display-only 3D city; map = the interactive 2D map. */
+  view: View = 'overview';
+  /** False when WebGL is unavailable: the game runs on the 2D map only. */
+  has3d = true;
+  onQuality: (q: 'high' | 'low') => void = () => {};
+  modal: Modal = null;
+  private pointerBusy = false;
   private graphicsDirty = true;
+  private gameStarted = false;
+  private flash = '';
   private last: Record<string, string> = {};
   private els: Record<string, HTMLElement> = {};
 
@@ -37,22 +59,52 @@ export class UI {
     public renderer: Renderer,
     public theme: Theme,
     private onNewGame: (players: number, bots: boolean) => void,
+    private onLoadState: (s: GameState) => void,
   ) {
-    for (const id of ['hud', 'phasebar', 'forecast', 'banner', 'ticker', 'tabs', 'panel', 'modal']) {
+    for (const id of ['hud', 'phasebar', 'forecast', 'banner', 'ticker', 'tabs', 'panel', 'modal', 'viewbar', 'view-hint', 'pip-btn']) {
       this.els[id] = document.getElementById(id)!;
     }
     document.addEventListener('click', (e) => this.onClick(e));
+    // Don't swap DOM under a pressed pointer, or the click is lost.
+    document.addEventListener('pointerdown', () => (this.pointerBusy = true));
+    window.addEventListener('pointerup', () => setTimeout(() => (this.pointerBusy = false), 0));
     const panel = this.els.panel;
-    panel.addEventListener('pointerdown', () => (this.panelBusy = true));
-    window.addEventListener('pointerup', () => setTimeout(() => (this.panelBusy = false), 0));
     panel.addEventListener('input', (e) => this.onThemeInput(e));
     panel.addEventListener('change', (e) => this.onThemeInput(e, true));
+    this.els.modal.addEventListener('change', (e) => this.onModalFile(e));
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { if (this.modal) this.closeModal(); else if (this.gameStarted) this.openModal({ kind: 'menu' }); }
+    });
     renderer.onTap = (plot) => {
+      if (this.modal) return;
       renderer.selected = plot ? { sector: plot.sector, slot: plot.slotIndex } : null;
       if (plot) this.setTab('build');
     };
-    this.showMenu();
+    this.openModal({ kind: 'menu' });
   }
+
+  setView(v: View) {
+    this.view = this.has3d ? v : 'map';
+    const wrap = document.querySelector('.map-wrap')!;
+    wrap.classList.toggle('view-overview', this.view === 'overview');
+    wrap.classList.toggle('view-map', this.view === 'map');
+    wrap.classList.toggle('no3d', !this.has3d);
+    this.last.viewbar = '';
+  }
+
+  /** Open the interactive map framed on one sector (wing) picked in the overview. */
+  openSector(sector: SectorId, x: number, y: number) {
+    if (this.modal) return;
+    const rects = SECTOR_RECTS[sector];
+    const r = rects.find((q) => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h) ?? rects[0];
+    this.setView('map');
+    requestAnimationFrame(() => this.renderer.focus(r));
+    this.renderer.selected = null;
+    this.setTab('build');
+  }
+
+  /** The game (clock, events, animations) is frozen while any modal is open. */
+  get paused() { return this.modal !== null; }
 
   setTab(tab: Tab) {
     this.tab = tab;
@@ -65,23 +117,82 @@ export class UI {
     this.els[id].innerHTML = html;
   }
 
-  // ── Menu ──────────────────────────────────────────────────────────────────
+  // ── Modals ────────────────────────────────────────────────────────────────
 
-  showMenu() {
-    const lang = getLang();
+  openModal(m: Modal) {
+    this.modal = m;
+    if (m?.kind === 'menu' && this.gameStarted) saveSlot(AUTOSAVE, this.getState());
+    this.renderModal();
+  }
+
+  closeModal() {
+    if (!this.gameStarted) return; // the start menu stays until a game begins
+    this.modal = null;
+    this.els.modal.hidden = true;
+    this.els.modal.innerHTML = '';
+  }
+
+  private renderModal() {
+    const m = this.modal;
+    if (!m) return;
     this.els.modal.hidden = false;
-    this.els.modal.innerHTML = `
+    this.els.modal.innerHTML = m.kind === 'menu' ? this.menuHtml()
+      : m.kind === 'info' ? this.infoHtml(m.key)
+      : this.reportHtml(m.id);
+  }
+
+  private menuHtml(): string {
+    const lang = getLang();
+    const slotRow = (slot: string, label: string) => {
+      const info = slotInfo(slot);
+      const meta = info
+        ? `${t('wave')} ${info.wave} · 👷 ${info.pop} · 👥 ${info.players} · <span class="muted">${new Date(info.savedAt).toLocaleString()}</span>`
+        : `<span class="muted">${t('empty')}</span>`;
+      return `<div class="slot"><div><b>${label}</b><div class="small">${meta}</div></div><div class="row">
+        ${this.gameStarted && slot !== AUTOSAVE ? `<button class="chip" data-act="save:${slot}">${t('saveGame')}</button>` : ''}
+        ${info ? `<button class="chip" data-act="load:${slot}">${t('load')}</button>` : ''}
+        ${info && slot !== AUTOSAVE ? `<button class="chip" data-act="delslot:${slot}" title="${t('delete')}">✕</button>` : ''}
+      </div></div>`;
+    };
+    return `
       <div class="card menu">
         <h1>${t('title')}</h1>
-        <p class="muted">${t('subtitle')}</p>
+        <p class="muted">${this.gameStarted ? `⏸ ${t('paused')}` : t('subtitle')}</p>
         <div class="row center">${(['en', 'es'] as Lang[]).map((l) => `<button class="chip ${l === lang ? 'on' : ''}" data-act="lang:${l}">${l.toUpperCase()}</button>`).join('')}</div>
+        ${this.gameStarted ? `<button class="big resume" data-act="resume">▶ ${t('resume')}</button>` : ''}
+        ${this.flash ? `<div class="flash">${esc(this.flash)}</div>` : ''}
+        <h4>${t('newGame')}</h4>
         <div class="menu-grid">
           <button class="big" data-act="new:1">${t('solo')}</button>
           ${[2, 3, 4].map((n) => `<button class="big" data-act="new:${n}">${t('coop')} · ${n} ${t('players')}</button>`).join('')}
         </div>
         <label class="row center"><input type="checkbox" id="menu-bots" checked> ${t('botAllies')}</label>
-        ${this.gameStarted ? `<button class="big resume" data-act="resume">▶ ${t('resume')}</button>` : ''}
+        <h4>${t('savesTitle')}</h4>
+        ${SLOTS.map((sl) => slotRow(sl, `${t('slot')} ${sl}`)).join('')}
+        ${slotRow(AUTOSAVE, t('autosave'))}
+        <div class="row center wrap" style="margin-top:10px">
+          ${this.gameStarted ? `<button class="chip" data-act="exportgame">⬇ ${t('exportJson')}</button>` : ''}
+          <button class="chip" data-act="importgame">⬆ ${t('importJson')}</button>
+          <input type="file" id="game-file" accept="application/json,.json" hidden>
+        </div>
       </div>`;
+  }
+
+  private onModalFile(e: Event) {
+    const el = e.target as HTMLInputElement;
+    if (el.id !== 'game-file' || !el.files?.[0]) return;
+    importGame(el.files[0]).then((st) => this.loadState(st)).catch((err) => {
+      this.flash = `${t('loadFailed')}: ${err.message}`;
+      this.renderModal();
+    });
+  }
+
+  private loadState(st: GameState) {
+    this.gameStarted = true;
+    this.flash = '';
+    this.onLoadState(st);
+    this.renderer.selected = null;
+    this.closeModal();
   }
 
   // ── Clicks ────────────────────────────────────────────────────────────────
@@ -94,21 +205,42 @@ export class UI {
     const sel = this.renderer.selected;
     const selB = sel ? buildingAtPlot(s, sel.sector, sel.slot) : undefined;
     switch (act) {
+      // menu & modals
       case 'new': {
         const bots = (document.getElementById('menu-bots') as HTMLInputElement | null)?.checked ?? true;
-        this.els.modal.hidden = true;
         this.gameStarted = true;
+        this.flash = '';
         this.onNewGame(+arg, bots);
+        this.closeModal();
         break;
       }
-      case 'menu': this.showMenu(); break;
-      case 'resume': this.els.modal.hidden = true; break;
-      case 'lang': setLang(arg as Lang); this.last = {}; this.graphicsDirty = true; if (!this.els.modal.hidden) this.showMenu(); break;
+      case 'menu': this.openModal({ kind: 'menu' }); break;
+      case 'resume': case 'close': this.closeModal(); break;
+      case 'lang': setLang(arg as Lang); this.last = {}; this.graphicsDirty = true; this.renderModal(); break;
+      case 'info': this.openModal({ kind: 'info', key: arg as InfoKey }); break;
+      case 'report': this.openModal({ kind: 'report', id: +arg }); break;
+      case 'share': case 'download': {
+        const r = s.reports.find((x) => x.id === +arg);
+        if (r) shareReport(r, s.reports, act);
+        break;
+      }
+      case 'save': this.flash = saveSlot(arg, s) ? `${t('saved')} (${t('slot')} ${arg})` : t('loadFailed'); this.renderModal(); break;
+      case 'load':
+        try { const st = loadSlot(arg); if (st) this.loadState(st); } catch (err) { this.flash = `${t('loadFailed')}: ${(err as Error).message}`; this.renderModal(); }
+        break;
+      case 'delslot': deleteSlot(arg); this.renderModal(); break;
+      case 'exportgame': exportGame(s); break;
+      case 'importgame': (document.getElementById('game-file') as HTMLInputElement).click(); break;
+      // game
       case 'tab': this.setTab(arg as Tab); break;
+      case 'view': this.setView(arg as View); if (arg === 'map') this.renderer.fit(); break;
+      case 'quality': this.theme.view.quality = arg as 'high' | 'low'; saveTheme(this.theme); this.onQuality(this.theme.view.quality); this.graphicsDirty = true; break;
+      case 'autooverview': this.theme.view.autoOverview = !this.theme.view.autoOverview; saveTheme(this.theme); this.graphicsDirty = true; break;
+      case 'cover': setCover(s, !s.cover); break;
       case 'build': if (sel) build(s, arg as BuildingType, sel.sector, sel.slot); break;
-      case 'workers': if (selB) setWorkers(s, selB, selB.workers + (arg === '+' ? 1 : -1)); break;
+      case 'workers': if (selB) { if (arg === '+') assignJob(s, selB); else unassignJob(s, selB); } break;
       case 'repair': if (selB) repair(s, selB); break;
-      case 'demolish': if (selB) { demolish(s, selB); } break;
+      case 'demolish': if (selB) demolish(s, selB); break;
       case 'deselect': this.renderer.selected = null; break;
       case 'research': startResearch(s, arg as TechId); break;
       case 'regroup': regroup(s); break;
@@ -118,21 +250,21 @@ export class UI {
       case 'skip': skipPhase(s); break;
       case 'nextwave': startWave(s, s.wave.number + 1); break;
       case 'wave7': startWave(s, 7); break;
-      case 'trigger': triggerManual(s, arg === 'combo' ? [...s.wave.events.length > 1 ? s.wave.events : ['earthquake', 'flood'] as DisasterId[]] : [arg as DisasterId]); break;
+      case 'trigger': triggerManual(s, arg === 'combo' ? (s.wave.events.length > 1 ? [...s.wave.events] : ['earthquake', 'flood']) : [arg as DisasterId]); break;
       case 'warn': s.forcedWarning = arg === 'auto' ? null : +arg; break;
       case 'players': s.playersCount = +arg; s.mode = +arg > 1 ? 'coop' : 'solo'; s.shelter.minSurvivors = +arg; break;
       case 'bots': s.botAllies = !s.botAllies; break;
       case 'collapse': collapse(s); break;
       case 'addmat': s.resources.materials = Math.min(materialCap(s), s.resources.materials + 100); break;
       case 'addenergy': s.resources.baseEnergy += 25; break;
-      case 'addpop': s.resources.populationTotal += 3; break;
+      case 'addpop': for (let i = 0; i < 3; i++) addPerson(s); break;
       case 'fullstab': s.resources.stability = 100; break;
       case 'instant': s.instantBuild = !s.instantBuild; break;
       case 'copy': navigator.clipboard?.writeText(JSON.stringify(snapshot(s), null, 2)); break;
       // graphics
       case 'layer': {
         const k = arg as keyof Theme['layers'];
-        this.theme.layers[k] = !this.theme.layers[k]; this.saveTheme(); break;
+        this.theme.layers[k] = !this.theme.layers[k]; saveTheme(this.theme); this.graphicsDirty = true; break;
       }
       case 'fx': this.renderer.previewFx = arg === 'combo' ? ['earthquake', 'flood'] : arg === 'stop' ? [] : [arg as DisasterId]; this.graphicsDirty = true; break;
       case 'theme-export': this.exportTheme(); break;
@@ -143,12 +275,10 @@ export class UI {
 
   // ── Theme editing ─────────────────────────────────────────────────────────
 
-  private saveTheme() { saveTheme(this.theme); }
-
   private applyTheme(next: Theme) {
     Object.assign(this.theme, next);
     this.renderer.theme = this.theme;
-    this.saveTheme();
+    saveTheme(this.theme);
     this.graphicsDirty = true;
   }
 
@@ -177,7 +307,7 @@ export class UI {
       else if (prop === 'scale') st.scale = +el.value;
       else if (prop === 'upload' && committed && el.files?.[0]) {
         const reader = new FileReader();
-        reader.onload = () => { st.dataUrl = String(reader.result); st.mode = 'upload'; this.saveTheme(); this.graphicsDirty = true; };
+        reader.onload = () => { st.dataUrl = String(reader.result); st.mode = 'upload'; saveTheme(this.theme); this.graphicsDirty = true; };
         reader.readAsDataURL(el.files[0]);
       }
     } else if (kind === 'import' && committed && el.files?.[0]) {
@@ -185,26 +315,36 @@ export class UI {
         try { this.applyTheme(mergeTheme(this.theme, JSON.parse(txt))); } catch { alert('Invalid theme JSON'); }
       });
     }
-    if (committed || kind !== 'b' || prop !== 'url') this.saveTheme();
+    saveTheme(this.theme);
   }
 
   // ── Per-frame update ──────────────────────────────────────────────────────
 
   update() {
     const s = this.getState();
+    if (s.pendingReport !== null && !this.modal && this.gameStarted) {
+      const id = s.pendingReport;
+      s.pendingReport = null;
+      this.openModal({ kind: 'report', id });
+    }
+    if (this.pointerBusy) return;
     this.renderHud(s);
     this.renderForecast(s);
     this.renderBanner(s);
     this.renderTicker(s);
-    this.set('tabs', (['build', 'research', 'log', 'debug', 'graphics'] as Tab[])
+    this.set('viewbar', this.has3d ? (['overview', 'map'] as View[]).map((v) =>
+      `<button class="${this.view === v ? 'on' : ''}" data-act="view:${v}">${v === 'overview' ? '🌍' : '🗺'} ${t('view.' + v)}</button>`).join('') : '');
+    this.set('view-hint', t('view.hint'));
+    this.els['pip-btn'].title = t('view.pip');
+    this.set('tabs', (['build', 'research', 'reports', 'log', 'debug', 'graphics'] as Tab[])
       .map((tb) => `<button class="tab ${tb === this.tab ? 'on' : ''}" data-act="tab:${tb}">${t('tab.' + tb)}</button>`).join(''));
-    if (this.panelBusy) return;
     if (this.tab === 'graphics') {
       if (this.graphicsDirty) { this.graphicsDirty = false; this.last.panel = ''; this.set('panel', this.graphicsPanel()); }
       return;
     }
     const html = this.tab === 'build' ? this.buildPanel(s)
       : this.tab === 'research' ? this.researchPanel(s)
+      : this.tab === 'reports' ? this.reportsPanel(s)
       : this.tab === 'log' ? this.logPanel(s)
       : this.debugPanel(s);
     this.set('panel', html);
@@ -220,18 +360,16 @@ export class UI {
     const w = s.wave;
     const frac = w.elapsedSec / w.durationSec;
     const stabCls = s.resources.stability < 30 ? 'bad' : s.resources.stability < 60 ? 'warn' : '';
-    const enCls = en.ratio < 1 ? 'bad' : '';
+    const injured = s.people.filter((p) => p.injured).length;
     this.set('hud', `
-      <div class="wave"><b>${t('wave')} ${w.number}</b> <span class="phase ph-${w.phase}">${t('phase.' + w.phase)}</span>
+      <button class="hblock wave" data-act="info:wave"><b>${t('wave')} ${w.number}</b> <span class="phase ph-${w.phase}">${t('phase.' + w.phase)}</span>
         <span class="clock">${fmt(w.elapsedSec)} / ${fmt(w.durationSec)}</span>${s.speed !== 1 ? ` <span class="chip on">${s.speed}x</span>` : ''}
-        ${s.playersCount > 1 ? `<span class="chip">👥 ${s.playersCount}</span>` : ''}</div>
-      <div class="res">
-        <span title="${t('materials')}">🧱 <b>${Math.floor(s.resources.materials)}</b>/${cap}</span>
-        <span class="${enCls}" title="${t('energy')}">⚡ <b>${Math.round(en.generated)}</b>/${Math.round(en.consumed)}</span>
-        <span title="${t('population')}">👷 <b>${idleWorkers(s)}</b> ${t('idleWorkers')} · ${s.resources.populationTotal}/${popCap(s)}</span>
-        <span class="${stabCls}" title="${t('stability')}">🛡 <b>${Math.round(s.resources.stability)}%</b></span>
-      </div>`);
-    // phase bar
+        ${s.playersCount > 1 ? `<span class="chip">👥 ${s.playersCount}</span>` : ''}</button>
+      <button class="hblock" data-act="info:materials" title="${t('materials')}">🧱 <b>${Math.floor(s.resources.materials)}</b>/${cap}</button>
+      <button class="hblock ${en.ratio < 1 ? 'bad' : ''}" data-act="info:energy" title="${t('energy')}">⚡ <b>${r0(en.generated)}</b>/${r0(en.consumed)}</button>
+      <button class="hblock" data-act="info:population" title="${t('population')}">👷 <b>${idleWorkers(s)}</b> ${t('idleWorkers')} · ${s.people.length}/${popCap(s)}${injured ? ` <span class="bad">✚${injured}</span>` : ''}</button>
+      <button class="hblock ${stabCls}" data-act="info:stability" title="${t('stability')}">🛡 <b>${r0(s.resources.stability)}%</b></button>
+      <button class="cover-btn ${s.cover ? 'on' : ''}" data-act="cover">${s.cover ? `⛏ ${t('backToWorkBtn')}` : `🛡 ${t('takeCover')}`}</button>`);
     const segs = PHASES.map((p) => `<div class="seg ph-${p.id}" style="flex:${p.end - p.start}"></div>`).join('');
     this.set('phasebar', `${segs}<div class="cursor" style="left:${(frac * 100).toFixed(2)}%"></div>`);
   }
@@ -252,7 +390,8 @@ export class UI {
       body = `<div class="muted">${lvl === 0 ? t('forecast.unknown') : t('forecast.pending')}</div>
         <div>${t('forecast.in')} <b>${fmt(fc.secondsToImpact)}</b></div>`;
     }
-    this.set('forecast', `<div class="title">${t('forecast')} <span class="lvl">${t('warningLevel')} ${lvl}${s.forcedWarning !== null ? '*' : ''}</span></div>${body}`);
+    const shelterLine = `<div class="small muted">🛡 ${t('shelterCap')}: ${totalShelterCapacity(s)} · 👷 ${s.people.length}</div>`;
+    this.set('forecast', `<div class="title">${t('forecast')} <span class="lvl">${t('warningLevel')} ${lvl}${s.forcedWarning !== null ? '*' : ''}</span></div>${body}${shelterLine}`);
   }
 
   private renderBanner(s: GameState) {
@@ -267,6 +406,200 @@ export class UI {
     this.set('ticker', s.log.slice(0, 3).map((l) => `<div class="log-${l.kind}">${esc(l.msg)}</div>`).join(''));
   }
 
+  // ── Info modals ───────────────────────────────────────────────────────────
+
+  private infoHtml(key: InfoKey): string {
+    const s = this.getState();
+    const rows = (pairs: [string, string][]) => `<table class="kv">${pairs.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table>`;
+    const bName = (uid: string) => {
+      const b = s.buildings.find((x) => x.uid === uid);
+      return b ? `${t('b.' + b.type)} <span class="muted">· ${t('s.' + b.sector)}</span>` : uid;
+    };
+    let detail = '';
+    if (key === 'wave') {
+      const w = s.wave;
+      const fc = forecast(s);
+      detail = rows([
+        [t('info.phaseNow'), t('phase.' + w.phase)],
+        [t('info.timeLeft'), fmt(w.durationSec - w.elapsedSec)],
+        [t('info.events'), fc.revealed ? w.events.map((e) => t('d.' + e)).join(' + ') : '?'],
+        [t('warningLevel'), String(warningLevel(s))],
+      ]) + `<div class="phase-strip">${PHASES.map((p) => `<div class="ph-${p.id}" style="flex:${p.end - p.start}">${t('phase.' + p.id)} ${Math.round((p.end - p.start) * 100)}%</div>`).join('')}</div>`;
+    } else if (key === 'materials') {
+      const prot = operational(s, 'warehouse').length > 0 ? PRODUCTION.warehouseProtection : 0;
+      const extractors = s.buildings.filter((b) => b.type === 'extractor');
+      detail = rows([
+        [t('info.stock'), `${Math.floor(s.resources.materials)}`],
+        [t('info.cap'), `${materialCap(s)}`],
+        [t('info.income'), `${(s.incomePerSec * 60).toFixed(1)} /min`],
+        [t('info.protected'), `${Math.round(prot * 100)}%`],
+        [t('b.extractor'), extractors.length ? extractors.map((b) => `${b.present}/${b.workers} 👷`).join(' · ') : t('info.none')],
+      ]);
+    } else if (key === 'energy') {
+      const en = energy(s);
+      detail = rows([
+        [t('info.generated'), r0(en.generated).toString()],
+        [t('info.consumed'), r0(en.consumed).toString()],
+        [t('info.efficiency'), `${Math.round(en.ratio * 100)}%`],
+      ]) + `<h4>${t('info.sources')}</h4>` + rows(en.sources.map((x) => [x.label === 'base' ? t('info.baseGrid') : bName(x.label), `+${x.value.toFixed(1)}`]))
+        + `<h4>${t('info.consumers')}</h4>` + (en.consumers.length ? rows(en.consumers.map((x) => [bName(x.label), `−${x.value.toFixed(0)}`])) : `<p class="muted">${t('info.none')}</p>`);
+    } else if (key === 'population') {
+      const ppl = s.people;
+      const cap = popCap(s);
+      const rate = 1 + operational(s, 'housing').length * PRODUCTION.popGrowthHousingSpeedup;
+      detail = rows([
+        [t('info.working'), String(ppl.filter((p) => p.inside === 'work').length)],
+        [t('info.idle'), String(idleWorkers(s))],
+        [t('info.moving'), String(ppl.filter((p) => !p.inside && p.dest.uid).length)],
+        [t('info.sheltered'), String(ppl.filter((p) => p.inside === 'shelter').length)],
+        [t('info.inClinic'), String(ppl.filter((p) => p.inside === 'clinic').length)],
+        [t('info.injuredUntreated'), String(ppl.filter((p) => p.injured && p.inside !== 'clinic').length)],
+        [t('info.capacity'), `${ppl.length}/${cap}`],
+        [t('info.shelterSpace'), `${totalShelterCapacity(s)}`],
+        [t('info.nextArrival'), ppl.length >= cap ? t('info.full') : `${Math.ceil((PRODUCTION.popGrowthIntervalSec - s.popTimer) / rate)}s`],
+        [t('info.minSurvivors'), String(s.shelter.minSurvivors)],
+      ]);
+    } else {
+      const regen = PRODUCTION.stabilityRegenPerSec + operational(s, 'housing').length * PRODUCTION.housingRegenPerSec;
+      detail = rows([
+        [t('stability'), `${r0(s.resources.stability)}%`],
+        [t('info.regen'), `+${(regen * 60 * (hasTech(s, 'eng_3') ? 2 : 1)).toFixed(1)}% /min`],
+        [t('collapses'), String(s.metrics.collapses)],
+      ]);
+    }
+    return `<div class="card info">
+      <div class="row between"><h2>${t(`info.${key}.title`)}</h2><button class="x" data-act="close">✕</button></div>
+      <p>${t(`info.${key}.body`)}</p>
+      ${detail}
+      <div class="row center"><button class="big resume" data-act="close">▶ ${t('resume')}</button></div>
+    </div>`;
+  }
+
+  // ── Event report ──────────────────────────────────────────────────────────
+
+  private reportHtml(id: number): string {
+    const s = this.getState();
+    const r = s.reports.find((x) => x.id === id);
+    if (!r) return '';
+    const ppl = r.people;
+    const after = r.after ?? r.before;
+    const delta = after.index - r.before.index;
+    const blocked = r.structures.hpRaw > 0 ? Math.round((1 - r.structures.hpDealt / r.structures.hpRaw) * 100) : 100;
+    const tile = (v: string, l: string, cls = '') => `<div class="tile ${cls}"><b>${v}</b><span>${l}</span></div>`;
+
+    const parts: [keyof typeof PEOPLE_COLORS, number][] = [
+      ['sheltered', ppl.sheltered], ['inBuildings', ppl.inBuildings], ['moving', ppl.moving], ['open', ppl.open],
+    ];
+    const total = Math.max(1, ppl.total);
+    const stack = `<div class="stack">${parts.filter(([, n]) => n > 0).map(([k, n]) =>
+      `<div style="flex:${n / total};background:${PEOPLE_COLORS[k]}" title="${t('report.' + k)}: ${n}"></div>`).join('')}</div>
+      <div class="legend">${parts.map(([k, n]) => `<span><i style="background:${PEOPLE_COLORS[k]}"></i>${t('report.' + k)} <b>${n}</b></span>`).join('')}</div>`;
+
+    const mit = r.mitigation;
+    const mitRows: [string, number][] = [
+      [t('mit.defense'), mit.defense], [t('mit.warning'), mit.warning], [t('mit.tech'), mit.tech],
+      [t('mit.engineering'), mit.engineering], [t('mit.climate'), mit.climate],
+    ];
+    const mitMax = Math.max(1, r.structures.hpRaw);
+    const bar = (label: string, v: number, cls = '') => `<div class="hbar-row"><span>${label}</span><div class="hbar ${cls}"><div style="width:${(v / mitMax) * 100}%"></div></div><b>${r0(v)}</b></div>`;
+    const mitBars = bar(t('report.dealt'), r.structures.hpDealt, 'taken') + mitRows.map(([l, v]) => bar(l, v)).join('');
+
+    const leadTxt = r.manual ? t('report.manual')
+      : r.leadTimeSec === null ? t('report.noWarning') : `${r0(r.leadTimeSec)}s (${t('warningLevel')} ${r.warningLevel})`;
+    const coverTxt = r.coverLeadSec === null ? t('report.notOrdered') : `${r0(r.coverLeadSec)}s ${t('report.beforeStrike')}`;
+    const destroyed = r.structures.destroyed.length ? r.structures.destroyed.map((b) => t('b.' + b)).join(', ') : t('info.none');
+    const cmp = (label: string, a: number, b: number, digits = 0) => {
+      const d = b - a;
+      return `<tr><td>${label}</td><td>${a.toFixed(digits)}</td><td>→ ${b.toFixed(digits)}</td><td class="${d > 0 ? 'good' : d < 0 ? 'bad' : 'muted'}">${d > 0 ? '+' : ''}${d.toFixed(digits)}</td></tr>`;
+    };
+
+    return `<div class="card report">
+      <div class="report-head">
+        <div>
+          <div class="muted">${t('report.title')} · ${t('wave')} ${r.wave}</div>
+          <h2 class="danger">${eventNames(r)}</h2>
+        </div>
+        <div class="grade g-${r.grade}" title="${t('report.score')}"><b>${r.grade}</b><span>${r.score}/100</span></div>
+      </div>
+      <div class="tiles">
+        ${tile(`${ppl.sheltered}/${ppl.total}`, t('report.sheltered'))}
+        ${tile(String(ppl.injured), t('report.injured'), ppl.injured ? 'warn' : '')}
+        ${tile(String(ppl.killed), t('report.killed'), ppl.killed ? 'bad' : '')}
+        ${tile(String(r.structures.destroyed.length), t('report.destroyed'), r.structures.destroyed.length ? 'bad' : '')}
+        ${tile(`${blocked}%`, t('report.damageBlocked'))}
+        ${tile(r.leadTimeSec === null ? '—' : `${r0(r.leadTimeSec)}s`, t('report.leadTime'))}
+      </div>
+
+      <h4>${t('report.atStrike')}</h4>
+      ${stack}
+      <table class="kv">
+        <tr><td>${t('report.leadTime')}</td><td>${leadTxt}</td></tr>
+        <tr><td>${t('report.coverLead')}</td><td>${coverTxt}</td></tr>
+        <tr><td>${t('report.healed')}</td><td>${ppl.healed}</td></tr>
+      </table>
+
+      <h4>${t('report.mitigation')} <span class="muted">· ${t('report.potential')} ${r0(r.structures.hpRaw)} ${t('hp')}</span></h4>
+      ${mitBars}
+      <table class="kv">
+        <tr><td>${t('report.damaged')}</td><td>${r.structures.damaged}/${r.structures.count}</td></tr>
+        <tr><td>${t('report.destroyed')}</td><td>${destroyed}</td></tr>
+      </table>
+
+      <h4>${t('report.resources')}</h4>
+      <table class="kv">
+        <tr><td>${t('report.materialsLost')}</td><td>${r0(r.resources.materialsLost)}</td></tr>
+        <tr><td>${t('report.materialsProtected')}</td><td>${r0(r.resources.materialsProtected)}</td></tr>
+        <tr><td>${t('report.stabilityLost')}</td><td>${r.resources.stabilityLost.toFixed(1)}%</td></tr>
+        <tr><td>${t('report.stabilityMitigated')}</td><td>${r.resources.stabilityMitigated.toFixed(1)}%</td></tr>
+      </table>
+
+      <h4>${t('report.prosperity')}: <b class="big-num">${after.index}</b> <span class="${delta >= 0 ? 'good' : 'bad'}">${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)}</span> <span class="muted">${t('report.vsBefore')}</span></h4>
+      <table class="cmp">
+        ${cmp(t('population'), r.before.pop, after.pop)}
+        ${cmp(t('report.buildings'), r.before.buildings, after.buildings)}
+        ${cmp(t('report.techs'), r.before.techs, after.techs)}
+        ${cmp(`${t('report.income')} 🧱/min`, r.before.incomePerMin, after.incomePerMin, 1)}
+        ${cmp(t('stability'), r.before.stability, after.stability)}
+      </table>
+      ${s.reports.length > 1 ? `<div class="charts">${this.trendCharts(s.reports)}</div>` : ''}
+
+      <h4>${t('report.lessons')}</h4>
+      <ul class="tips">${r.tips.map((tip) => `<li>${esc(tipText(tip))}</li>`).join('')}</ul>
+
+      <div class="row wrap center report-actions">
+        <button class="chip" data-act="share:${r.id}">📤 ${t('report.share')}</button>
+        <button class="chip" data-act="download:${r.id}">⬇ ${t('report.download')}</button>
+        <button class="big resume" data-act="close">▶ ${t('report.continue')}</button>
+      </div>
+    </div>`;
+  }
+
+  /** Two small single-series charts: prosperity index (line) and casualties (bars) per event. */
+  private trendCharts(reports: Report[]): string {
+    const list = reports.slice(-12);
+    const W = 300, H = 90, pad = 8;
+    const xs = (i: number) => pad + (i / Math.max(1, list.length - 1)) * (W - pad * 2);
+    const prosp = list.map((r) => (r.after ?? r.before).index);
+    const pMin = Math.min(...prosp), pMax = Math.max(...prosp);
+    const py = (v: number) => H - pad - ((v - pMin) / Math.max(1, pMax - pMin)) * (H - pad * 2);
+    const line = prosp.map((v, i) => `${i ? 'L' : 'M'}${xs(i).toFixed(1)},${py(v).toFixed(1)}`).join(' ');
+    const dots = prosp.map((v, i) => `<g><circle cx="${xs(i)}" cy="${py(v)}" r="4" fill="#4ee1c1" stroke="#171b22" stroke-width="2"/>
+      <circle cx="${xs(i)}" cy="${py(v)}" r="11" fill="transparent"><title>${t('wave')} ${list[i].wave}: ${v}</title></circle></g>`).join('');
+    const cas = list.map((r) => r.people.injured + r.people.killed);
+    const cMax = Math.max(1, ...cas);
+    const bw = (W - pad * 2) / list.length;
+    const bars = cas.map((v, i) => {
+      const h = Math.max(2, (v / cMax) * (H - pad * 2));
+      return `<g><rect x="${pad + i * bw + 1}" y="${H - pad - h}" width="${Math.max(2, bw - 2)}" height="${h}" rx="3" fill="#ff8a7a"/>
+        <rect x="${pad + i * bw}" y="0" width="${bw}" height="${H}" fill="transparent"><title>${t('wave')} ${list[i].wave}: ${list[i].people.injured} ${t('report.injured')}, ${list[i].people.killed} ${t('report.killed')}</title></rect></g>`;
+    }).join('');
+    return `<figure><figcaption>${t('report.trend')}</figcaption>
+        <svg viewBox="0 0 ${W} ${H}" class="chart"><line x1="${pad}" x2="${W - pad}" y1="${H - pad}" y2="${H - pad}" class="axis"/>
+        <path d="${line}" fill="none" stroke="#4ee1c1" stroke-width="2" stroke-linejoin="round"/>${dots}</svg></figure>
+      <figure><figcaption>${t('report.casualties')}</figcaption>
+        <svg viewBox="0 0 ${W} ${H}" class="chart"><line x1="${pad}" x2="${W - pad}" y1="${H - pad}" y2="${H - pad}" class="axis"/>${bars}</svg></figure>`;
+  }
+
   // ── Panels ────────────────────────────────────────────────────────────────
 
   private buildPanel(s: GameState): string {
@@ -275,9 +608,10 @@ export class UI {
       const en = energy(s);
       return `<p class="muted">${t('selectPlot')}</p>
         <div class="stats">
-          <div>${t('energy')}: ${Math.round(en.generated)} / ${Math.round(en.consumed)} ${en.ratio < 1 ? `<span class="bad">· ${t('powerLow')} (${Math.round(en.ratio * 100)}%)</span>` : ''}</div>
-          <div>${t('population')}: ${s.resources.populationTotal} (${idleWorkers(s)} ${t('idleWorkers')})</div>
-          <div>${t('maxWave')}: ${s.metrics.maxWave} · ${t('collapses')}: ${s.metrics.collapses} · ${t('mitigated')}: ${Math.round(s.metrics.damageMitigated)}</div>
+          <div>${t('energy')}: ${r0(en.generated)} / ${r0(en.consumed)} ${en.ratio < 1 ? `<span class="bad">· ${t('powerLow')} (${Math.round(en.ratio * 100)}%)</span>` : ''}</div>
+          <div>${t('population')}: ${s.people.length} (${idleWorkers(s)} ${t('idleWorkers')})</div>
+          <div>🛡 ${t('shelterCap')}: ${totalShelterCapacity(s)}</div>
+          <div>${t('maxWave')}: ${s.metrics.maxWave} · ${t('collapses')}: ${s.metrics.collapses} · ${t('mitigated')}: ${r0(s.metrics.damageMitigated)}</div>
         </div>`;
     }
     const b = buildingAtPlot(s, sel.sector, sel.slot);
@@ -286,8 +620,7 @@ export class UI {
       const items = BUILDING_TYPES.filter((ty) => BUILDINGS[ty].buildable).map((ty) => {
         const def = BUILDINGS[ty];
         const bonus = SECTOR_BONUS[ty] === sel.sector ? '<span class="good">★</span>' : '';
-        const ok = canBuild(s, ty);
-        return `<button class="bitem" data-act="build:${ty}" ${ok ? '' : 'disabled'}>
+        return `<button class="bitem" data-act="build:${ty}" ${canBuild(s, ty) ? '' : 'disabled'}>
           <span class="dot" style="background:${this.theme.buildings[ty].color}"></span>
           <span class="name">${t('b.' + ty)} ${bonus}<small>${t('bd.' + ty)}</small></span>
           <span class="meta">🧱${buildCost(s, ty)} · ⚡${def.energy > 0 ? '+' : ''}${def.energy} · ${def.buildTime}s</span>
@@ -298,21 +631,35 @@ export class UI {
     const def = BUILDINGS[b.type];
     const built = isBuilt(b);
     const rc = repairCost(b);
-    const status = !built ? `${t('underConstruction')} ${Math.round(b.progress * 100)}%`
-      : b.repairing ? t('repairing') : '';
+    const cap = workerCap(b);
+    const crewMode = !built || b.repairing;
+    const status = !built ? `${t('underConstruction')} ${Math.round(b.progress * 100)}%` : b.repairing ? t('repairing') : '';
+    const shelterCap = shelterCapacity(s, b);
+    const extra: string[] = [];
+    if (shelterCap > 0) {
+      const inside = insideAt(s, b.uid, 'shelter');
+      const coming = reservedAt(s, b.uid, 'shelter') - inside;
+      extra.push(`🛡 ${t('sheltered')}: <b>${inside}/${shelterCap}</b>${coming > 0 ? ` · ${coming} ${t('incoming')}` : ''}`);
+    }
+    if (b.type === 'clinic' && built) extra.push(`✚ ${t('beds')}: <b>${insideAt(s, b.uid, 'clinic')}/${clinicBeds(b)}</b>`);
+    if (b.type === 'defense') extra.push(`◎ ${t('coverage')}: ${r0(defenseRadius(b))}`);
+    const needsCrew = b.type !== 'main_shelter' && b.present === 0;
     return `${head}
       <h3><span class="dot" style="background:${this.theme.buildings[b.type].color}"></span> ${t('b.' + b.type)}</h3>
       <p class="muted">${t('bd.' + b.type)}</p>
       <div class="stats">
-        <div>${t('hp')}: ${Math.round(b.hp)}/${b.maxHp} ${status ? `· <i>${status}</i>` : ''}</div>
+        <div>${t('hp')}: ${r0(b.hp)}/${b.maxHp} ${status ? `· <i>${status}</i>` : ''}</div>
         <div>⚡ ${def.energy > 0 ? '+' : ''}${def.energy}</div>
+        ${extra.map((x) => `<div>${x}</div>`).join('')}
       </div>
-      <div class="row">${t('workers')}:
+      <div class="row">${crewMode ? t('crew') : t('workers')}:
         <button data-act="workers:-" ${b.workers <= 0 ? 'disabled' : ''}>−</button>
-        <b>${b.workers}/${def.maxWorkers}</b>
-        <button data-act="workers:+" ${b.workers >= def.maxWorkers || idleWorkers(s) <= 0 ? 'disabled' : ''}>+</button>
-        <span class="muted">(${idleWorkers(s)} ${t('idleWorkers')})</span>
+        <b>${b.workers}/${cap}</b>
+        <button data-act="workers:+" ${b.workers >= cap || idleWorkers(s) <= 0 ? 'disabled' : ''}>+</button>
+        <span class="muted">${b.present} ${t('onSite')} · ${idleWorkers(s)} ${t('idleWorkers')}</span>
       </div>
+      ${needsCrew ? `<div class="warn small">⚠ ${t('noCrew')}</div>` : ''}
+      ${crewMode ? `<div class="muted small">+${Math.round(PEOPLE.crewSpeedPerExtraWorker * 100)}% / 👷</div>` : ''}
       <div class="row">
         ${built && b.hp < b.maxHp && !b.repairing ? `<button data-act="repair" ${s.resources.materials < rc ? 'disabled' : ''}>🔧 ${t('repair')} (🧱${rc})</button>` : ''}
         ${b.type !== 'main_shelter' ? `<button class="danger-btn" data-act="demolish">${t('demolish')}</button>` : ''}
@@ -328,6 +675,7 @@ export class UI {
     const active = s.activeResearch;
     const top = active
       ? `<div class="research-active">${t('researching')}: <b>${t('t.' + active.id)}</b>
+          ${operational(s, TECHS[active.id].station).length === 0 ? `<div class="warn small">⚠ ${t('noCrew')}</div>` : ''}
           <div class="bar"><div style="width:${(active.progress * 100).toFixed(1)}%"></div></div></div>`
       : '';
     return top + branches.map(([br, ids]) => `
@@ -345,6 +693,16 @@ export class UI {
         return `<div class="tech ${done ? 'done' : ''}"><div><b>${t('t.' + id)}</b> <small class="muted">${id}</small>
           <div class="muted">${t('td.' + id)}</div>${note ? `<div class="warn">${note}</div>` : ''}</div>${btn}</div>`;
       }).join('')}`).join('');
+  }
+
+  private reportsPanel(s: GameState): string {
+    if (!s.reports.length) return `<p class="muted">${t('noReports')}</p>`;
+    const list = [...s.reports].reverse().map((r) => `
+      <button class="ritem" data-act="report:${r.id}">
+        <span class="grade-s g-${r.grade}">${r.grade}</span>
+        <span class="name">${t('wave')} ${r.wave} · ${eventNames(r)}<small>✚ ${r.people.injured} · ✝ ${r.people.killed} · 🏚 ${r.structures.destroyed.length} · ${t('report.prosperity')} ${(r.after ?? r.before).index}</small></span>
+      </button>`).join('');
+    return `${s.reports.length > 1 ? `<div class="charts">${this.trendCharts(s.reports)}</div>` : ''}<div class="blist">${list}</div>`;
   }
 
   private logPanel(s: GameState): string {
@@ -376,8 +734,11 @@ export class UI {
     const modes: AssetMode[] = ['vector', 'emoji', 'image', 'upload'];
     const prev = this.renderer.previewFx;
     return `
+      ${this.has3d ? `<h4>${t('view.section')}</h4>
+      <div class="row wrap">${t('view.quality')}: ${chip('quality:high', t('view.high'), th.view.quality === 'high')}${chip('quality:low', t('view.low'), th.view.quality === 'low')}</div>
+      <div class="row wrap">${chip('autooverview', t('view.auto'), th.view.autoOverview)}</div>` : ''}
       <h4>${t('layers')}</h4>
-      <div class="row wrap">${chip('layer:grid', t('grid'), th.layers.grid)}${chip('layer:labels', t('labels'), th.layers.labels)}${chip('layer:workers', t('showWorkers'), th.layers.workers)}</div>
+      <div class="row wrap">${chip('layer:grid', t('grid'), th.layers.grid)}${chip('layer:labels', t('labels'), th.layers.labels)}${chip('layer:workers', t('showWorkers'), th.layers.workers)}${chip('layer:coverage', t('coverage'), th.layers.coverage)}</div>
       <label class="row">${t('fxIntensity')} <input type="range" min="0" max="2" step="0.1" value="${th.fxIntensity}" data-theme="fx"></label>
       <h4>${t('previewFx')}</h4>
       <div class="row wrap">${DISASTERS.map((d) => chip(`fx:${d}`, t('d.' + d), prev.length === 1 && prev[0] === d)).join('')}

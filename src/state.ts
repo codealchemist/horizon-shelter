@@ -1,7 +1,9 @@
 import {
-  BUILDINGS, BuildingType, CAPS, COOP, DisasterId, PHASES, PhaseId, PLOT_GRID, PLOT_SIZE,
-  SECTOR_RECTS, SECTORS, SectorId, START, TechId, THREAT_PER_WAVE, waveDuration, WAVE_INTRO,
+  BUILDINGS, BuildingType, CAPS, COOP, DisasterId, PHASES, PhaseId, PLOT_GRID, SECTOR_RECTS, SECTORS, SectorId,
+  START, TechId, THREAT_PER_WAVE, waveDuration, WAVE_INTRO,
 } from './config';
+
+export const SAVE_VERSION = 2;
 
 export interface Building {
   uid: string;
@@ -11,9 +13,33 @@ export interface Building {
   hp: number;
   maxHp: number;
   progress: number; // 0..1 construction
+  /** Assigned workers (people whose job is this building). */
   workers: number;
+  /** Workers physically on site and able to work (recomputed every step). */
+  present: number;
   repairing: boolean;
   builtBy: number;  // 0 = human player, 1..3 = bot ally
+}
+
+export type Inside = 'work' | 'shelter' | 'clinic' | null;
+export type DestKind = 'job' | 'shelter' | 'clinic' | 'loiter';
+
+export interface Person {
+  id: number;
+  /** Building uid this person works at, or null (idle). */
+  job: string | null;
+  /** Where they are heading. uid null for 'shelter' means "no free shelter: huddle in place". */
+  dest: { kind: DestKind; uid: string | null };
+  /** Building uid they are inside, if any. */
+  at: string | null;
+  inside: Inside;
+  x: number;
+  y: number;
+  enterT: number;
+  injured: boolean;
+  injuredFor: number;
+  bleedChecked: boolean;
+  heal: number;
 }
 
 export interface Plot {
@@ -25,7 +51,39 @@ export interface Plot {
 
 export interface LogEntry { t: number; wave: number; msg: string; kind: 'info' | 'good' | 'bad' | 'bot' }
 
+export interface Prosperity {
+  pop: number; buildings: number; techs: number; incomePerMin: number; stability: number; materials: number; index: number;
+}
+
+export interface Tip { key: string; n?: number }
+
+export interface Report {
+  id: number;
+  wave: number;
+  events: DisasterId[];
+  manual: boolean;
+  warningLevel: number;
+  /** Seconds of notice between the forecast reveal and the strike (null = no notice). */
+  leadTimeSec: number | null;
+  /** Seconds between the take-cover order and the strike (null = no order before the strike). */
+  coverLeadSec: number | null;
+  people: {
+    total: number; sheltered: number; inBuildings: number; moving: number; open: number; noShelter: number;
+    injured: number; killed: number; healed: number;
+  };
+  structures: { count: number; damaged: number; destroyed: BuildingType[]; hpRaw: number; hpDealt: number };
+  mitigation: { climate: number; defense: number; tech: number; engineering: number; warning: number };
+  resources: { materialsLost: number; materialsProtected: number; stabilityLost: number; stabilityMitigated: number };
+  before: Prosperity;
+  after: Prosperity | null;
+  score: number;
+  grade: string;
+  tips: Tip[];
+  damagedUids: string[];
+}
+
 export interface GameState {
+  version: number;
   mode: 'solo' | 'coop';
   playersCount: number;
   botAllies: boolean;
@@ -41,27 +99,44 @@ export interface GameState {
     impactEnded: boolean;
     events: DisasterId[];
     pulseTimer: number;
+    /** Wave second the forecast was first revealed (persists even if sensors go offline). */
+    revealedAt: number | null;
+    riskKnown: boolean;
+    /** Highest early-warning level reached this wave (kept even if the station's crew leaves). */
+    warnLevel: number;
   };
   resources: {
     materials: number;
     baseEnergy: number;
-    populationTotal: number;
     stability: number;
   };
   shelter: {
     minSurvivors: number;
     inRecoveryMode: boolean;
     regroupCooldown: number;
+    collapseGrace: number;
   };
+  /** Take-cover order: everyone heads to the nearest shelter with room. */
+  cover: boolean;
+  coverOrderedAt: number | null;
   unlockedTechs: TechId[];
   activeResearch: { id: TechId; progress: number } | null;
   buildings: Building[];
-  metrics: { maxWave: number; collapses: number; damageMitigated: number };
-  // runtime (not part of canonical snapshot)
+  people: Person[];
+  metrics: { maxWave: number; collapses: number; damageMitigated: number; deaths: number; injuries: number };
+  reports: Report[];
+  activeReport: Report | null;
+  /** Report id waiting to be shown to the player. */
+  pendingReport: number | null;
+  incomePerSec: number;
+  /** Materials income smoothed over ~60 s (used for prosperity, so sheltering doesn't read as zero income). */
+  incomeAvg: number;
+  // runtime
   time: number;
   popTimer: number;
   botTimer: number;
   uidSeq: number;
+  personSeq: number;
   log: LogEntry[];
   /** Manually triggered disasters (debug) that run outside the wave clock. */
   manualImpact: { events: DisasterId[]; remaining: number; total: number } | null;
@@ -91,14 +166,21 @@ export function plotAt(sector: SectorId, slot: number): Plot | undefined {
   return PLOTS.find((p) => p.sector === sector && p.slotIndex === slot);
 }
 
-export function pickPlot(wx: number, wy: number): Plot | undefined {
-  const h = PLOT_SIZE / 2;
-  return PLOTS.find((p) => Math.abs(p.x - wx) <= h && Math.abs(p.y - wy) <= h);
+export function plotOf(b: Building): Plot {
+  return plotAt(b.sector, b.slotIndex)!;
+}
+
+export function sectorAt(x: number, y: number): SectorId {
+  for (const s of SECTORS) {
+    for (const r of SECTOR_RECTS[s]) if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return s;
+  }
+  return 'center';
 }
 
 export function createState(playersCount: number, botAllies = true): GameState {
   const extra = playersCount - 1;
   const s: GameState = {
+    version: SAVE_VERSION,
     mode: playersCount > 1 ? 'coop' : 'solo',
     playersCount,
     botAllies,
@@ -108,25 +190,47 @@ export function createState(playersCount: number, botAllies = true): GameState {
     wave: {
       number: 1, durationSec: waveDuration(1), elapsedSec: 0, phase: 'prep',
       impactTriggered: false, impactEnded: false, events: eventsForWave(1), pulseTimer: 0,
+      revealedAt: null, riskKnown: false, warnLevel: 0,
     },
     resources: {
       materials: START.materials + START.materialsPerExtraPlayer * extra,
       baseEnergy: START.baseEnergy,
-      populationTotal: START.population + START.popPerExtraPlayer * extra,
       stability: START.stability,
     },
-    shelter: { minSurvivors: playersCount, inRecoveryMode: false, regroupCooldown: 0 },
+    shelter: { minSurvivors: playersCount, inRecoveryMode: false, regroupCooldown: 0, collapseGrace: 0 },
+    cover: false,
+    coverOrderedAt: null,
     unlockedTechs: [],
     activeResearch: null,
     buildings: [],
-    metrics: { maxWave: 1, collapses: 0, damageMitigated: 0 },
-    time: 0, popTimer: 0, botTimer: 0, uidSeq: 0, log: [], manualImpact: null,
+    people: [],
+    metrics: { maxWave: 1, collapses: 0, damageMitigated: 0, deaths: 0, injuries: 0 },
+    reports: [],
+    activeReport: null,
+    pendingReport: null,
+    incomePerSec: 0,
+    incomeAvg: 0,
+    time: 0, popTimer: 0, botTimer: 0, uidSeq: 0, personSeq: 0, log: [], manualImpact: null,
   };
   s.buildings.push({
     uid: 'b_shelter', type: 'main_shelter', sector: 'center', slotIndex: 1,
-    hp: 100, maxHp: 100, progress: 1, workers: 1, repairing: false, builtBy: 0,
+    hp: 100, maxHp: 100, progress: 1, workers: 0, present: 0, repairing: false, builtBy: 0,
   });
+  const start = START.population + START.popPerExtraPlayer * extra;
+  for (let i = 0; i < start; i++) addPerson(s);
+  s.people[0].job = 'b_shelter';
   return s;
+}
+
+export function addPerson(s: GameState): Person {
+  const home = plotOf(s.buildings.find((b) => b.type === 'main_shelter')!);
+  const p: Person = {
+    id: ++s.personSeq, job: null, dest: { kind: 'loiter', uid: null }, at: null, inside: null,
+    x: home.x + (Math.random() - 0.5) * 60, y: home.y + 50 + Math.random() * 20,
+    enterT: 0, injured: false, injuredFor: 0, bleedChecked: false, heal: 0,
+  };
+  s.people.push(p);
+  return p;
 }
 
 export function eventsForWave(wave: number): DisasterId[] {
@@ -150,9 +254,15 @@ export const costMult = (s: GameState) => (s.playersCount > 1 ? COOP.costMultipl
 export const buildCost = (s: GameState, type: BuildingType) => Math.round(BUILDINGS[type].cost * costMult(s));
 
 export const isBuilt = (b: Building) => b.progress >= 1;
-export const operational = (s: GameState, type: BuildingType) =>
+export const hpFrac = (b: Building) => Math.max(0, b.hp / b.maxHp);
+/** Built and standing. */
+export const standing = (s: GameState, type: BuildingType) =>
   s.buildings.filter((b) => b.type === type && isBuilt(b) && b.hp > 0);
+/** Built, standing and staffed (at least one worker on site). */
+export const operational = (s: GameState, type: BuildingType) =>
+  standing(s, type).filter((b) => b.present > 0);
 export const hasTech = (s: GameState, id: TechId) => s.unlockedTechs.includes(id);
+export const popTotal = (s: GameState) => s.people.length;
 
 export function phaseAt(fraction: number): PhaseId {
   for (const p of PHASES) if (fraction < p.end) return p.id;
@@ -161,19 +271,15 @@ export function phaseAt(fraction: number): PhaseId {
 
 export function materialCap(s: GameState): number {
   return CAPS.materialsBase + CAPS.materialsPerExtraPlayer * (s.playersCount - 1)
-    + CAPS.materialsPerWarehouse * operational(s, 'warehouse').length;
+    + CAPS.materialsPerWarehouse * standing(s, 'warehouse').length;
 }
 
 export function popCap(s: GameState): number {
-  return CAPS.popBase + START.popPerExtraPlayer * (s.playersCount - 1) + CAPS.popPerHousing * operational(s, 'housing').length;
-}
-
-export function assignedWorkers(s: GameState): number {
-  return s.buildings.reduce((a, b) => a + b.workers, 0);
+  return CAPS.popBase + START.popPerExtraPlayer * (s.playersCount - 1) + CAPS.popPerHousing * standing(s, 'housing').length;
 }
 
 export function idleWorkers(s: GameState): number {
-  return Math.max(0, s.resources.populationTotal - assignedWorkers(s));
+  return s.people.filter((p) => !p.job && !p.injured).length;
 }
 
 export function buildingAtPlot(s: GameState, sector: SectorId, slot: number): Building | undefined {
@@ -182,11 +288,12 @@ export function buildingAtPlot(s: GameState, sector: SectorId, slot: number): Bu
 
 export function log(s: GameState, msg: string, kind: LogEntry['kind'] = 'info') {
   s.log.unshift({ t: s.wave.elapsedSec, wave: s.wave.number, msg, kind });
-  if (s.log.length > 120) s.log.length = 120;
+  if (s.log.length > 150) s.log.length = 150;
 }
 
-/** Canonical snapshot matching the GDD state structure. */
+/** Canonical snapshot matching the GDD state structure (plus people summary). */
 export function snapshot(s: GameState) {
+  const people = s.people;
   return {
     mode: s.mode,
     playersCount: s.playersCount,
@@ -204,16 +311,24 @@ export function snapshot(s: GameState) {
     resources: {
       materials: Math.round(s.resources.materials),
       baseEnergy: s.resources.baseEnergy,
-      populationTotal: s.resources.populationTotal,
+      populationTotal: people.length,
       stability: Math.round(s.resources.stability),
+    },
+    people: {
+      sheltered: people.filter((p) => p.inside === 'shelter').length,
+      working: people.filter((p) => p.inside === 'work').length,
+      moving: people.filter((p) => !p.inside && p.dest.kind !== 'loiter').length,
+      injured: people.filter((p) => p.injured).length,
+      coverOrder: s.cover,
     },
     shelter: { minSurvivors: s.shelter.minSurvivors, inRecoveryMode: s.shelter.inRecoveryMode },
     unlockedTechs: s.unlockedTechs,
     activeResearch: s.activeResearch?.id ?? null,
     buildings: s.buildings.map((b) => ({
       uid: b.uid, type: b.type, sector: b.sector, slotIndex: b.slotIndex,
-      hp: Math.round(b.hp), maxHp: b.maxHp, progress: +b.progress.toFixed(2), workers: b.workers,
+      hp: Math.round(b.hp), maxHp: b.maxHp, progress: +b.progress.toFixed(2), workers: b.workers, present: b.present,
     })),
     metrics: { ...s.metrics, damageMitigated: Math.round(s.metrics.damageMitigated) },
   };
 }
+

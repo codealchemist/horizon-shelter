@@ -14,17 +14,19 @@ export interface BuildingStyle {
 export interface Theme {
   buildings: Record<BuildingType, BuildingStyle>;
   sectors: Record<SectorId, string>;
-  layers: { grid: boolean; labels: boolean; workers: boolean };
+  layers: { grid: boolean; labels: boolean; workers: boolean; coverage: boolean };
   fxIntensity: number;
+  /** 3D overview settings. */
+  view: { autoOverview: boolean; quality: 'high' | 'low' };
 }
 
 const DEFAULT_COLORS: Record<BuildingType, string> = {
   main_shelter: '#f2c14e', extractor: '#d98c4a', generator: '#ffd93d', warehouse: '#9aa5b1',
-  engineering: '#4ea8de', defense: '#7bd389', detection: '#c77dff', housing: '#ff8fab',
+  engineering: '#4ea8de', defense: '#7bd389', detection: '#c77dff', housing: '#ff8fab', clinic: '#f4f4f4',
 };
 const DEFAULT_EMOJI: Record<BuildingType, string> = {
   main_shelter: '🏛️', extractor: '⛏️', generator: '⚡', warehouse: '📦',
-  engineering: '🛠️', defense: '🛡️', detection: '📡', housing: '🏠',
+  engineering: '🛠️', defense: '🛡️', detection: '📡', housing: '🏠', clinic: '🏥',
 };
 const DEFAULT_SECTORS: Record<SectorId, string> = {
   center: '#3a4a5c', lowlands: '#2f5a4a', north_ridge: '#5a5248', perimeter: '#4a3f52',
@@ -35,7 +37,8 @@ export function defaultTheme(): Theme {
   for (const b of BUILDING_TYPES) {
     buildings[b] = { mode: 'vector', emoji: DEFAULT_EMOJI[b], url: '', dataUrl: '', color: DEFAULT_COLORS[b], scale: 1 };
   }
-  return { buildings, sectors: { ...DEFAULT_SECTORS }, layers: { grid: true, labels: true, workers: true }, fxIntensity: 1 };
+  return { buildings, sectors: { ...DEFAULT_SECTORS }, layers: { grid: true, labels: true, workers: true, coverage: true }, fxIntensity: 1,
+    view: { autoOverview: true, quality: matchMedia?.('(max-width: 760px)').matches ? 'low' : 'high' } };
 }
 
 const KEY = 'hs.theme';
@@ -56,6 +59,7 @@ export function mergeTheme(base: Theme, data: Partial<Theme>): Theme {
   for (const s of SECTORS) if (data.sectors?.[s]) out.sectors[s] = data.sectors[s];
   if (data.layers) out.layers = { ...base.layers, ...data.layers };
   if (typeof data.fxIntensity === 'number') out.fxIntensity = data.fxIntensity;
+  out.view = { ...base.view, ...(data.view ?? {}) };
   return out;
 }
 

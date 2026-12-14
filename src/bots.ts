@@ -1,8 +1,9 @@
 import { BUILDINGS, BuildingType, COOP, SectorId, TECHS, TechId } from './config';
 import { t } from './i18n';
-import { build, energy, repair, repairCost, setWorkers, startResearch, techAvailable } from './sim';
+import { assignJob, defenseRadius, totalShelterCapacity, workerCap } from './people';
+import { build, energy, forecast, repair, repairCost, setCover, startResearch, techAvailable } from './sim';
 import {
-  buildCost, buildingAtPlot, GameState, idleWorkers, isBuilt, log, materialCap, operational, PLOTS, popCap,
+  buildCost, buildingAtPlot, GameState, idleWorkers, isBuilt, log, materialCap, plotOf, PLOTS, popCap, standing,
 } from './state';
 
 /** Preferred sectors per building type (first free plot wins). */
@@ -15,6 +16,7 @@ const PREFERRED: Record<BuildingType, SectorId[]> = {
   defense: ['perimeter', 'lowlands', 'north_ridge', 'center'],
   detection: ['north_ridge', 'center', 'perimeter', 'lowlands'],
   housing: ['center', 'north_ridge', 'perimeter', 'lowlands'],
+  clinic: ['center', 'north_ridge', 'perimeter', 'lowlands'],
 };
 
 const TECH_ORDER: TechId[] = ['det_1', 'eng_1', 'pwr_1', 'det_2', 'eng_2', 'pwr_2', 'det_3', 'eng_3'];
@@ -23,11 +25,28 @@ const TECH_ORDER: TechId[] = ['det_1', 'eng_1', 'pwr_1', 'det_2', 'eng_2', 'pwr_
 export const droneTargets: { x: number; y: number }[] = [];
 
 function freePlot(s: GameState, type: BuildingType) {
+  if (type === 'defense') return bestDefensePlot(s);
   for (const sector of PREFERRED[type]) {
     const p = PLOTS.find((pl) => pl.sector === sector && !buildingAtPlot(s, pl.sector, pl.slotIndex));
     if (p) return p;
   }
   return null;
+}
+
+/** Defense goes where it covers the most buildings not yet covered by another defense. */
+function bestDefensePlot(s: GameState) {
+  const defenses = standing(s, 'defense').map((d) => ({ p: plotOf(d), r: defenseRadius(d) }));
+  const uncovered = s.buildings.filter((b) => b.type !== 'defense').map(plotOf)
+    .filter((bp) => !defenses.some((d) => Math.hypot(d.p.x - bp.x, d.p.y - bp.y) <= d.r));
+  let best = null;
+  let bestScore = -1;
+  for (const pl of PLOTS) {
+    if (buildingAtPlot(s, pl.sector, pl.slotIndex)) continue;
+    const r = 300 * (pl.sector === 'perimeter' ? 1.2 : 1);
+    const score = uncovered.filter((bp) => Math.hypot(bp.x - pl.x, bp.y - pl.y) <= r).length + (pl.sector === 'perimeter' ? 0.5 : 0);
+    if (score > bestScore) { bestScore = score; best = pl; }
+  }
+  return best;
 }
 
 function count(s: GameState, type: BuildingType) {
@@ -47,45 +66,38 @@ function tryBuild(s: GameState, bot: number, type: BuildingType): boolean {
 
 /** One decision for the given bot. Returns true if it acted. */
 function decide(s: GameState, bot: number): boolean {
+  // 0. Call for cover shortly before a known strike.
+  const fc = forecast(s);
+  if (!s.cover && fc.revealed && !s.wave.impactTriggered && fc.secondsToImpact <= 25) {
+    setCover(s, true, `${t('bot')} ${bot}: `);
+    return true;
+  }
+
   // 1. Repair the most damaged building (outside impact so it's not wasted)
-  if (s.wave.phase !== 'impact') {
+  if (!s.wave.impactTriggered || s.wave.impactEnded) {
     const damaged = s.buildings
       .filter((b) => isBuilt(b) && !b.repairing && b.hp < b.maxHp * 0.7)
       .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
     if (damaged && s.resources.materials >= repairCost(damaged) + 10 && repair(s, damaged)) {
-      const p = PLOTS.find((pl) => pl.sector === damaged.sector && pl.slotIndex === damaged.slotIndex);
-      if (p) droneTargets[bot - 1] = { x: p.x, y: p.y };
+      const p = plotOf(damaged);
+      droneTargets[bot - 1] = { x: p.x, y: p.y };
       log(s, `${t('bot')} ${bot}: ${t('repair')} ${t('b.' + damaged.type)}`, 'bot');
       return true;
     }
   }
 
-  // 2. Staff idle workers (production first)
+  // 2. Staff idle workers: construction & repairs first, then production.
   if (idleWorkers(s) > 0) {
-    const order: BuildingType[] = ['extractor', 'generator', 'detection', 'engineering', 'defense', 'warehouse', 'housing', 'main_shelter'];
+    const urgent = s.buildings.find((b) => (!isBuilt(b) || b.repairing) && b.workers < Math.min(2, workerCap(b)));
+    if (urgent && assignJob(s, urgent)) return true;
+    const order: BuildingType[] = ['extractor', 'generator', 'clinic', 'detection', 'defense', 'engineering', 'warehouse', 'housing', 'main_shelter'];
     for (const type of order) {
-      const target = s.buildings.find((b) => b.type === type && b.workers < BUILDINGS[type].maxWorkers);
-      if (target) { setWorkers(s, target, target.workers + 1); return true; }
+      const target = s.buildings.find((b) => b.type === type && isBuilt(b) && b.workers < BUILDINGS[type].maxWorkers);
+      if (target && assignJob(s, target)) return true;
     }
   }
 
-  // 3. Construction priorities
-  const en = energy(s);
-  const surplus = en.generated - en.consumed;
-  if (count(s, 'extractor') < 2) return tryBuild(s, bot, surplus >= 5 ? 'extractor' : 'generator');
-  if (surplus < 8) return tryBuild(s, bot, 'generator');
-  if (s.resources.populationTotal >= popCap(s) - 1 && count(s, 'housing') < 3) {
-    if (tryBuild(s, bot, 'housing')) return true;
-  }
-  if (s.resources.materials > materialCap(s) * 0.8 && count(s, 'warehouse') < 2) {
-    if (tryBuild(s, bot, 'warehouse')) return true;
-  }
-  if (count(s, 'detection') < 1 && s.wave.number >= 2) { if (tryBuild(s, bot, 'detection')) return true; }
-  if (count(s, 'engineering') < 1) { if (tryBuild(s, bot, 'engineering')) return true; }
-  if (count(s, 'defense') < Math.min(4, s.wave.number)) { if (tryBuild(s, bot, 'defense')) return true; }
-  if (count(s, 'extractor') < 3 + Math.floor(s.wave.number / 3)) { if (tryBuild(s, bot, 'extractor')) return true; }
-
-  // 4. Research
+  // 3. Research whenever affordable (techs survive collapses).
   if (!s.activeResearch) {
     const next = TECH_ORDER.find((id) => techAvailable(s, id) && s.resources.materials >= TECHS[id].cost + 30);
     if (next && startResearch(s, next)) {
@@ -93,6 +105,26 @@ function decide(s: GameState, bot: number): boolean {
       return true;
     }
   }
+
+  // 4. Construction priorities — don't build what nobody can staff.
+  const unstaffed = s.buildings.filter((b) => b.type !== 'main_shelter' && b.workers === 0).length;
+  if (idleWorkers(s) === 0 && unstaffed > 0) {
+    if (s.people.length >= popCap(s) && count(s, 'housing') < 6) return tryBuild(s, bot, 'housing');
+    return false;
+  }
+  const en = energy(s);
+  const surplus = en.generated - en.consumed;
+  if (count(s, 'extractor') < 2) { if (tryBuild(s, bot, surplus >= 5 ? 'extractor' : 'generator')) return true; }
+  if (surplus < 8 && s.buildings.every((b) => b.type !== 'generator' || isBuilt(b))) { if (tryBuild(s, bot, 'generator')) return true; }
+  if (s.people.some((p) => p.injured) && count(s, 'clinic') < 1) { if (tryBuild(s, bot, 'clinic')) return true; }
+  if (totalShelterCapacity(s) < s.people.length + 2) { if (tryBuild(s, bot, count(s, 'defense') <= count(s, 'housing') ? 'defense' : 'housing')) return true; }
+  if (s.people.length >= popCap(s) - 1 && count(s, 'housing') < 3) { if (tryBuild(s, bot, 'housing')) return true; }
+  if (s.resources.materials > materialCap(s) * 0.8 && count(s, 'warehouse') < 2) { if (tryBuild(s, bot, 'warehouse')) return true; }
+  if (count(s, 'detection') < 1 && s.wave.number >= 2) { if (tryBuild(s, bot, 'detection')) return true; }
+  if (count(s, 'engineering') < 1) { if (tryBuild(s, bot, 'engineering')) return true; }
+  if (count(s, 'clinic') < 1 && s.wave.number >= 3) { if (tryBuild(s, bot, 'clinic')) return true; }
+  if (count(s, 'defense') < Math.min(5, s.wave.number + 1)) { if (tryBuild(s, bot, 'defense')) return true; }
+  if (count(s, 'extractor') < 3 + Math.floor(s.wave.number / 3)) { if (tryBuild(s, bot, 'extractor')) return true; }
   return false;
 }
 
@@ -104,15 +136,12 @@ export function runBots(s: GameState, realDt: number) {
   let guard = 0;
   while (s.botTimer >= interval && guard++ < 50) {
     s.botTimer -= interval;
-    const bot = 1 + Math.floor(Math.random() * bots);
-    decide(s, bot);
+    decide(s, 1 + Math.floor(Math.random() * bots));
   }
-  // Keep drones near operational buildings when idle
   for (let i = 0; i < bots; i++) {
     if (!droneTargets[i]) {
-      const b = operational(s, 'main_shelter')[0];
-      const p = b && PLOTS.find((pl) => pl.sector === b.sector && pl.slotIndex === b.slotIndex);
-      droneTargets[i] = p ? { x: p.x + 40 * (i - 1), y: p.y - 60 } : { x: 750, y: 500 };
+      const p = plotOf(s.buildings.find((b) => b.type === 'main_shelter')!);
+      droneTargets[i] = { x: p.x + 40 * (i - 1), y: p.y - 60 };
     }
   }
   droneTargets.length = bots;
