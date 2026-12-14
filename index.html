@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Horizon &amp; Shelter</title>
+</head>
+<body>
+  <div id="app">
+    <header>
+      <div id="hud"></div>
+      <div class="hud-actions">
+        <button class="chip" data-act="menu">☰</button>
+      </div>
+      <div id="phasebar"></div>
+    </header>
+    <main>
+      <div class="map-wrap">
+        <canvas id="map"></canvas>
+        <div id="forecast" class="card"></div>
+        <div id="banner" class="card" hidden></div>
+        <div id="ticker"></div>
+        <div class="zoom">
+          <button data-act="zoom:in">+</button>
+          <button data-act="zoom:out">−</button>
+          <button data-act="zoom:fit">⤢</button>
+        </div>
+      </div>
+      <aside>
+        <nav id="tabs"></nav>
+        <div id="panel"></div>
+      </aside>
+    </main>
+    <div id="modal" hidden></div>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
