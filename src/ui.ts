@@ -40,6 +40,64 @@ const energyBar = (p: Person) => {
   return `<span class="ebar ${cls}" title="${t('energyLvl')} ${Math.round(e * 100)}%"><i style="width:${(e * 100).toFixed(0)}%"></i></span>`;
 };
 
+// ── Shared modal building blocks ────────────────────────────────────────────
+
+type Part = { label: string; value: number; color: string };
+/** One stacked bar for a composition, with a legend that always lists every part (zeros dimmed). */
+const stackBar = (parts: Part[]) => {
+  const sum = parts.reduce((a, p) => a + p.value, 0);
+  return `<div class="sbar">${sum ? parts.filter((p) => p.value > 0).map((p) =>
+    `<div style="flex:${p.value};background:${p.color}" title="${p.label}: ${p.value}"></div>`).join('') : ''}</div>
+    <div class="legend">${parts.map((p) => `<span class="${p.value ? '' : 'dim'}"><i style="background:${p.color}"></i>${p.label} <b>${p.value}</b></span>`).join('')}</div>`;
+};
+/** A labelled used-of-total meter. */
+const meter = (label: string, used: number, total: number, color: string, warn = false) =>
+  `<div class="meter"><div class="meter-head"><span>${label}</span><b class="${warn ? 'bad' : ''}">${used} / ${total}</b></div>
+    <div class="sbar thin"><div style="width:${total ? Math.min(100, (used / total) * 100) : 0}%;background:${warn ? 'var(--bad)' : color}"></div></div></div>`;
+/** Tiny trend line for a header. */
+const sparkline = (vals: number[], color: string) => {
+  if (vals.length < 2) return '';
+  const W = 76, H = 22, min = Math.min(...vals), max = Math.max(...vals);
+  const x = (i: number) => 2 + (i / (vals.length - 1)) * (W - 4);
+  const y = (v: number) => H - 3 - ((v - min) / Math.max(1, max - min)) * (H - 6);
+  const d = vals.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  return `<svg class="spark" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><path d="${d}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="${x(vals.length - 1)}" cy="${y(vals[vals.length - 1])}" r="2.5" fill="${color}"/></svg>`;
+};
+const chip = (text: string, cls: 'ok' | 'warn' | 'bad' | '' = '') => `<span class="schip ${cls}">${text}</span>`;
+/** Tabs row; the active tab is kept in UI.modalTab. */
+const tabsRow = (tabs: [string, string][], active: string) =>
+  `<nav class="mtabs" role="tablist">${tabs.map(([id, label]) =>
+    `<button role="tab" aria-selected="${id === active}" class="${id === active ? 'on' : ''}" data-act="mtab:${id}">${label}</button>`).join('')}</nav>`;
+/** Filter chips; the active filter is kept in UI.modalFilter. */
+const filterRow = (items: [string, string, number][], active: string) =>
+  `<div class="mfilters">${items.map(([id, label, n]) =>
+    `<button class="fchip ${id === active ? 'on' : ''}" data-act="mfilter:${id}">${label} <span>${n}</span></button>`).join('')}</div>`;
+/** Single "what to do now" line, with an optional action button. */
+const insight = (icon: string, text: string, cls: 'warn' | 'bad' | 'ok', act?: [string, string]) =>
+  `<div class="insight ${cls}"><span class="insight-icon">${icon}</span><span>${text}</span>${act ? `<button data-act="${act[0]}">${act[1]}</button>` : ''}</div>`;
+/** Short rule cards for "How it works". */
+const ruleCards = (rules: [string, string, string][]) => `<div class="rules">${rules.map(([icon, title, body]) =>
+  `<div class="rule"><span class="rule-icon">${icon}</span><div><b>${title}</b><p>${body}</p></div></div>`).join('')}</div>`;
+
+/** Mutually exclusive activity of a person, for grouping and filtering. */
+type PStatus = 'working' | 'resting' | 'walking' | 'sheltered' | 'clinic' | 'idle' | 'leaving' | 'injured';
+const pStatus = (p: Person): PStatus =>
+  p.leaving ? 'leaving'
+  : p.inside === 'clinic' ? 'clinic'
+  : p.injured ? 'injured'
+  : p.inside === 'shelter' ? 'sheltered'
+  : p.resting || p.inside === 'home' || p.offShift ? 'resting'
+  : p.inside === 'work' ? 'working'
+  : !p.job ? 'idle'
+  : 'walking';
+const STATUS_ICON: Record<PStatus, string> = {
+  working: '⛏', resting: '💤', walking: '🚶', sheltered: '🛡', clinic: '✚', idle: '⏸', leaving: '✈', injured: '🩹',
+};
+const STATUS_COLOR: Record<PStatus, string> = {
+  working: '#4ee1c1', resting: '#9b8cff', walking: '#8b95a5', sheltered: '#4ea8de', clinic: '#ff8a7a', idle: '#ffd93d', leaving: '#c9a227', injured: '#ff5d5d',
+};
+
 const SECTOR_BONUS: Partial<Record<BuildingType, SectorId>> = {
   extractor: 'lowlands', generator: 'north_ridge', detection: 'north_ridge', defense: 'perimeter',
 };
@@ -56,6 +114,9 @@ export class UI {
   has3d = true;
   onQuality: (q: 'high' | 'low') => void = () => {};
   modal: Modal = null;
+  /** Active tab and filter inside the open modal (reset when another modal opens). */
+  modalTab = '';
+  modalFilter = 'all';
   private pointerBusy = false;
   private graphicsDirty = true;
   private gameStarted = false;
@@ -162,6 +223,8 @@ export class UI {
 
   openModal(m: Modal) {
     this.modal = m;
+    this.modalTab = '';
+    this.modalFilter = 'all';
     if (m?.kind === 'menu' && this.gameStarted) saveSlot(AUTOSAVE, this.getState());
     this.renderModal();
   }
@@ -177,9 +240,19 @@ export class UI {
     const m = this.modal;
     if (!m) return;
     this.els.modal.hidden = false;
+    const prev = this.els.modal.querySelector<HTMLElement>('.card');
+    const keep = prev && prev.dataset.key === this.modalKey() ? prev.scrollTop : 0;
     this.els.modal.innerHTML = m.kind === 'menu' ? this.menuHtml()
-      : m.kind === 'info' ? this.infoHtml(m.key)
+      : m.kind === 'info' ? (m.key === 'population' ? this.populationHtml() : this.infoHtml(m.key))
       : this.reportHtml(m.id);
+    const card = this.els.modal.querySelector<HTMLElement>('.card');
+    if (card) { card.dataset.key = this.modalKey(); card.scrollTop = keep; }
+  }
+
+  /** Identifies the open modal and tab, so filter clicks keep the scroll position but a new tab starts at the top. */
+  private modalKey(): string {
+    const m = this.modal;
+    return !m ? '' : `${m.kind}:${m.kind === 'info' ? m.key : m.kind === 'report' ? m.id : ''}:${this.modalTab}`;
   }
 
   private menuHtml(): string {
@@ -287,8 +360,10 @@ export class UI {
       case 'repair': if (selB) repair(s, selB); break;
       case 'rotate': if (selB) toggleRotate(s, selB); break;
       case 'restcrew': if (selB) restCrew(s, selB, arg === 'on'); break;
-      case 'prest': { const p = s.people.find((q) => q.id === +arg); if (p) sendToRest(p, !p.resting); break; }
-      case 'resttired': restTired(s); break;
+      case 'prest': { const p = s.people.find((q) => q.id === +arg); if (p) sendToRest(p, !p.resting); if (this.modal) this.renderModal(); break; }
+      case 'resttired': restTired(s); if (this.modal) this.renderModal(); break;
+      case 'mtab': this.modalTab = arg; this.modalFilter = 'all'; this.renderModal(); break;
+      case 'mfilter': this.modalFilter = arg; this.renderModal(); break;
       case 'demolish': if (selB) demolish(s, selB); break;
       case 'deselect': this.renderer.selected = null; break;
       case 'research': startResearch(s, arg as TechId); break;
@@ -496,28 +571,6 @@ export class UI {
         [t('info.efficiency'), `${Math.round(en.ratio * 100)}%`],
       ]) + `<h4>${t('info.sources')}</h4>` + list(en.sources.map((x) => [x.label === 'base' ? t('info.baseGrid') : bName(x.label), `+${x.value.toFixed(1)}`]))
         + `<h4>${t('info.consumers')}</h4>` + (en.consumers.length ? list(en.consumers.map((x) => [bName(x.label), `−${x.value.toFixed(0)}`])) : `<p class="muted">${t('info.none')}</p>`);
-    } else if (key === 'population') {
-      const ppl = s.people;
-      const next = nextFlightIn(s);
-      const ap = airportOf(s);
-      detail = rows([
-        [t('info.working'), String(ppl.filter((p) => p.inside === 'work').length)],
-        [t('info.idle'), String(idleWorkers(s))],
-        [t('info.moving'), String(ppl.filter((p) => !p.inside && p.dest.uid).length)],
-        [t('info.sheltered'), String(ppl.filter((p) => p.inside === 'shelter').length)],
-        [t('info.inClinic'), String(ppl.filter((p) => p.inside === 'clinic').length)],
-        [t('info.injuredUntreated'), String(ppl.filter((p) => p.injured && p.inside !== 'clinic').length)],
-        [t('info.resting'), String(ppl.filter((p) => p.resting || p.inside === 'home' || p.offShift).length)],
-        [t('info.tired'), String(ppl.filter((p) => isTired(p) && !isExhausted(p)).length)],
-        [t('info.exhausted'), String(ppl.filter(isExhausted).length)],
-        [t('info.beds'), `${totalBeds(s)} · ${t('info.homeless')}: ${homeless(s)}`],
-        [t('info.restless'), String(ppl.filter((p) => !p.job && p.idleH >= AIRPORT.restlessH).length)],
-        [t('info.shelterSpace'), `${totalShelterCapacity(s)}`],
-        [t('info.nextArrival'), !ap ? t('info.noAirport') : next === null ? t('info.noMoreFlights')
-          : next > 0 ? hrs(next) : t('info.flightHolding')],
-        [t('info.arrivedLeft'), `${s.airport.arrivals} / ${s.airport.departures}`],
-        [t('info.minSurvivors'), String(s.shelter.minSurvivors)],
-      ]);
     } else {
       const regen = PRODUCTION.stabilityRegenPerSec + operational(s, 'housing').length * PRODUCTION.housingRegenPerSec;
       detail = rows([
@@ -531,6 +584,114 @@ export class UI {
       <header class="modal-head"><span class="modal-icon">${icon}</span><h2>${t(`info.${key}.title`)}</h2><button class="x" data-act="close" aria-label="✕">✕</button></header>
       <p class="lead">${t(`info.${key}.body`)}</p>
       ${detail}
+      <footer class="modal-foot"><button class="big resume" data-act="close">▶ ${t('resume')}</button></footer>
+    </div>`;
+  }
+
+  // ── Operatives modal ──────────────────────────────────────────────────────
+
+  private populationHtml(): string {
+    const s = this.getState();
+    const ppl = s.people;
+    const tab = this.modalTab || 'overview';
+    const count = (st: PStatus) => ppl.filter((p) => pStatus(p) === st).length;
+    const tired = ppl.filter((p) => isTired(p) && !isExhausted(p)).length;
+    const exhausted = ppl.filter(isExhausted).length;
+    const injured = ppl.filter((p) => p.injured).length;
+    const noBed = homeless(s);
+    const beds = totalBeds(s);
+    const shelter = totalShelterCapacity(s);
+
+    // Header: headline, trend across waves, status chips
+    const hist = [...s.reports.map((r) => r.before.pop), ppl.length];
+    const since = s.reports.length >= 3 ? s.reports[s.reports.length - 3] : s.reports[0];
+    const d = since ? ppl.length - since.before.pop : 0;
+    const deltaTxt = since && d !== 0 ? `<span class="${d > 0 ? 'good' : 'bad'} small">${d > 0 ? '+' : ''}${d} ${t('m.since').replace('{n}', String(since.wave))}</span>` : '';
+    const chips = [
+      noBed ? chip(`⚠ ${noBed} ${t('pop.noHome')}`, 'bad') : chip(`🛏 ${t('pop.allBed')}`, 'ok'),
+      tired + exhausted ? chip(`💤 ${tired + exhausted} ${t('pop.tired')}`, exhausted ? 'bad' : 'warn') : '',
+      injured ? chip(`✚ ${injured} ${t('pop.st.injured')}`, 'bad') : '',
+    ].join('');
+
+    // One thing to do now, most urgent first
+    const clinicUp = operational(s, 'clinic').length > 0;
+    const untreated = ppl.filter((p) => p.injured && p.inside !== 'clinic').length;
+    const restless = ppl.filter((p) => !p.job && !p.leaving && p.idleH >= AIRPORT.restlessH).length;
+    const tiredWorkers = ppl.filter((p) => p.job && !p.resting && !p.injured && isTired(p)).length;
+    const fc = forecast(s);
+    let ins = '';
+    if (untreated && !clinicUp) ins = insight('✚', t('ins.injuredNoClinic').replace('{n}', String(untreated)), 'bad');
+    else if (tiredWorkers) {
+      const strike = fc.revealed && !s.wave.impactTriggered ? t('ins.tiredStrike').replace('{t}', fmt(fc.secondsToImpact)) : '';
+      ins = insight('💤', (tiredWorkers === 1 ? t('ins.tired1') : t('ins.tired').replace('{n}', String(tiredWorkers))) + strike, exhausted ? 'bad' : 'warn', ['resttired', t('ins.sendHome')]);
+    } else if (noBed) ins = insight('🛏', t('ins.homeless').replace('{n}', String(noBed)), 'warn');
+    else if (restless) ins = insight('⏸', t('ins.restless').replace('{n}', String(restless)), 'warn');
+
+    let body = '';
+    if (tab === 'overview') {
+      const doing: PStatus[] = ['working', 'resting', 'walking', 'sheltered', 'clinic', 'idle', 'leaving'];
+      const ap = airportOf(s);
+      const next = nextFlightIn(s);
+      const done = s.airport.flights;
+      const dots = Array.from({ length: AIRPORT.maxFlights }, (_, i) => `<i class="${i < done ? 'on' : ''}"></i>`).join('');
+      body = `<div class="groups">
+        <section class="group"><h4>⛏ ${t('pop.doing')}</h4>${stackBar(doing.map((st) => ({ label: t('pop.st.' + st), value: count(st), color: STATUS_COLOR[st] })))}</section>
+        <section class="group"><h4>🔋 ${t('pop.energy')}</h4>${stackBar([
+          { label: t('pop.rested'), value: ppl.length - tired - exhausted, color: '#7bd389' },
+          { label: t('pop.tired'), value: tired, color: '#ffb347' },
+          { label: t('pop.exhausted'), value: exhausted, color: '#ff6b5a' },
+        ])}</section>
+        <section class="group"><h4>🛏 ${t('pop.homes')}</h4>
+          ${meter(t('pop.beds'), Math.min(ppl.length, beds), beds, '#4ea8de', noBed > 0)}
+          ${meter(t('pop.shelterFit'), ppl.length, shelter, '#4ea8de', ppl.length > shelter)}</section>
+        <section class="group"><h4>✈ ${t('pop.arrivals')}</h4>
+          <div class="flight-dots" title="${done}/${AIRPORT.maxFlights}">${dots}</div>
+          <div class="legend"><span>${!ap ? t('info.noAirport') : next === null ? t('info.noMoreFlights') : `${t('info.nextArrival')} <b>${next > 0 ? hrs(next) : t('info.flightHolding')}</b>`}</span>
+            <span>${t('pop.arrivedLeft').replace('{a}', String(s.airport.arrivals)).replace('{l}', String(s.airport.departures))}</span>
+            ${flightsLeft(s) > 0 ? `<span>${t('pop.flightsLeft').replace('{n}', String(flightsLeft(s)))}</span>` : ''}</div></section>
+      </div>`;
+    } else if (tab === 'people') {
+      const f = this.modalFilter;
+      const filters: [string, (p: Person) => boolean][] = [
+        ['all', () => true], ['working', (p) => pStatus(p) === 'working'], ['resting', (p) => pStatus(p) === 'resting'],
+        ['tired', (p) => isTired(p)], ['injured', (p) => p.injured], ['idle', (p) => !p.job], ['nobed', (p) => !p.home],
+      ];
+      const label: Record<string, string> = {
+        all: t('m.all'), working: t('pop.st.working'), resting: t('pop.st.resting'), tired: t('pop.tired'),
+        injured: t('pop.st.injured'), idle: t('pop.st.idle'), nobed: t('pop.noHome'),
+      };
+      const test = (filters.find(([id]) => id === f) ?? filters[0])[1];
+      const rows = ppl.filter(test).sort((a, b) => b.fatigue - a.fatigue);
+      const bName = (uid: string | null) => {
+        const b = uid ? s.buildings.find((x) => x.uid === uid) : undefined;
+        return b ? `${t('b.' + b.type)} <span class="muted">· ${t('s.' + b.sector)}</span>` : `<span class="muted">${t('pop.noJob')}</span>`;
+      };
+      body = filterRow(filters.filter(([id]) => id === 'all' || ppl.some(filters.find(([x]) => x === id)![1]))
+        .map(([id, fn]) => [id, label[id], ppl.filter(fn).length]), f)
+        + (rows.length ? `<div class="plist">${rows.map((p) => {
+          const st = pStatus(p);
+          return `<div class="prow">
+            <span class="pdot" style="background:${STATUS_COLOR[st]}" title="${t('pop.st.' + st)}">${STATUS_ICON[st]}</span>
+            <span class="pname"><span>#${p.id} · ${bName(p.job)}</span><small>${t('pop.st.' + st)}${p.home ? '' : ` · <span class="bad">${t('pop.noHome')}</span>`}</small></span>
+            <span class="pfat">${energyBar(p)}<small>${t('pop.awake').replace('{h}', `${p.fatigue.toFixed(1)} ${t('h')}`)}</small></span>
+            ${p.injured || !p.job ? '<span></span>' : `<button class="chip ${p.resting ? 'on' : ''}" data-act="prest:${p.id}" title="${t(p.resting ? 'callBack' : 'sendRest')}">${p.resting ? '↩' : '💤'}</button>`}
+          </div>`;
+        }).join('')}</div>` : `<p class="muted empty-note">${t('pop.none')}</p>`);
+    } else {
+      body = ruleCards([1, 2, 3, 4, 5].map((i) => [['✈', '🛏', '💤', '⛏', '🛡'][i - 1], t(`rule.pop.${i}.t`), t(`rule.pop.${i}.b`)]));
+    }
+
+    return `<div class="card info mx">
+      <header class="mx-head">
+        <span class="modal-icon hue-people">👷</span>
+        <div class="mx-title"><span class="eyebrow">${t('population')}</span>
+          <div class="mx-headline"><b>${ppl.length}</b>${sparkline(hist, '#4ea8de')}${deltaTxt}</div></div>
+        <button class="x" data-act="close" aria-label="✕">✕</button>
+      </header>
+      <div class="mx-chips">${chips}</div>
+      ${ins}
+      ${tabsRow([['overview', t('m.overview')], ['people', `${t('m.people')} <span class="muted">${ppl.length}</span>`], ['how', t('m.how')]], tab)}
+      <div class="mx-body">${body}</div>
       <footer class="modal-foot"><button class="big resume" data-act="close">▶ ${t('resume')}</button></footer>
     </div>`;
   }
@@ -611,7 +772,17 @@ export class UI {
       ${cmp(`🛡 ${t('stability')}`, r.before.stability, after.stability)}`;
 
     const tips = `<ul class="tips">${r.tips.map((tip) => `<li>${esc(tipText(tip))}</li>`).join('')}</ul>`;
-    const charts = s.reports.length > 1 ? this.trendCharts(s.reports, r.id) : '';
+    const tab = this.modalTab || 'summary';
+    let body = '';
+    if (tab === 'summary') {
+      body = `<div class="dash-grid two">${panel(t('report.city'), city)}${panel(t('report.lessons'), tips)}</div>`;
+    } else if (tab === 'damage') {
+      body = `<div class="dash-grid two">${panel(t('report.mitigation'), damage)}${panel(t('report.resources'), resources)}</div>`;
+    } else if (tab === 'people') {
+      body = `<div class="dash-grid two">${panel(t('report.atStrike'), people)}${panel(t('rep.casualties'), this.casualtyBlock(r))}</div>`;
+    } else {
+      body = this.historyBlock(s.reports, r.id);
+    }
 
     return `<div class="card report dash">
       <header class="dash-head">
@@ -633,24 +804,51 @@ export class UI {
         ${kpi('◎', `${blocked}%`, t('report.damageBlocked'), blocked >= 50 ? 'ok' : blocked >= 25 ? 'warn' : 'bad')}
         ${kpi('📡', r.leadTimeSec === null ? '—' : `${r0(r.leadTimeSec)}s`, t('report.leadTime'), r.leadTimeSec === null ? 'bad' : 'ok')}
       </div>
-      <div class="dash-grid">
-        ${panel(t('report.atStrike'), people)}
-        ${panel(t('report.mitigation'), damage)}
-        ${panel(t('report.resources'), resources)}
-        ${panel(t('report.city'), city)}
-        ${charts ? panel(t('report.trends'), `<div class="charts">${charts}</div>`, 'span2') : ''}
-        ${panel(t('report.lessons'), tips, charts ? 'span3' : 'span2')}
-      </div>
+      ${tabsRow([['summary', t('rep.summary')], ['damage', t('rep.damage')], ['people', t('rep.people')], ['history', `${t('rep.history')} <span class="muted">${s.reports.length}</span>`]], tab)}
+      <div class="mx-body">${body}</div>
       <footer class="dash-foot">
         <button class="big resume" data-act="close">▶ ${t('report.continue')}</button>
       </footer>
     </div>`;
   }
 
+  /** Injured / killed / healed for one event, with where the casualties were. */
+  private casualtyBlock(r: Report): string {
+    const ppl = r.people;
+    const hurt = ppl.injured + ppl.killed;
+    const share = ppl.total ? Math.round((hurt / ppl.total) * 100) : 0;
+    return stackBar([
+      { label: t('report.injured'), value: ppl.injured, color: '#ffb347' },
+      { label: t('report.killed'), value: ppl.killed, color: '#ff5d5d' },
+      { label: t('report.healed'), value: ppl.healed, color: '#7bd389' },
+      { label: t('rep.unhurt'), value: Math.max(0, ppl.total - hurt), color: '#3a4350' },
+    ]) + `<div class="facts"><div class="fact"><span>${t('rep.hurtShare')}</span><b class="${share ? 'bad' : 'good'}">${share}%</b></div>
+      <div class="fact"><span>${t('report.open')}</span><b class="${ppl.open ? 'bad' : ''}">${ppl.open}</b></div></div>`;
+  }
+
+  /** Trend charts plus every past event, filterable by disaster type. Clicking an event opens its report. */
+  private historyBlock(reports: Report[], current: number): string {
+    const f = this.modalFilter;
+    const types = [...new Set(reports.flatMap((r) => r.events))];
+    const items: [string, string, number][] = [['all', t('m.all'), reports.length],
+      ...types.map((e) => [e, t('d.' + e), reports.filter((r) => r.events.includes(e as DisasterId)).length] as [string, string, number])];
+    const list = [...reports].reverse().filter((r) => f === 'all' || r.events.includes(f as DisasterId));
+    const charts = reports.length > 1 ? `<div class="charts">${this.trendCharts(reports, current, true)}</div>` : '';
+    return `${charts}<section class="dpanel"><h4>${t('rep.pastEvents')}</h4>${filterRow(items, f)}
+      <div class="hlist">${list.map((r) => `<button class="hrow ${r.id === current ? 'cur' : ''}" data-act="report:${r.id}">
+        <span class="grade-s g-${r.grade}">${r.grade}</span>
+        <span class="hname">${t('wave')} ${r.wave} · ${eventNames(r)}${r.id === current ? ` <span class="schip">${t('rep.thisOne')}</span>` : ''}</span>
+        <span class="hstat" title="${t('report.injured')}">✚ ${r.people.injured}</span>
+        <span class="hstat ${r.people.killed ? 'bad' : ''}" title="${t('report.killed')}">✝ ${r.people.killed}</span>
+        <span class="hstat ${r.structures.destroyed.length ? 'bad' : ''}" title="${t('report.destroyed')}">🏚 ${r.structures.destroyed.length}</span>
+        <span class="hstat" title="${t('report.prosperity')}">📈 ${(r.after ?? r.before).index}</span>
+      </button>`).join('')}</div></section>`;
+  }
+
   /** Two small single-series charts per event: prosperity index (line) and casualties (bars). The open report is highlighted. */
-  private trendCharts(reports: Report[], current: number): string {
+  private trendCharts(reports: Report[], current: number, wide = false): string {
     const list = reports.slice(-12);
-    const W = 320, H = 120, padX = 12, top = 16, bottom = 20;
+    const W = wide ? 520 : 320, H = 120, padX = 12, top = 16, bottom = 20;
     const plotH = H - top - bottom;
     const xs = (i: number) => padX + (list.length === 1 ? 0.5 : i / (list.length - 1)) * (W - padX * 2);
     const prosp = list.map((r) => (r.after ?? r.before).index);
@@ -679,10 +877,10 @@ export class UI {
     }).join('');
     const base = `<line x1="${padX}" x2="${W - padX}" y1="${top + plotH}" y2="${top + plotH}" class="axis"/>`;
     return `<figure><figcaption>${t('report.trend')}</figcaption>
-        <svg viewBox="0 0 ${W} ${H}" class="chart">${base}<path d="${area}" fill="#4ee1c1" opacity="0.12"/>
+        <svg viewBox="0 0 ${W} ${H}" class="chart${wide ? ' wide' : ''}">${base}<path d="${area}" fill="#4ee1c1" opacity="0.12"/>
         <path d="${line}" fill="none" stroke="#4ee1c1" stroke-width="2" stroke-linejoin="round"/>${dots}</svg></figure>
       <figure><figcaption>${t('report.casualties')}</figcaption>
-        <svg viewBox="0 0 ${W} ${H}" class="chart">${base}${bars}</svg></figure>`;
+        <svg viewBox="0 0 ${W} ${H}" class="chart${wide ? ' wide' : ''}">${base}${bars}</svg></figure>`;
   }
 
   // ── Panels ────────────────────────────────────────────────────────────────
