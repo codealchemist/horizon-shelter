@@ -146,6 +146,8 @@ export class DisasterFX {
   private cracks: THREE.Mesh[] = [];
   private crackMat = new THREE.MeshBasicMaterial({ color: '#1e130d', transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
   water: THREE.Mesh;
+  /** Flood reduction from sewers (0..1), set by the world each frame. */
+  floodGuard = 0;
   private waterBase: Float32Array;
   private waterMat: THREE.MeshPhongMaterial;
   private dummy = new THREE.Object3D();
@@ -432,7 +434,7 @@ export class DisasterFX {
 
     // water level + waves
     const flood = lvl('flood');
-    this.water.position.y = RIVER_LEVEL + flood * 17;
+    this.water.position.y = RIVER_LEVEL + flood * 17 * (1 - this.floodGuard * 0.8); // sewers keep it lower
     this.waterMat.color.set(flood > 0.1 ? '#5d6d58' : '#3f86ad').lerp(new THREE.Color('#3f86ad'), 1 - flood);
     if (dt > 0) {
       const p = this.water.geometry.getAttribute('position');

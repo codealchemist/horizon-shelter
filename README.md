@@ -13,9 +13,9 @@ npm run build      # typecheck + production build to dist/
 | File | What it holds |
 | --- | --- |
 | `src/config.ts` | **All balance numbers** (GDD values marked `[GDD]`) and map layout |
-| `src/state.ts` | Game state, plots, derived values, canonical snapshot |
+| `src/state.ts` | Game state, plots, derived values (clock, fatigue, beds, airport, plane pose), canonical snapshot |
 | `src/sim.ts` | Simulation: energy, waves/phases, construction, research, disasters, injuries, collapse |
-| `src/people.ts` | Individual people: jobs, walking, taking cover, shelter/clinic capacity, defense coverage, injuries |
+| `src/people.ts` | Individual people: jobs, shifts, rest, homes, fatigue hazards, walking, taking cover, shelter/clinic capacity, defense coverage, injuries, airport arrivals and departures |
 | `src/report.ts` | Event reports: scoring, prosperity, lessons, shareable PNG card |
 | `src/save.ts` | Save slots, autosave, JSON export/import |
 | `src/bots.ts` | Co-op bot allies |

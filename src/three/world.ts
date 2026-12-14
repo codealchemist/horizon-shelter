@@ -11,9 +11,9 @@ import { droneTargets } from '../bots';
 import { t } from '../i18n';
 import { defenseRadius } from '../people';
 import { activeEvents, forecast } from '../sim';
-import { Building, GameState, hpFrac, isBuilt, plotOf, sectorAt } from '../state';
+import { Building, GameState, hpFrac, isActive, isBuilt, sewerGuard, personColor, planePose, plotOf, sectorAt } from '../state';
 import { DisasterFX, glowSprite, glowTexture } from './fx';
-import { glow, LIGHT_OFF, makeDrone, makeModel, makeRubble, makeScaffold, Model } from './models';
+import { glow, LIGHT_OFF, makeDrone, makeModel, makePlane, makeRubble, makeScaffold, Model } from './models';
 import { buildClouds, buildMountains, buildSky, buildTerrain, heightAt, OX, OZ, padHeight } from './terrain';
 
 export type Quality = 'high' | 'low';
@@ -356,12 +356,14 @@ export class World3D {
     this.syncBuildings(s, dt, time);
     this.syncPeople(s, dt, time, events);
     this.syncDrones(s, dt, time);
+    this.syncPlane(s, time);
     this.syncCoverage(s, time);
     this.syncBeams(s, time, fc.revealed && !s.wave.impactEnded);
     this.syncHolograms(s, time, fc.revealed && !s.wave.impactEnded ? fc.riskSectors : [], events);
     this.updateSmoke(dt);
 
     const foreshadow = fc.revealed && !s.wave.impactTriggered ? s.wave.events : [];
+    this.fx.floodGuard = sewerGuard(s);
     this.fx.update(dt, time, events, this.fxLevel, foreshadow);
     this.applyMood(s, events);
 
@@ -428,7 +430,7 @@ export class World3D {
       e.b = b;
       const built = isBuilt(b);
       const hp = hpFrac(b);
-      const staffed = built && b.present > 0 && hp > 0;
+      const staffed = isActive(b);
       // construction: rises out of its scaffolding
       e.model.group.scale.y = built ? 1 : 0.12 + 0.88 * b.progress;
       const needScaffold = !built || b.repairing;
@@ -504,11 +506,15 @@ export class World3D {
     for (const p of s.people) {
       if (i >= MAX_PEOPLE) break;
       seen.add(p.id);
-      if (p.inside === 'shelter' || p.inside === 'clinic') { this.disp.delete(p.id); continue; }
+      if (p.inside === 'shelter' || p.inside === 'clinic' || p.inside === 'home') { this.disp.delete(p.id); continue; }
       let tx = p.x, ty = p.y;
       if (p.inside === 'work' && p.at) {
         const b = s.buildings.find((x) => x.uid === p.at);
-        if (b) {
+        if (b && p.offShift) {
+          const pl = plotOf(b);
+          tx = pl.x - PLOT_SIZE * 0.5 + (p.id % 3) * 12;
+          ty = pl.y + PLOT_SIZE * 0.45;
+        } else if (b) {
           const pl = plotOf(b);
           const a = time * 0.9 + p.id * 2.1;
           tx = pl.x + Math.cos(a) * PLOT_SIZE * 0.5;
@@ -520,13 +526,14 @@ export class World3D {
       const k = Math.min(1, dt * 6);
       d.x += (tx - d.x) * k; d.z += (ty - d.z) * k;
       const h = heightAt(d.x, d.z);
-      const bob = !p.injured && dt > 0 ? Math.abs(Math.sin(time * 9 + p.id)) * 1.5 : 0;
+      const still = p.injured || p.offShift;
+      const bob = !still && dt > 0 ? Math.abs(Math.sin(time * 9 + p.id)) * 1.5 : 0;
       this.dummy.position.set(d.x - OX, h + bob, d.z - OZ);
       this.dummy.rotation.set(p.injured ? Math.PI / 2.4 : 0, 0, 0);
       this.dummy.scale.setScalar(PERSON_SCALE);
       this.dummy.updateMatrix();
       this.people.setMatrixAt(i, this.dummy.matrix);
-      col.set(p.injured ? '#ff5d5d' : p.dest.kind === 'shelter' ? '#4ee1c1' : p.inside === 'work' ? '#ffd36b' : p.dest.kind === 'job' ? '#f0b03a' : '#d9dde3');
+      col.set(personColor(p));
       this.people.setColorAt(i, col);
       i++;
       if (!p.inside && danger.has(sectorAt(d.x, d.z))) {
@@ -543,6 +550,22 @@ export class World3D {
     this.people.instanceMatrix.needsUpdate = true;
     if (this.people.instanceColor) this.people.instanceColor.needsUpdate = true;
     this.rings.instanceMatrix.needsUpdate = true;
+  }
+
+  private plane: THREE.Group | null = null;
+  /** The supply plane over the airport (see planePose). */
+  private syncPlane(s: GameState, time: number) {
+    const pose = planePose(s);
+    if (!pose) { if (this.plane) this.plane.visible = false; return; }
+    if (!this.plane) {
+      this.plane = makePlane();
+      this.plane.scale.setScalar(MODEL_SCALE * 1.1);
+      this.scene.add(this.plane);
+    }
+    const ground = heightAt(pose.x, pose.y) + 4;
+    this.plane.visible = true;
+    this.plane.position.set(pose.x - OX, ground + pose.alt + (pose.alt > 0 ? Math.sin(time * 2) * 2 : 0), pose.y - OZ);
+    this.plane.rotation.set(0, -pose.heading, pose.alt > 0 ? 0.06 : 0);
   }
 
   private syncDrones(s: GameState, dt: number, time: number) {

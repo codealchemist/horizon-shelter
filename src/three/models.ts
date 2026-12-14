@@ -322,8 +322,81 @@ function clinic(): Model {
   return m;
 }
 
+/** Airstrip with a control tower and a hangar. The strip runs east–west across the plot. */
+function airport(): Model {
+  const m = base();
+  const g = m.group;
+  g.add(box(96, 1.5, 26, toon(PAL.dark), 0, 0, 14));
+  for (let x = -40; x <= 40; x += 12) g.add(box(6, 0.4, 1.6, toon(PAL.white), x, 1.5, 14));
+  for (const x of [-46, 46]) for (const z of [4, 24]) light(m, box(2, 2, 2, glow('#7cf29b'), x, 1.5, z), '#7cf29b');
+  // hangar (half barrel)
+  const hangar = new THREE.Mesh(new THREE.CylinderGeometry(14, 14, 30, 10, 1, false, 0, Math.PI), toon(PAL.metal));
+  hangar.rotation.z = Math.PI / 2; hangar.rotation.y = Math.PI / 2;
+  hangar.position.set(-22, 0, -18); hangar.castShadow = true; hangar.receiveShadow = true;
+  g.add(hangar);
+  g.add(box(22, 12, 1, toon(PAL.dark), -22, 0, -3.5));
+  // control tower
+  g.add(cyl(5, 6, 30, 8, toon(PAL.white), 24, 0, -16));
+  g.add(cyl(10, 8, 9, 8, toon(PAL.concreteDark), 24, 30, -16));
+  light(m, cyl(10.3, 8.3, 4, 8, glow(CYAN), 24, 32, -16, true), CYAN);
+  g.add(cyl(11, 11, 2, 8, toon(PAL.metal), 24, 39, -16));
+  const beacon = new THREE.Group();
+  beacon.position.set(24, 43, -16);
+  beacon.add(box(8, 2, 2, glow('#ff4a3d'), 2, 0, 0));
+  g.add(beacon);
+  m.spin.push({ obj: beacon, axis: 'y', speed: 2.5 });
+  m.height = 46;
+  return m;
+}
+
+/** A small twin-prop transport plane, nose along +X. */
+export function makePlane(): THREE.Group {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 2.4, 34, 8), toon(PAL.white));
+  body.rotation.z = Math.PI / 2; body.castShadow = true;
+  g.add(body);
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(3.2, 7, 8), toon(PAL.white));
+  nose.rotation.z = -Math.PI / 2; nose.position.x = 20;
+  g.add(nose);
+  g.add(box(9, 1.2, 46, toon(PAL.roofBlue), 2, 0.5, 0));
+  g.add(box(6, 1, 16, toon(PAL.roofBlue), -15, 2, 0));
+  g.add(box(6, 9, 1.2, toon(PAL.roofBlue), -15, 2, 0));
+  for (const z of [-11, 11]) g.add(cyl(1.8, 1.8, 8, 6, toon(PAL.metal), 6, -1, z).rotateZ(Math.PI / 2));
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(1.2, 6, 4), glow('#ffffff'));
+  lamp.position.set(22, 0, 0);
+  g.add(lamp);
+  return g;
+}
+
+/** Sewer system: a pump house, a grated culvert and big pipes running into the ground. */
+function sewer(): Model {
+  const m = base();
+  const g = m.group;
+  g.add(box(80, 2, 60, toon(PAL.concreteDark)));
+  g.add(box(30, 18, 22, toon(PAL.concrete), -18, 2, -12));
+  g.add(roof(32, 7, 24, toon(PAL.metal), -18, 20, -12));
+  light(m, box(10, 4, 1, glow(CYAN), -18, 10, -0.8), CYAN);
+  for (const z of [-14, 2]) {
+    const pipe = cyl(5, 5, 44, 10, toon(PAL.rust), 18, 8, z);
+    pipe.rotation.z = Math.PI / 2; pipe.position.set(14, 8, z);
+    g.add(pipe);
+    g.add(cyl(6.5, 6.5, 3, 10, toon(PAL.metal), 36, 1, z).rotateZ(Math.PI / 2));
+  }
+  // culvert grate and manholes
+  g.add(box(36, 1, 10, toon(PAL.dark), 0, 2, 22));
+  for (let x = -16; x <= 16; x += 4) g.add(box(1, 1.4, 10, toon(PAL.metal), x, 2.2, 22));
+  for (const x of [-30, 30]) g.add(cyl(5, 5, 1, 10, toon(PAL.metal), x, 2, 24));
+  const fan = new THREE.Group();
+  fan.position.set(-18, 27, -12);
+  fan.add(box(14, 1, 2, toon(PAL.metal), 0, 0, 0));
+  g.add(fan);
+  m.spin.push({ obj: fan, axis: 'y', speed: 3 });
+  m.height = 28;
+  return m;
+}
+
 const FACTORY: Record<BuildingType, () => Model> = {
-  main_shelter: mainShelter, extractor, generator, warehouse, engineering, defense, detection, housing, clinic,
+  main_shelter: mainShelter, extractor, generator, warehouse, engineering, defense, detection, housing, clinic, airport, sewer,
 };
 
 export function makeModel(type: BuildingType): Model {

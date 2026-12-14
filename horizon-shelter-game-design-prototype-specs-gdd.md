@@ -38,7 +38,7 @@ Each wave lasts **10 to 15 minutes** of continuous game time (with no forced pau
 | :---- | :---- | :---- | :---- | :---- |
 | **Materials** | `120` solo (`+45` per extra co-op player) | `200` base (`+150` per active Fortified Warehouse) | Construct buildings, walls/levees, research techs, and repair damage. | Destroyed/flooded extractors, lack of workers, or exposed stock lost in floods/meteors. |
 | **Energy** | `15` base generation | Dynamic (`Generated - Consumed`) | Power extractors at full speed, engineering workshops, defenses, and detection stations. | Power outages from storms, destroyed generators, or over-expansion without backup. |
-| **Population (Operatives)** | `6` solo (`+2` per extra co-op player) | `6` base (`+4` per Rescue Post / Housing) | Assign workers to buildings to drive production, construction, and repairs. | Casualties during low stability or severe events; never drops below `minSurvivors` in the Shelter. |
+| **Population (Operatives)** | `6` solo (`+2` per extra co-op player) | No cap. Newcomers arrive only by plane at the Airport (a few times per game); beds come from the Main Shelter and Housing | Assign workers to buildings to drive production, construction, and repairs. | Casualties, and idle people leaving by air; never drops below `minSurvivors` in the Shelter. |
 | **Stability** | `100%` | `0%` to `100%` | Absorbs critical shocks, prevents chain collapses, and keeps operations steady. | Drops during impacts or extreme weather; hitting `0%` (or losing nearly all buildings) triggers Shelter collapse. |
 
 ## 4\. Sectors and Initial Buildings (9 Structures)
@@ -50,19 +50,23 @@ Each wave lasts **10 to 15 minutes** of continuous game time (with no forced pau
 3. **North Ridge / Grid (`north_ridge`):** Open terrain (`+20%` efficiency for Generators and Detection Stations), exposed to storms, meteors, and extreme weather.  
 4. **Outer Perimeter (`perimeter`):** Frontline expansion zone (`+20%` effectiveness for Modular Defenses), heavily exposed to external impacts.
 
-### The 9 Prototype Buildings
+### The 11 Prototype Buildings
+
+Buildings marked **self-running** work without staff once built (crews still build and repair them) and occasionally break down (see §16). Every finished building can shelter `2` people and sleep `2` unless stated otherwise.
 
 | \# | Building ID | Name | Role | Base Cost / Energy / Build Time | Max Workers | Key Mechanics |
 | :---- | :---- | :---- | :---- | :---- | :---- | :---- |
-| 1 | `main_shelter` | **Main Shelter** | Indestructible Core | `0` Mat · `+10` Energy · Pre-placed | `2` | Guarantees minimum survivors on collapse and anchors city reconstruction. Shelters `8` people (fewer when damaged; never below `minSurvivors`). Can be damaged down to `30%` HP but never destroyed. |
+| 1 | `main_shelter` | **Main Shelter** | Nuclear Bunker | `0` Mat · `+10` Energy · Pre-placed | `2` | Guarantees minimum survivors on collapse and anchors city reconstruction. **Takes no disaster damage.** Shelters and sleeps `20`. Its vault keeps the first `100` Materials safe from disaster losses. Exhausted workers' accidents can still damage it, never below `30%` HP. |
 | 2 | `extractor` | **Material Extractor** | Production | `50` Mat · `-5` Energy · `16s` | `2` | Continuously produces Materials; scales with assigned workers, power, and Lowlands bonus. |
-| 3 | `generator` | **Power Plant** | Infrastructure | `70` Mat · `+25` Energy · `20s` | `1` | Supplies Energy to the grid; boosted in North Ridge and by power research. |
-| 4 | `warehouse` | **Fortified Warehouse** | Logistics | `60` Mat · `-2` Energy · `18s` | `1` | Adds `+150` Material storage capacity and protects `50%` of stored Materials during disasters. |
+| 3 | `generator` | **Power Plant** | Infrastructure | `70` Mat · `+25` Energy · `20s` | self-running | Supplies Energy to the grid; boosted in North Ridge and by power research. |
+| 4 | `warehouse` | **Fortified Warehouse** | Logistics | `60` Mat · `-2` Energy · `18s` | self-running | Adds `+150` Material storage capacity and protects `50%` of stored Materials during disasters. |
 | 5 | `engineering` | **Engineering Hub** | Support & Works | `80` Mat · `-10` Energy · `22s` | `2` | Speeds up construction and repairs by `+35%` per hub plus worker bonuses. |
-| 6 | `defense` | **Modular Defense** | Mitigation | `65` Mat · `-8` Energy · `18s` | `1` | When staffed, shields every building and person inside its **coverage area** (radius `300`, `+20%` in the Perimeter). Also a bunker that shelters `4` people. |
+| 6 | `defense` | **Modular Defense** | Mitigation | `65` Mat · `-8` Energy · `18s` | self-running | Its **dome** (radius `300`, `+20%` in the Perimeter) cuts damage and injuries for everything under it, and softens the stability hit when it covers a target sector — **except against floods**. Shelters `4` people. |
 | 7 | `detection` | **Detection Station** | Early Warning | `90` Mat · `-15` Energy · `24s` | `2` | Enables early warning radar/telemetry research to forecast disasters and risk zones. |
-| 8 | `housing` | **Rescue Post / Housing** | Population | `75` Mat · `-6` Energy · `20s` | `1` | Increases max Population capacity by `+4` and speeds up survivor recovery after a collapse. Shelters `3` people. |
+| 8 | `housing` | **Housing** | Homes | `75` Mat · `-6` Energy · `20s` | self-running (never breaks down) | `4` beds where people rest. Does **not** create people. Lived-in housing speeds up stability regen. Shelters `4` people. |
 | 9 | `clinic` | **Medical Post** | Health | `85` Mat · `-6` Energy · `20s` | `2` | Injured people go here to be treated (`3` beds at full HP). Needs medics on site. |
+| 10 | `airport` | **Airport** | Arrivals | `95` Mat · `-6` Energy · `24s` | `1` | The only source of newcomers: flights bring `1–2` people a few times per game. Idle people leave from here. Needs a controller; can be destroyed. Only one. |
+| 11 | `sewer` | **Sewer System** | Flood Defense | `70` Mat · `-4` Energy · `20s` | self-running | Each working sewer cuts flood damage, injuries, stability loss and stock loss by `30%` city-wide (up to `75%`). The 3D flood water rises less. |
 
 ## 5\. Adverse Disasters, Progression, and Combined Events
 
@@ -216,17 +220,18 @@ The game has two views, switched with **🌍 Overview / 🗺 Map** at the top ri
 
 | Parameter | Value |
 | :---- | :---- |
-| Extractor output | `0.34` Materials/s per worker **on site** (nothing when unstaffed), × power ratio, × HP factor (`40%–100%`) |
-| Shelter scavenging | `0.12` Materials/s per Shelter worker |
-| Generator output | Proportional to its operator being on site (`0` when unstaffed); scales `50%–100%` with HP |
-| Energy consumption | Only buildings with workers on site draw power. The base grid (`15`) and the Main Shelter core (`+10`) always produce. |
+| Extractor output | `0.5` Materials/s per worker **on site** (raised from `0.34` because people are now scarce) (nothing when unstaffed), × power ratio, × HP factor (`40%–100%`) |
+| Shelter scavenging | `0.18` Materials/s per Shelter worker |
+| Worker output | Every production, power, research, construction, repair, defense and clinic effect uses the crew's summed **performance** (see §15), so tired workers do less. |
+| Generator output | Full output whenever built and not broken down (no staff); scales `50%–100%` with HP |
+| Energy consumption | Self-running buildings draw power whenever they work; staffed buildings only while someone is on site. The base grid (`15`) and the Main Shelter core (`+10`) always produce. |
 | Power shortage | All consumers run at `generated / consumed` efficiency |
 | Construction speed | No crew on site = no progress. Base build time × co-op multiplier × Engineering (`+35%`/staffed hub, `+10%`/hub worker) × crew factor `1 + 0.6 × (crew − 1)`. Crew up to `4` while building or repairing. |
 | Repair | `0.35` Materials per missing HP (paid upfront), `4` HP/s × works speed × crew factor. Needs a crew on site. |
 | Demolish refund | `30%` of cost × HP fraction |
 | Material cap in co-op | `+50` per extra player, so the co-op starting stock fits |
-| Stability regen | `0.06`%/s + `0.01`%/s per staffed Housing (×2 with `eng_3`), halved below `70%` power, paused during impact. Each injury `−0.5%`, each death `−2%`. |
-| Population growth | `+1` operative every `50s` below cap; each staffed Housing `+15%` faster; ×2 in recovery mode; ×2 with `eng_3` |
+| Stability regen | `0.06`%/s + `0.01`%/s per lived-in Housing (×2 with `eng_3`), halved below `70%` power, paused during impact. Each injury `−0.5%`, each death `−2%`. |
+| Population growth | None. Newcomers arrive only by plane (see §15). In recovery mode, `+1` survivor is found in the ruins every `60s` (÷2 with `eng_3`) up to the starting population. |
 
 ### Research
 
@@ -267,11 +272,12 @@ Damage is resolved in pulses every `2.5s` across the Impact phase. Totals per bu
 * On collapse, every non-shelter building is lost. **Everyone inside a shelter at that moment survives**; people caught outside survive with a `40%` chance; at least `minSurvivors` always survive. Materials become at least `65`, Stability resets to `35%`, and active research is cancelled. Unlocked techs are kept.
 * After a collapse there is a `90s` grace period in which stability cannot trigger another collapse.
 * **Regroup** (`+15%` Stability) is available in recovery mode with a `30s` cooldown.
-* Recovery mode ends when population ≥ `50%` of capacity and Stability ≥ `60%`.
+* Recovery mode ends when population ≥ `50%` of the starting population and Stability ≥ `60%`.
+* The collapse also destroys the Airport; flights resume once it is rebuilt.
 
 ### Co-op Bot Allies
 
-* With `botAllies` on, each extra player is a bot. Together they make one decision every `9s / bots` of game time, in this priority order: order Take cover when a revealed strike is `≤ 25s` away → repair the worst-damaged building (outside impact) → staff idle workers (construction and repairs first) → research → build (extractors/power → clinic when someone is injured → shelter space when it is short → housing → warehouse → detection → engineering → defenses placed to cover the most unprotected buildings → more extractors). Bots do not start buildings nobody can staff.
+* With `botAllies` on, each extra player is a bot. Together they make one decision every `9s / bots` of game time, in this priority order: order Take cover when a revealed strike is `≤ 25s` away → repair the worst-damaged building (outside impact) → send the most exhausted worker home (outside a crisis) → staff idle workers (construction and repairs first) → research → build (extractors/power → airport once there is an extractor and spare power → clinic when someone is injured → defenses when shelter space is short → housing when someone has no bed (one at a time) → warehouse → detection → engineering → defenses placed to cover the most unprotected buildings → more extractors). Bots do not start buildings nobody can staff.
 * Bots appear on the map as numbered drones and their actions appear in the log.
 
 ## 12\. People, Sheltering & Health
@@ -288,7 +294,7 @@ Every operative is an individual on the map, not just a number.
 ### Taking Cover
 
 * The **Take cover** button orders everyone to the nearest shelter with free room. Reaching it and getting inside (`4s` at the door) takes time, so the order has to go out before the strike.
-* Shelters: Main Shelter `8`, Modular Defense `4`, Rescue Post `3` (all × HP fraction, rounded down). Each shows an `inside/capacity (+on the way)` badge on the map.
+* Shelters: Main Shelter `20`, Modular Defense `4`, Housing `4`, every other finished building `2` (all × HP fraction, rounded down). Each shows an `inside/capacity (+on the way)` badge on the map.
 * People already inside stay inside when their shelter is damaged; damage only limits new arrivals. If a shelter is **destroyed**, its occupants are thrown out and have a `50%` chance of injury.
 * If nobody gave the order, everyone panics and runs for cover the moment the disaster strikes, and is exposed on the way.
 * When the impact ends, everyone automatically goes **back to work**.
@@ -335,3 +341,48 @@ When an impact ends, the game pauses and shows a report for that event. Debug-tr
 * **Pause:** whenever the main menu, an info panel or a report is open, the game clock, events, bots and all animations stop. `Esc` opens the menu or closes the open panel.
 * **Saves:** 3 manual slots and an autosave (made at every new wave and whenever the menu opens) in browser storage. Games can be exported to and imported from JSON files: `{ "format": "horizon-shelter-save", "version": 2, "savedAt", "state" }`. Saves from other versions or from other software are rejected with a message.
 
+## 15\. Time, Fatigue, Homes & the Airport
+
+### Clock
+
+* One in-game hour lasts `30` game seconds, so a `600s` wave is about `20` hours. The game starts on Day 1 at `06:00`; the header shows the day and time.
+
+### Fatigue & Rest
+
+Each person has **fatigue**, counted in hours. Energy shown to the player = `1 − fatigue / 16`.
+
+| Parameter | Value |
+| :---- | :---- |
+| Gain | `+1`/h working on shift, `+0.5`/h walking or otherwise on their feet, `0` sheltering |
+| Recovery | `−2`/h at home in bed (8 h = full recovery from 16 h), `−1`/h off shift on site (rotation), `−1`/h in a clinic bed, `−0.6`/h sleeping rough (no bed) |
+| Performance | `100%` up to `8` h; down to `60%` at `12` h; then `−5%` per hour, floor `35%` |
+| Past `12` h | Each working hour: injury chance `5%` (+`3%` per extra hour), accident chance `8%` (+`4%` per extra hour). An accident deals `6–16` HP to the building (never below `5%`; under construction it loses progress) and costs `1%` Stability. |
+| Rest orders | Send one person, a whole crew, or every tired worker (`≥ 8` h) home. They keep their job and go back automatically once fully rested; call them back earlier and they return partly recovered. Idle people go home on their own. |
+
+### Shift Rotation
+
+* Any built building with workers can turn on **shift rotation**: its crew cap doubles. The least tired `maxWorkers` people work; the rest recover on site. Shifts reshuffle every `4` hours (and immediately if someone on shift leaves).
+* Rotation needs at least `maxWorkers + 1` people assigned to have an effect. Turning it off sends the extra crew back to idle.
+
+### Homes
+
+* Beds: Main Shelter `20`, Housing `4`, every other finished building `2`. People keep their bed; anyone without one gets the free bed nearest their job.
+* People without a bed can still work, but they sleep rough near the Main Shelter and recover slowly.
+
+### Airport
+
+| Parameter | Value |
+| :---- | :---- |
+| Flights | `8` per game in total, `1–2` people each |
+| Schedule | First flight `2–4` h after the airport is built, then every `10–20` h |
+| Conditions | Lands only while the airport is staffed, no disaster is active and no cover order is in force; a late flight holds until then |
+| Newcomers | Arrive tired (`2–6` h), get a free bed if any, `+1%` Stability each |
+| Leaving | A person idle (no job) for `8` h is **restless**; at `12` h they walk to the airport and fly away (`−2%` Stability), if it is open. Giving them a job before they board keeps them. |
+| Visuals | The plane approaches, lands and taxis on the strip in both views, and climbs out after a departure. |
+
+## 16\. Self-running Buildings, Defects & Flood Defense
+
+* **Self-running:** Power Plant, Modular Defense, Fortified Warehouse, Sewer System and Housing work without staff once built. Extractors, Engineering Hubs, Detection Stations, the Medical Post, the Airport and the Main Shelter's scavenging still need workers.
+* **Defects:** the city gets `1–2` defects per period of `3–6` waves (the period and its count are random; times inside it are random). Each hits a random working Power Plant, Defense, Warehouse or Sewer: it stops working and loses `15%` HP. A normal repair (needs a crew on site) restores it; the crew goes back to idle when done.
+* **Defense domes vs floods:** domes don't stop water. Floods are countered only by Sewer Systems (`30%` each, max `75%`), early warning and the bunker vault.
+* **Why this changed (bot test runs):** before, defense crews ran for cover with everyone else, so defenses never worked during a strike, and stability drained by `10–20` per wave until the city collapsed around wave `5`. With self-running domes and sewers, 3-player bot games reached wave `8` with `0–1` collapses (2 before the airport change); 2-player bot games still collapsed `2–3` times in waves `6–8`.

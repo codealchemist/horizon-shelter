@@ -256,3 +256,13 @@ table.cmp td:not(:first-child) { text-align: right; }
 
 /* Touch phones pinch to zoom; narrow desktop windows keep the buttons */
 @media (max-width: 760px) and (hover: none) { .map-wrap.view-map .zoom { display: none; } }
+
+/* Fatigue, crews, clock */
+.hblock .tod { margin-left: 6px; font-size: 12px; color: #c9d1dc; white-space: nowrap; }
+.ebar { display: inline-block; width: 46px; height: 7px; border-radius: 4px; background: rgba(255, 255, 255, 0.12); overflow: hidden; vertical-align: middle; }
+.ebar i { display: block; height: 100%; border-radius: 4px; background: #7bd389; }
+.ebar.warn i { background: #ffb347; }
+.ebar.bad i { background: #ff6b5a; }
+.crew { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.crew-row { display: grid; grid-template-columns: 34px 50px 1fr auto auto; align-items: center; gap: 6px; }
+.crew-row .chip { padding: 2px 8px; }

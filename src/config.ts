@@ -8,7 +8,7 @@
 export type SectorId = 'center' | 'lowlands' | 'north_ridge' | 'perimeter';
 export type BuildingType =
   | 'main_shelter' | 'extractor' | 'generator' | 'warehouse'
-  | 'engineering' | 'defense' | 'detection' | 'housing' | 'clinic';
+  | 'engineering' | 'defense' | 'detection' | 'housing' | 'clinic' | 'airport' | 'sewer';
 export type DisasterId =
   | 'earthquake' | 'flood' | 'meteor_shower' | 'lightning_storm' | 'heatwave' | 'blizzard';
 export type TechId = 'det_1' | 'det_2' | 'det_3' | 'eng_1' | 'eng_2' | 'eng_3' | 'pwr_1' | 'pwr_2';
@@ -16,7 +16,7 @@ export type PhaseId = 'prep' | 'alert' | 'impact' | 'recovery';
 
 export const SECTORS: SectorId[] = ['center', 'lowlands', 'north_ridge', 'perimeter'];
 export const BUILDING_TYPES: BuildingType[] = [
-  'main_shelter', 'extractor', 'generator', 'warehouse', 'engineering', 'defense', 'detection', 'housing', 'clinic',
+  'main_shelter', 'extractor', 'generator', 'warehouse', 'engineering', 'defense', 'detection', 'housing', 'clinic', 'airport', 'sewer',
 ];
 export const DISASTERS: DisasterId[] = [
   'earthquake', 'flood', 'meteor_shower', 'lightning_storm', 'heatwave', 'blizzard',
@@ -36,8 +36,6 @@ export const CAPS = {
   materialsBase: 200,        // [GDD]
   materialsPerWarehouse: 150, // [GDD]
   materialsPerExtraPlayer: 50, // co-op: keeps the bigger starting stock under the cap
-  popBase: 6,                // [GDD] (+2 per extra co-op player, matching start)
-  popPerHousing: 4,          // [GDD]
 };
 
 export const COOP = {
@@ -83,23 +81,47 @@ export interface BuildingDef {
   maxWorkers: number;
   maxHp: number;
   buildable: boolean;
+  /** Only one may exist at a time. */
+  unique?: boolean;
 }
 
 export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   main_shelter: { cost: 0, energy: 10, buildTime: 0, maxWorkers: 2, maxHp: 100, buildable: false }, // [GDD]
+  // maxWorkers 0 = runs on its own once built (crews still build and repair it); it can get defects (see DEFECTS).
   extractor:    { cost: 50, energy: -5, buildTime: 16, maxWorkers: 2, maxHp: 100, buildable: true }, // [GDD]
-  generator:    { cost: 70, energy: 25, buildTime: 20, maxWorkers: 1, maxHp: 100, buildable: true }, // [GDD]
-  warehouse:    { cost: 60, energy: -2, buildTime: 18, maxWorkers: 1, maxHp: 120, buildable: true }, // [GDD]
+  generator:    { cost: 70, energy: 25, buildTime: 20, maxWorkers: 0, maxHp: 100, buildable: true }, // [GDD] cost/energy
+  warehouse:    { cost: 60, energy: -2, buildTime: 18, maxWorkers: 0, maxHp: 120, buildable: true }, // [GDD] cost/energy
   engineering:  { cost: 80, energy: -10, buildTime: 22, maxWorkers: 2, maxHp: 100, buildable: true }, // [GDD]
-  defense:      { cost: 65, energy: -8, buildTime: 18, maxWorkers: 1, maxHp: 140, buildable: true }, // [GDD]
+  defense:      { cost: 65, energy: -8, buildTime: 18, maxWorkers: 0, maxHp: 140, buildable: true }, // [GDD] cost/energy
   detection:    { cost: 90, energy: -15, buildTime: 24, maxWorkers: 2, maxHp: 90, buildable: true }, // [GDD]
-  housing:      { cost: 75, energy: -6, buildTime: 20, maxWorkers: 1, maxHp: 100, buildable: true }, // [GDD]
+  housing:      { cost: 75, energy: -6, buildTime: 20, maxWorkers: 0, maxHp: 100, buildable: true }, // [GDD] cost/energy; homes need no staff
   clinic:       { cost: 85, energy: -6, buildTime: 20, maxWorkers: 2, maxHp: 100, buildable: true },
+  airport:      { cost: 95, energy: -6, buildTime: 24, maxWorkers: 1, maxHp: 110, buildable: true, unique: true },
+  sewer:        { cost: 70, energy: -4, buildTime: 20, maxWorkers: 0, maxHp: 120, buildable: true },
 };
 
+/** Self-running buildings that can break down. Housing runs on its own too but never breaks. */
+export const DEFECT_TYPES: BuildingType[] = ['generator', 'defense', 'warehouse', 'sewer'];
+
+/**
+ * Random defects: the city gets 1–2 defects per period of 3–6 waves (wave length taken from the
+ * current wave). A defective building stops working and loses some HP until a crew repairs it.
+ */
+export const DEFECTS = {
+  periodWaves: [3, 6] as [number, number],
+  perPeriod: [1, 2] as [number, number],
+  hpLoss: 0.15,
+};
+
+/** The Main Shelter is a nuclear bunker: no disaster damage, and its vault keeps this much Materials safe. */
+export const BUNKER = { vault: 100 };
+
+/** Sewer system: each working sewer cuts flood effects (damage, injuries, stability, stock loss) city-wide. */
+export const SEWER = { reductionPerSewer: 0.3, reductionCap: 0.75 };
+
 export const PRODUCTION = {
-  extractorPerWorker: 0.34,   // materials/sec per assigned worker at full power
-  shelterScavengePerWorker: 0.12,
+  extractorPerWorker: 0.5,    // materials/sec per assigned worker at full power (people are scarce: each one counts)
+  shelterScavengePerWorker: 0.18,
   lowlandsExtractorBonus: 0.25,   // [GDD]
   northRidgeGenDetBonus: 0.2,     // [GDD]
   perimeterDefenseBonus: 0.2,     // [GDD]
@@ -112,10 +134,9 @@ export const PRODUCTION = {
   repairHpPerSec: 4,
   repairCostPerHp: 0.35,
   stabilityRegenPerSec: 0.06,
-  housingRegenPerSec: 0.01,       // extra stability regen per housing
-  popGrowthIntervalSec: 50,       // one new operative every N sec when below cap
-  popGrowthHousingSpeedup: 0.15,  // each housing makes growth 15% faster
-  recoveryPopMultiplier: 2,
+  housingRegenPerSec: 0.01,       // extra stability regen per lived-in housing
+  /** In recovery mode, survivors are found in the ruins (one every N sec) up to the starting population. */
+  recoverySurvivorSec: 60,
   recoveryMaterialCushion: 65,    // [GDD]
   recoveryStabilityAfterCollapse: 35,
   /** After a collapse, stability cannot trigger another one for this long. */
@@ -220,12 +241,13 @@ export const PLOT_GRID: Record<SectorId, [number, number][]> = {
 
 // ── People, shelters, clinics, defenses ─────────────────────────────────────
 
-/** Buildings people can take cover in, and how many each holds at full HP. */
+/** People every finished building can shelter (× HP fraction); unlisted types use SHELTER_DEFAULT. */
 export const SHELTER_CAPACITY: Partial<Record<BuildingType, number>> = {
-  main_shelter: 8,
+  main_shelter: 20,
   defense: 4,
-  housing: 3,
+  housing: 4,
 };
+export const SHELTER_DEFAULT = 2;
 
 export const PEOPLE = {
   walkSpeed: 55,          // world units / game second
@@ -263,10 +285,73 @@ export const CLINIC = {
   naturalHealSec: 360,      // untreated injured eventually recover
 };
 
+// ── Clock, fatigue, homes, airport ─────────────────────────────────────────
+
+/** One in-game hour lasts this many game seconds (a 600 s wave ≈ 20 h). The game starts at 06:00. */
+export const CLOCK = { hourSec: 30, startHour: 6 };
+
+/**
+ * Fatigue is counted in hours awake. Energy shown to the player = 1 − fatigue / maxH.
+ * Tired after 8 h (output drops), dangerous after 12 h (injuries and accidents).
+ * 8 h at home recovers a full 16 h of fatigue.
+ */
+export const FATIGUE = {
+  tiredH: 8,
+  dangerH: 12,
+  maxH: 16,
+  capH: 20,
+  /** Gain per hour: working on shift / awake (walking, sheltering in a crisis). */
+  workPerH: 1,
+  awakePerH: 0.5,
+  /** Recovery per hour by where they rest. */
+  restHomePerH: 2,
+  restShiftPerH: 1,     // off-shift, resting on site (shift rotation)
+  restClinicPerH: 1,
+  restOpenPerH: 0.6,    // no home: sleeping rough near the Main Shelter
+  /** Output multiplier: 1 up to tiredH, linearly to perfAtDanger at dangerH, then −perfDropPerH per hour, floored. */
+  perfAtDanger: 0.6,
+  perfDropPerH: 0.05,
+  perfFloor: 0.35,
+  /** Hazards per working hour past dangerH (each grows per extra hour). */
+  injuryPerH: 0.05,
+  injuryGrowthPerH: 0.03,
+  accidentPerH: 0.08,
+  accidentGrowthPerH: 0.04,
+  accidentHp: [6, 16] as [number, number],
+  accidentStability: 1,
+  /** Shift rotation: who works and who rests is reshuffled every N hours. */
+  shiftH: 4,
+};
+
+/** Beds per standing building. People without a bed sleep rough. */
+export const HOMES: Partial<Record<BuildingType, number>> = {
+  main_shelter: 20,
+  housing: 4,
+};
+/** Beds in any other finished building (a cot in the back room). */
+export const HOMES_DEFAULT = 2;
+
+export const AIRPORT = {
+  /** Hours from the airport opening to the first flight, then between flights. */
+  firstFlightH: [2, 4] as [number, number],
+  intervalH: [10, 20] as [number, number],
+  /** Flights that will ever come (a few per game). */
+  maxFlights: 8,
+  /** People per flight. */
+  pax: [1, 2] as [number, number],
+  /** Plane approach animation length (game seconds). */
+  approachSec: 14,
+  /** Idle people get restless, then leave on the next departure. */
+  restlessH: 8,
+  leaveH: 12,
+  stabilityPerArrival: 1,
+  stabilityPerDeparture: 2,
+};
+
 export const DEFENSE = {
   radius: 300,
   perimeterRadiusBonus: 0.2,  // [GDD] perimeter defenses are stronger: bigger area
-  reductionPerDefense: 0.2,   // damage & injury reduction for anything inside the area
+  reductionPerDefense: 0.2,   // damage & injury reduction for anything under the dome (not floods)
   reductionCap: 0.65,
   stabilityPerDefense: 0.04,  // per staffed defense covering part of a target sector
   stabilityCap: 0.3,

@@ -1,11 +1,11 @@
 import {
-  BUILDING_TYPES, BUILDINGS, BuildingType, DISASTER_DEFS, DISASTERS, DisasterId, PEOPLE, PHASES, PRODUCTION, SECTOR_RECTS, SECTORS, SectorId,
+  AIRPORT, BUILDING_TYPES, BUILDINGS, BuildingType, CLOCK, DISASTER_DEFS, FATIGUE, DISASTERS, DisasterId, PEOPLE, PHASES, PRODUCTION, SECTOR_RECTS, SECTORS, SectorId,
   TECHS, TechId,
 } from './config';
 import { getLang, Lang, setLang, t } from './i18n';
 import {
-  assignJob, clinicBeds, defenseRadius, insideAt, reservedAt, shelterCapacity, totalShelterCapacity, unassignJob,
-  workerCap,
+  assignJob, canRotate, clinicBeds, defenseRadius, insideAt, nextFlightIn, reservedAt, residents, restCrew, restTired,
+  sendToRest, shelterCapacity, toggleRotate, totalShelterCapacity, unassignJob, workerCap,
 } from './people';
 import { Area, areaKey, AREAS, Renderer } from './render';
 import { eventNames, shareReport, tipText } from './report';
@@ -15,8 +15,9 @@ import {
   startResearch, startWave, techAvailable, triggerManual, warningLevel,
 } from './sim';
 import {
-  addPerson, buildCost, buildingAtPlot, GameState, hasTech, idleWorkers, isBuilt, materialCap, operational, popCap,
-  Report, snapshot,
+  addPerson, airportOf, airportOpen, Building, buildCost, buildingAtPlot, clock, energyOf, flightsLeft, fmtClock, GameState,
+  hasTech, homeBeds, homeless, lacksCrew, idleWorkers, isBuilt, isExhausted, isTired, materialCap, operational, Person,
+  Report, snapshot, totalBeds,
 } from './state';
 import { AssetMode, defaultTheme, mergeTheme, saveTheme, Theme } from './theme';
 
@@ -30,6 +31,14 @@ const fmt = (sec: number) => {
   return `${String(Math.floor(v / 60)).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}`;
 };
 const r0 = (n: number) => Math.round(n);
+/** Game seconds as hours, e.g. "3.5 h". */
+const hrs = (sec: number) => `${Math.max(0, sec / CLOCK.hourSec).toFixed(sec / CLOCK.hourSec < 10 ? 1 : 0)} ${t('h')}`;
+/** Small energy bar (green → amber → red). */
+const energyBar = (p: Person) => {
+  const e = energyOf(p);
+  const cls = isExhausted(p) ? 'bad' : isTired(p) ? 'warn' : 'good';
+  return `<span class="ebar ${cls}" title="${t('energyLvl')} ${Math.round(e * 100)}%"><i style="width:${(e * 100).toFixed(0)}%"></i></span>`;
+};
 
 const SECTOR_BONUS: Partial<Record<BuildingType, SectorId>> = {
   extractor: 'lowlands', generator: 'north_ridge', detection: 'north_ridge', defense: 'perimeter',
@@ -273,6 +282,10 @@ export class UI {
       case 'build': if (sel) build(s, arg as BuildingType, sel.sector, sel.slot); break;
       case 'workers': if (selB) { if (arg === '+') assignJob(s, selB); else unassignJob(s, selB); } break;
       case 'repair': if (selB) repair(s, selB); break;
+      case 'rotate': if (selB) toggleRotate(s, selB); break;
+      case 'restcrew': if (selB) restCrew(s, selB, arg === 'on'); break;
+      case 'prest': { const p = s.people.find((q) => q.id === +arg); if (p) sendToRest(p, !p.resting); break; }
+      case 'resttired': restTired(s); break;
       case 'demolish': if (selB) demolish(s, selB); break;
       case 'deselect': this.renderer.selected = null; break;
       case 'research': startResearch(s, arg as TechId); break;
@@ -394,13 +407,16 @@ export class UI {
     const frac = w.elapsedSec / w.durationSec;
     const stabCls = s.resources.stability < 30 ? 'bad' : s.resources.stability < 60 ? 'warn' : '';
     const injured = s.people.filter((p) => p.injured).length;
+    const tired = s.people.filter((p) => p.job && !p.resting && isTired(p)).length;
+    const noHome = homeless(s);
     this.set('hud', `
       <button class="hblock wave" data-act="info:wave"><b>${t('wave')} ${w.number}</b> <span class="phase ph-${w.phase}">${t('phase.' + w.phase)}</span>
-        <span class="clock">${fmt(w.elapsedSec)} / ${fmt(w.durationSec)}</span>${s.speed !== 1 ? ` <span class="chip on">${s.speed}x</span>` : ''}
+        <span class="clock">${fmt(w.elapsedSec)} / ${fmt(w.durationSec)}</span>
+        <span class="tod" title="${t('timeOfDay')}">${clock(s).hour >= 20 || clock(s).hour < 6 ? '🌙' : '☀️'} ${t('day')} ${clock(s).day} · ${fmtClock(s)}</span>${s.speed !== 1 ? ` <span class="chip on">${s.speed}x</span>` : ''}
         ${s.playersCount > 1 ? `<span class="chip">👥 ${s.playersCount}</span>` : ''}</button>
       <button class="hblock" data-act="info:materials" title="${t('materials')}">🧱 <b>${Math.floor(s.resources.materials)}</b>/${cap}</button>
       <button class="hblock ${en.ratio < 1 ? 'bad' : ''}" data-act="info:energy" title="${t('energy')}">⚡ <b>${r0(en.generated)}</b>/${r0(en.consumed)}</button>
-      <button class="hblock" data-act="info:population" title="${t('population')}">👷 <b>${idleWorkers(s)}</b> ${t('idleWorkers')} · ${s.people.length}/${popCap(s)}${injured ? ` <span class="bad">✚${injured}</span>` : ''}</button>
+      <button class="hblock" data-act="info:population" title="${t('population')}">👷 <b>${idleWorkers(s)}</b> ${t('idleWorkers')} · ${s.people.length} · 🛏 ${Math.min(s.people.length, totalBeds(s))}/${totalBeds(s)}${injured ? ` <span class="bad">✚${injured}</span>` : ''}${tired ? ` <span class="warn">💤${tired}</span>` : ''}${noHome ? ` <span class="bad">⚠🏠${noHome}</span>` : ''}</button>
       <button class="hblock ${stabCls}" data-act="info:stability" title="${t('stability')}">🛡 <b>${r0(s.resources.stability)}%</b></button>
       <button class="cover-btn ${s.cover ? 'on' : ''}" data-act="cover">${s.cover ? `⛏ ${t('backToWorkBtn')}` : `🛡 ${t('takeCover')}`}</button>`);
     const segs = PHASES.map((p) => `<div class="seg ph-${p.id}" style="flex:${p.end - p.start}"></div>`).join('');
@@ -478,8 +494,8 @@ export class UI {
         + `<h4>${t('info.consumers')}</h4>` + (en.consumers.length ? rows(en.consumers.map((x) => [bName(x.label), `−${x.value.toFixed(0)}`])) : `<p class="muted">${t('info.none')}</p>`);
     } else if (key === 'population') {
       const ppl = s.people;
-      const cap = popCap(s);
-      const rate = 1 + operational(s, 'housing').length * PRODUCTION.popGrowthHousingSpeedup;
+      const next = nextFlightIn(s);
+      const ap = airportOf(s);
       detail = rows([
         [t('info.working'), String(ppl.filter((p) => p.inside === 'work').length)],
         [t('info.idle'), String(idleWorkers(s))],
@@ -487,9 +503,15 @@ export class UI {
         [t('info.sheltered'), String(ppl.filter((p) => p.inside === 'shelter').length)],
         [t('info.inClinic'), String(ppl.filter((p) => p.inside === 'clinic').length)],
         [t('info.injuredUntreated'), String(ppl.filter((p) => p.injured && p.inside !== 'clinic').length)],
-        [t('info.capacity'), `${ppl.length}/${cap}`],
+        [t('info.resting'), String(ppl.filter((p) => p.resting || p.inside === 'home' || p.offShift).length)],
+        [t('info.tired'), String(ppl.filter((p) => isTired(p) && !isExhausted(p)).length)],
+        [t('info.exhausted'), String(ppl.filter(isExhausted).length)],
+        [t('info.beds'), `${totalBeds(s)} · ${t('info.homeless')}: ${homeless(s)}`],
+        [t('info.restless'), String(ppl.filter((p) => !p.job && p.idleH >= AIRPORT.restlessH).length)],
         [t('info.shelterSpace'), `${totalShelterCapacity(s)}`],
-        [t('info.nextArrival'), ppl.length >= cap ? t('info.full') : `${Math.ceil((PRODUCTION.popGrowthIntervalSec - s.popTimer) / rate)}s`],
+        [t('info.nextArrival'), !ap ? t('info.noAirport') : next === null ? t('info.noMoreFlights')
+          : next > 0 ? hrs(next) : t('info.flightHolding')],
+        [t('info.arrivedLeft'), `${s.airport.arrivals} / ${s.airport.departures}`],
         [t('info.minSurvivors'), String(s.shelter.minSurvivors)],
       ]);
     } else {
@@ -530,7 +552,7 @@ export class UI {
 
     const mit = r.mitigation;
     const mitRows: [string, number][] = [
-      [t('mit.defense'), mit.defense], [t('mit.warning'), mit.warning], [t('mit.tech'), mit.tech],
+      [t('mit.defense'), mit.defense], [t('mit.sewer'), mit.sewer ?? 0], [t('mit.warning'), mit.warning], [t('mit.tech'), mit.tech],
       [t('mit.engineering'), mit.engineering], [t('mit.climate'), mit.climate],
     ];
     const mitMax = Math.max(1, r.structures.hpRaw);
@@ -643,20 +665,29 @@ export class UI {
         <div class="stats">
           <div>${t('energy')}: ${r0(en.generated)} / ${r0(en.consumed)} ${en.ratio < 1 ? `<span class="bad">· ${t('powerLow')} (${Math.round(en.ratio * 100)}%)</span>` : ''}</div>
           <div>${t('population')}: ${s.people.length} (${idleWorkers(s)} ${t('idleWorkers')})</div>
+          <div>🛏 ${t('info.beds')}: ${totalBeds(s)}${homeless(s) ? ` · <span class="bad">${homeless(s)} ${t('info.homeless')}</span>` : ''}</div>
           <div>🛡 ${t('shelterCap')}: ${totalShelterCapacity(s)}</div>
+          <div>✈ ${this.flightLine(s)}</div>
           <div>${t('maxWave')}: ${s.metrics.maxWave} · ${t('collapses')}: ${s.metrics.collapses} · ${t('mitigated')}: ${r0(s.metrics.damageMitigated)}</div>
-        </div>`;
+        </div>
+        ${(() => {
+          const n = s.people.filter((p) => p.job && !p.resting && !p.injured && isTired(p)).length;
+          return n ? `<button data-act="resttired">💤 ${t('restTired')} (${n})</button>` : '';
+        })()}
+        <p class="muted small">${t('fatigueHint')}</p>`;
     }
     const b = buildingAtPlot(s, sel.sector, sel.slot);
     const head = `<div class="row between"><b>${t('s.' + sel.sector)} · #${sel.slot + 1}</b><button class="x" data-act="deselect">✕</button></div>`;
     if (!b) {
-      const items = BUILDING_TYPES.filter((ty) => BUILDINGS[ty].buildable).map((ty) => {
+      // cheapest first
+      const items = BUILDING_TYPES.filter((ty) => BUILDINGS[ty].buildable)
+        .sort((a, b) => BUILDINGS[a].cost - BUILDINGS[b].cost).map((ty) => {
         const def = BUILDINGS[ty];
         const bonus = SECTOR_BONUS[ty] === sel.sector ? '<span class="good">★</span>' : '';
         return `<button class="bitem" data-act="build:${ty}" ${canBuild(s, ty) ? '' : 'disabled'}>
           <span class="dot" style="background:${this.theme.buildings[ty].color}"></span>
           <span class="name">${t('b.' + ty)} ${bonus}<small>${t('bd.' + ty)}</small></span>
-          <span class="meta">🧱${buildCost(s, ty)} · ⚡${def.energy > 0 ? '+' : ''}${def.energy} · ${def.buildTime}s</span>
+          <span class="meta">🧱${buildCost(s, ty)} · ⚡${def.energy > 0 ? '+' : ''}${def.energy} · ${def.buildTime}s${def.unique && s.buildings.some((x) => x.type === ty) ? ` · ${t('onlyOne')}` : ''}</span>
         </button>`;
       }).join('');
       return `${head}<div class="muted">${t('emptyPlot')}</div><div class="blist">${items}</div>`;
@@ -676,7 +707,12 @@ export class UI {
     }
     if (b.type === 'clinic' && built) extra.push(`✚ ${t('beds')}: <b>${insideAt(s, b.uid, 'clinic')}/${clinicBeds(b)}</b>`);
     if (b.type === 'defense') extra.push(`◎ ${t('coverage')}: ${r0(defenseRadius(b))}`);
-    const needsCrew = b.type !== 'main_shelter' && b.present === 0;
+    const beds = homeBeds(s, b);
+    if (beds > 0) extra.push(`🛏 ${t('residents')}: <b>${residents(s, b)}/${beds}</b>`);
+    if (b.type === 'airport' && built) extra.push(`✈ ${this.flightLine(s)}`);
+    if (built && b.present > 0 && b.output < b.present - 0.05) extra.push(`<span class="warn">💤 ${t('output')} ${Math.round((b.output / b.present) * 100)}%</span>`);
+    const needsCrew = lacksCrew(b);
+    if (b.defect) extra.unshift(`<span class="bad">🔧 ${t('defectNeedsRepair')}</span>`);
     return `${head}
       <h3><span class="dot" style="background:${this.theme.buildings[b.type].color}"></span> ${t('b.' + b.type)}</h3>
       <p class="muted">${t('bd.' + b.type)}</p>
@@ -685,34 +721,67 @@ export class UI {
         <div>⚡ ${def.energy > 0 ? '+' : ''}${def.energy}</div>
         ${extra.map((x) => `<div>${x}</div>`).join('')}
       </div>
-      <div class="row">${crewMode ? t('crew') : t('workers')}:
+      ${cap === 0 && b.workers === 0 ? `<div class="muted small">${t('noStaffNeeded')}</div>` : `<div class="row">${crewMode ? t('crew') : t('workers')}:
         <button data-act="workers:-" ${b.workers <= 0 ? 'disabled' : ''}>−</button>
         <b>${b.workers}/${cap}</b>
         <button data-act="workers:+" ${b.workers >= cap || idleWorkers(s) <= 0 ? 'disabled' : ''}>+</button>
         <span class="muted">${b.present} ${t('onSite')} · ${idleWorkers(s)} ${t('idleWorkers')}</span>
-      </div>
+      </div>`}
       ${needsCrew ? `<div class="warn small">⚠ ${t('noCrew')}</div>` : ''}
       ${crewMode ? `<div class="muted small">+${Math.round(PEOPLE.crewSpeedPerExtraWorker * 100)}% / 👷</div>` : ''}
+      ${this.crewList(s, b, crewMode)}
       <div class="row">
         ${built && b.hp < b.maxHp && !b.repairing ? `<button data-act="repair" ${s.resources.materials < rc ? 'disabled' : ''}>🔧 ${t('repair')} (🧱${rc})</button>` : ''}
         ${b.type !== 'main_shelter' ? `<button class="danger-btn" data-act="demolish">${t('demolish')}</button>` : ''}
       </div>`;
   }
 
+  /** "Next flight in 3.2 h" and friends. */
+  private flightLine(s: GameState): string {
+    if (!airportOf(s)) return t('info.noAirport');
+    const next = nextFlightIn(s);
+    const left = `${t('flightsLeft')}: ${flightsLeft(s)}`;
+    if (next === null) return `${t('info.noMoreFlights')}`;
+    if (!airportOpen(s)) return `<span class="warn">${t('airportClosed')}</span> · ${left}`;
+    return `${t('info.nextArrival')} ${next > 0 ? hrs(next) : t('info.flightHolding')} · ${left}`;
+  }
+
+  /** Crew with energy, status and a rest toggle; shift rotation and rest-all controls. */
+  private crewList(s: GameState, b: Building, crewMode: boolean): string {
+    const crew = s.people.filter((p) => p.job === b.uid);
+    const max = BUILDINGS[b.type].maxWorkers;
+    const rot = !crewMode && canRotate(b)
+      ? `<div class="row wrap"><button class="chip ${b.rotate ? 'on' : ''}" data-act="rotate">🔁 ${t('rotate')}</button>
+          <span class="muted small">${b.rotate
+            ? (crew.length > max ? `${t('rotateOn')} ${hrs(FATIGUE.shiftH * CLOCK.hourSec - b.shiftT)}` : t('rotateNeeds').replace('{n}', String(max + 1)))
+            : t('rotateHint').replace('{n}', String(max * 2))}</span></div>`
+      : '';
+    if (!crew.length) return rot;
+    const status = (p: Person) => p.injured ? `✚ ${t('st.injured')}`
+      : p.resting ? (p.inside === 'home' ? `💤 ${t('st.resting')}` : `🚶 ${t('st.goingHome')}`)
+      : p.offShift ? `🔁 ${t('st.offShift')}`
+      : p.at === b.uid && p.inside === 'work' ? `⛏ ${t('st.working')}`
+      : p.inside === 'shelter' ? `🛡 ${t('st.sheltered')}` : `🚶 ${t('st.onTheWay')}`;
+    const rows = crew.map((p) => `<div class="crew-row">
+        <span class="muted">#${p.id}</span>${energyBar(p)}<span class="small">${status(p)}${isExhausted(p) && !p.resting ? ' <span class="bad">⚠</span>' : ''}</span>
+        <span class="small muted">${p.home ? '' : `⚠🏠`}</span>
+        ${p.injured ? '' : `<button class="chip ${p.resting ? 'on' : ''}" data-act="prest:${p.id}" title="${t(p.resting ? 'callBack' : 'sendRest')}">${p.resting ? '↩' : '💤'}</button>`}
+      </div>`).join('');
+    const anyResting = crew.some((p) => p.resting);
+    return `${rot}<div class="crew">${rows}</div>
+      <div class="row wrap"><button class="chip" data-act="restcrew:on">💤 ${t('restCrew')}</button>${anyResting ? `<button class="chip" data-act="restcrew:off">↩ ${t('callBackCrew')}</button>` : ''}</div>`;
+  }
+
   private researchPanel(s: GameState): string {
-    const branches: [string, TechId[]][] = [
-      ['det', ['det_1', 'det_2', 'det_3']],
-      ['eng', ['eng_1', 'eng_2', 'eng_3']],
-      ['pwr', ['pwr_1', 'pwr_2']],
-    ];
+    // one list, cheapest first; each tech shows its branch
+    const ids = (Object.keys(TECHS) as TechId[]).sort((a, b) => TECHS[a].cost - TECHS[b].cost || a.localeCompare(b));
     const active = s.activeResearch;
     const top = active
       ? `<div class="research-active">${t('researching')}: <b>${t('t.' + active.id)}</b>
           ${operational(s, TECHS[active.id].station).length === 0 ? `<div class="warn small">⚠ ${t('noCrew')}</div>` : ''}
           <div class="bar"><div style="width:${(active.progress * 100).toFixed(1)}%"></div></div></div>`
       : '';
-    return top + branches.map(([br, ids]) => `
-      <h4>${t('branch.' + br)}</h4>
+    return top + `
       ${ids.map((id) => {
         const def = TECHS[id];
         const done = hasTech(s, id);
@@ -723,9 +792,9 @@ export class UI {
         else if (!done && !avail) note = `${t('needsStation')} ${t('b.' + def.station)}`;
         const btn = done ? `<span class="good">✓ ${t('unlocked')}</span>`
           : `<button data-act="research:${id}" ${!avail || !!active || s.resources.materials < def.cost ? 'disabled' : ''}>🧱${def.cost} · ${def.time}s</button>`;
-        return `<div class="tech ${done ? 'done' : ''}"><div><b>${t('t.' + id)}</b> <small class="muted">${id}</small>
+        return `<div class="tech ${done ? 'done' : ''}"><div><b>${t('t.' + id)}</b> <small class="muted">${t('branch.' + id.split('_')[0])}</small>
           <div class="muted">${t('td.' + id)}</div>${note ? `<div class="warn">${note}</div>` : ''}</div>${btn}</div>`;
-      }).join('')}`).join('');
+      }).join('')}`;
   }
 
   private reportsPanel(s: GameState): string {

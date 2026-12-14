@@ -1,9 +1,9 @@
 import {
-  BUILDINGS, BuildingType, CAPS, COOP, DisasterId, PHASES, PhaseId, PLOT_GRID, SECTOR_RECTS, SECTORS, SectorId,
+  AIRPORT, BUILDINGS, BuildingType, CAPS, CLOCK, COOP, DisasterId, FATIGUE, HOMES, HOMES_DEFAULT, SEWER, PHASES, PhaseId, PLOT_GRID, SECTOR_RECTS, SECTORS, SectorId,
   START, TechId, THREAT_PER_WAVE, waveDuration, WAVE_INTRO,
 } from './config';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 4;
 
 export interface Building {
   uid: string;
@@ -19,10 +19,18 @@ export interface Building {
   present: number;
   repairing: boolean;
   builtBy: number;  // 0 = human player, 1..3 = bot ally
+  /** Sum of on-shift workers' performance (fatigue lowers it). Recomputed every step. */
+  output: number;
+  /** Shift rotation: twice the crew, half of it rests on site at any time. */
+  rotate: boolean;
+  /** Game seconds into the current shift. */
+  shiftT: number;
+  /** Broken down: stops working until a crew repairs it (self-running buildings only). */
+  defect: boolean;
 }
 
-export type Inside = 'work' | 'shelter' | 'clinic' | null;
-export type DestKind = 'job' | 'shelter' | 'clinic' | 'loiter';
+export type Inside = 'work' | 'shelter' | 'clinic' | 'home' | null;
+export type DestKind = 'job' | 'shelter' | 'clinic' | 'loiter' | 'home' | 'airport';
 
 export interface Person {
   id: number;
@@ -40,6 +48,18 @@ export interface Person {
   injuredFor: number;
   bleedChecked: boolean;
   heal: number;
+  /** Building uid of their bed (Main Shelter or housing), or null: sleeps rough. */
+  home: string | null;
+  /** Hours awake / worked since rest (see FATIGUE). */
+  fatigue: number;
+  /** Ordered home to rest; returns to their job once fully recovered or called back. */
+  resting: boolean;
+  /** Resting on site during a shift rotation. */
+  offShift: boolean;
+  /** Hours without a job (they leave through the airport past AIRPORT.leaveH). */
+  idleH: number;
+  /** Heading to the airport to leave the city. */
+  leaving: boolean;
 }
 
 export interface Plot {
@@ -72,7 +92,7 @@ export interface Report {
     injured: number; killed: number; healed: number;
   };
   structures: { count: number; damaged: number; destroyed: BuildingType[]; hpRaw: number; hpDealt: number };
-  mitigation: { climate: number; defense: number; tech: number; engineering: number; warning: number };
+  mitigation: { climate: number; defense: number; sewer: number; tech: number; engineering: number; warning: number };
   resources: { materialsLost: number; materialsProtected: number; stabilityLost: number; stabilityMitigated: number };
   before: Prosperity;
   after: Prosperity | null;
@@ -140,6 +160,20 @@ export interface GameState {
   log: LogEntry[];
   /** Manually triggered disasters (debug) that run outside the wave clock. */
   manualImpact: { events: DisasterId[]; remaining: number; total: number } | null;
+  airport: {
+    /** Flights that have landed so far. */
+    flights: number;
+    /** Game time (s.time) of the next landing, or null when none is scheduled. */
+    nextAt: number | null;
+    /** Game time of the last departure (for the take-off animation). */
+    departedAt: number | null;
+    /** Game time of the last landing (for the taxi animation). */
+    landedAt: number | null;
+    arrivals: number;
+    departures: number;
+  };
+  /** Random defects: game time the current period ends, and when its defects strike. */
+  defects: { periodEnd: number | null; queue: number[] };
 }
 
 export const PLOTS: Plot[] = buildPlots();
@@ -211,23 +245,30 @@ export function createState(playersCount: number, botAllies = true): GameState {
     incomePerSec: 0,
     incomeAvg: 0,
     time: 0, popTimer: 0, botTimer: 0, uidSeq: 0, personSeq: 0, log: [], manualImpact: null,
+    airport: { flights: 0, nextAt: null, departedAt: null, landedAt: null, arrivals: 0, departures: 0 },
+    defects: { periodEnd: null, queue: [] },
   };
   s.buildings.push({
     uid: 'b_shelter', type: 'main_shelter', sector: 'center', slotIndex: 1,
     hp: 100, maxHp: 100, progress: 1, workers: 0, present: 0, repairing: false, builtBy: 0,
+    output: 0, rotate: false, shiftT: 0, defect: false,
   });
-  const start = START.population + START.popPerExtraPlayer * extra;
-  for (let i = 0; i < start; i++) addPerson(s);
+  for (let i = 0; i < startPopulation(playersCount); i++) addPerson(s);
   s.people[0].job = 'b_shelter';
   return s;
 }
 
-export function addPerson(s: GameState): Person {
+export const startPopulation = (players: number) => START.population + START.popPerExtraPlayer * (players - 1);
+
+/** Add a person standing at (x, y), by default next to the Main Shelter. */
+export function addPerson(s: GameState, at?: { x: number; y: number }, fatigue = 0): Person {
   const home = plotOf(s.buildings.find((b) => b.type === 'main_shelter')!);
   const p: Person = {
     id: ++s.personSeq, job: null, dest: { kind: 'loiter', uid: null }, at: null, inside: null,
-    x: home.x + (Math.random() - 0.5) * 60, y: home.y + 50 + Math.random() * 20,
+    x: at ? at.x + (Math.random() - 0.5) * 30 : home.x + (Math.random() - 0.5) * 60,
+    y: at ? at.y + 30 : home.y + 50 + Math.random() * 20,
     enterT: 0, injured: false, injuredFor: 0, bleedChecked: false, heal: 0,
+    home: null, fatigue, resting: false, offShift: false, idleH: 0, leaving: false,
   };
   s.people.push(p);
   return p;
@@ -258,9 +299,18 @@ export const hpFrac = (b: Building) => Math.max(0, b.hp / b.maxHp);
 /** Built and standing. */
 export const standing = (s: GameState, type: BuildingType) =>
   s.buildings.filter((b) => b.type === type && isBuilt(b) && b.hp > 0);
-/** Built, standing and staffed (at least one worker on site). */
-export const operational = (s: GameState, type: BuildingType) =>
-  standing(s, type).filter((b) => b.present > 0);
+/** Built, standing and working: staffed, or a building that needs no staff (homes). */
+export const isActive = (b: Building) =>
+  isBuilt(b) && b.hp > 0 && !b.defect && (BUILDINGS[b.type].maxWorkers === 0 || b.present > 0);
+/** Runs without staff once built (crews still build and repair it). */
+export const selfRunning = (b: Building) => BUILDINGS[b.type].maxWorkers === 0;
+/** Flood reduction from working sewers (0..SEWER.reductionCap). */
+export const sewerGuard = (s: GameState) =>
+  Math.min(SEWER.reductionCap, s.buildings.filter((b) => b.type === 'sewer' && isActive(b)).length * SEWER.reductionPerSewer);
+/** A building that should have workers on site and has none. */
+export const lacksCrew = (b: Building) =>
+  b.type !== 'main_shelter' && b.present === 0 && (!isBuilt(b) || b.repairing || BUILDINGS[b.type].maxWorkers > 0);
+export const operational = (s: GameState, type: BuildingType) => standing(s, type).filter(isActive);
 export const hasTech = (s: GameState, id: TechId) => s.unlockedTechs.includes(id);
 export const popTotal = (s: GameState) => s.people.length;
 
@@ -274,12 +324,85 @@ export function materialCap(s: GameState): number {
     + CAPS.materialsPerWarehouse * standing(s, 'warehouse').length;
 }
 
-export function popCap(s: GameState): number {
-  return CAPS.popBase + START.popPerExtraPlayer * (s.playersCount - 1) + CAPS.popPerHousing * standing(s, 'housing').length;
+/** Beds in a finished, standing building: lots in the bunker, some in housing, a couple anywhere else. */
+export function homeBeds(s: GameState, b: Building): number {
+  const base = HOMES[b.type] ?? HOMES_DEFAULT;
+  if (!isBuilt(b) || b.hp <= 0) return 0;
+  return b.type === 'main_shelter' ? Math.max(base, startPopulation(s.playersCount)) : base;
+}
+export const totalBeds = (s: GameState) => s.buildings.reduce((a, b) => a + homeBeds(s, b), 0);
+export const homeless = (s: GameState) => s.people.filter((p) => !p.home).length;
+
+/** People free to take a job: no job, not injured, not on their way out. */
+export function idleWorkers(s: GameState): number {
+  return s.people.filter((p) => !p.job && !p.injured && !p.leaving).length;
 }
 
-export function idleWorkers(s: GameState): number {
-  return s.people.filter((p) => !p.job && !p.injured).length;
+// ── Clock & fatigue ─────────────────────────────────────────────────────────
+
+/** Whole game hours since the start, and the time of day. */
+export function clock(s: GameState) {
+  const h = s.time / CLOCK.hourSec + CLOCK.startHour;
+  return { day: Math.floor(h / 24) + 1, hour: Math.floor(h % 24), minute: Math.floor((h * 60) % 60) };
+}
+export const fmtClock = (s: GameState) => {
+  const c = clock(s);
+  return `${String(c.hour).padStart(2, '0')}:${String(c.minute).padStart(2, '0')}`;
+};
+
+/** 0..1: what the player sees as a person's energy. */
+export const energyOf = (p: Person) => Math.max(0, 1 - p.fatigue / FATIGUE.maxH);
+export const isTired = (p: Person) => p.fatigue >= FATIGUE.tiredH;
+export const isExhausted = (p: Person) => p.fatigue >= FATIGUE.dangerH;
+
+/** Work output multiplier for a fatigue level. */
+export function performance(fatigue: number): number {
+  const F = FATIGUE;
+  if (fatigue <= F.tiredH) return 1;
+  if (fatigue <= F.dangerH) return 1 - (1 - F.perfAtDanger) * (fatigue - F.tiredH) / (F.dangerH - F.tiredH);
+  return Math.max(F.perfFloor, F.perfAtDanger - F.perfDropPerH * (fatigue - F.dangerH));
+}
+
+export const airportOf = (s: GameState) => s.buildings.find((b) => b.type === 'airport' && isBuilt(b) && b.hp > 0);
+/** Flights land and leave only while the airport is standing and staffed. */
+export const airportOpen = (s: GameState) => (airportOf(s)?.present ?? 0) > 0;
+export const flightsLeft = (s: GameState) => AIRPORT.maxFlights - s.airport.flights;
+
+/** Map colour for a person, shared by the 2D map and the 3D overview. */
+export function personColor(p: Person): string {
+  if (p.injured) return '#ff5d5d';
+  if (p.leaving) return '#b39ddb';
+  if (p.dest.kind === 'shelter') return '#4ee1c1';
+  if (p.resting || p.offShift) return '#8ecae6';
+  if (p.inside === 'work') return isExhausted(p) ? '#ff8a3d' : '#ffd36b';
+  if (p.dest.kind === 'job') return '#f0b03a';
+  return '#d9dde3';
+}
+
+/**
+ * Where the plane is (world x/y, altitude, heading in radians, 0 = east), or null when no plane is
+ * flying: approaching before a landing, taxiing after one, or climbing out after a departure.
+ */
+export function planePose(s: GameState): { x: number; y: number; alt: number; heading: number } | null {
+  const ap = airportOf(s);
+  if (!ap) return null;
+  const pl = plotOf(ap);
+  const T = AIRPORT.approachSec;
+  const A = s.airport;
+  const rx = pl.x, ry = pl.y + 18;
+  if (A.departedAt !== null && s.time - A.departedAt < T) {
+    const k = (s.time - A.departedAt) / T;
+    return { x: rx - 30 - k * k * 900, y: ry, alt: Math.max(0, k - 0.15) ** 1.6 * 320, heading: Math.PI };
+  }
+  if (A.landedAt !== null && s.time - A.landedAt < T) {
+    const k = (s.time - A.landedAt) / T;
+    return { x: rx + 10 - Math.min(1, k * 2) * 40, y: ry, alt: 0, heading: Math.PI };
+  }
+  if (A.nextAt !== null && airportOpen(s) && !s.cover && A.nextAt - s.time <= T && A.nextAt - s.time > 0) {
+    const k = 1 - (A.nextAt - s.time) / T;
+    return { x: rx + 10 + (1 - k) * 900, y: ry - (1 - k) * 80, alt: (1 - k) ** 1.4 * 300, heading: Math.PI };
+  }
+  return null;
 }
 
 export function buildingAtPlot(s: GameState, sector: SectorId, slot: number): Building | undefined {
@@ -319,8 +442,15 @@ export function snapshot(s: GameState) {
       working: people.filter((p) => p.inside === 'work').length,
       moving: people.filter((p) => !p.inside && p.dest.kind !== 'loiter').length,
       injured: people.filter((p) => p.injured).length,
+      atHome: people.filter((p) => p.inside === 'home').length,
+      tired: people.filter(isTired).length,
+      exhausted: people.filter(isExhausted).length,
+      homeless: people.filter((p) => !p.home).length,
+      leaving: people.filter((p) => p.leaving).length,
       coverOrder: s.cover,
     },
+    clock: { ...clock(s) },
+    airport: { ...s.airport },
     shelter: { minSurvivors: s.shelter.minSurvivors, inRecoveryMode: s.shelter.inRecoveryMode },
     unlockedTechs: s.unlockedTechs,
     activeResearch: s.activeResearch?.id ?? null,

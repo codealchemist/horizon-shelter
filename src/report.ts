@@ -33,7 +33,7 @@ export function startReport(s: GameState, events: DisasterId[], manual: boolean,
     coverLeadSec: s.cover && s.coverOrderedAt !== null ? Math.max(0, s.wave.elapsedSec - s.coverOrderedAt) : null,
     people,
     structures: { count: s.buildings.length, damaged: 0, destroyed: [], hpRaw: 0, hpDealt: 0 },
-    mitigation: { climate: 0, defense: 0, tech: 0, engineering: 0, warning: 0 },
+    mitigation: { climate: 0, defense: 0, sewer: 0, tech: 0, engineering: 0, warning: 0 },
     resources: { materialsLost: 0, materialsProtected: 0, stabilityLost: 0, stabilityMitigated: 0 },
     before: prosperity(s),
     after: null,
@@ -76,6 +76,7 @@ function buildTips(s: GameState, r: Report): Tip[] {
   if (dealtRatio > 0.6 && r.mitigation.defense < r.structures.hpRaw * 0.1) tips.push({ key: 'tip.defenses' });
   if ((ppl.injured > 0 || s.people.some((p) => p.injured)) && standing(s, 'clinic').length === 0) tips.push({ key: 'tip.clinic' });
   else if (standing(s, 'clinic').some((c) => c.present === 0) && s.people.some((p) => p.injured)) tips.push({ key: 'tip.staffClinic' });
+  if (r.events.includes('flood') && r.structures.hpDealt > 20 && !s.buildings.some((b) => b.type === 'sewer')) tips.push({ key: 'tip.sewer' });
   if (r.resources.materialsLost > 25 && operational(s, 'warehouse').length === 0) tips.push({ key: 'tip.warehouse' });
   if (r.structures.destroyed.length > 0 || r.structures.damaged > 2) tips.push({ key: 'tip.repair' });
   if (!tips.length) tips.push({ key: 'tip.great' });

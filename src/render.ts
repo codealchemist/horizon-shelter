@@ -2,8 +2,8 @@ import { BuildingType, DISASTER_DEFS, DisasterId, PLOT_SIZE, SECTOR_RECTS, SECTO
 import { droneTargets } from './bots';
 import { t } from './i18n';
 import { activeEvents, energy, forecast } from './sim';
-import { clinicBeds, defenseRadius, insideAt, reservedAt, shelterCapacity } from './people';
-import { Building, buildingAtPlot, GameState, isBuilt, Plot, plotAt, PLOTS, sectorAt } from './state';
+import { clinicBeds, defenseRadius, insideAt, reservedAt, residents, shelterCapacity } from './people';
+import { Building, buildingAtPlot, GameState, homeBeds, isBuilt, lacksCrew, personColor, planePose, Plot, plotAt, PLOTS, sectorAt } from './state';
 import { imageFor, Theme } from './theme';
 
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; kind: string; size: number }
@@ -296,6 +296,7 @@ export class Renderer {
     if (this.theme.layers.coverage) this.drawCoverage(s);
     for (const b of s.buildings) this.drawBuilding(b, time);
     if (this.theme.layers.workers) { this.drawPeople(s, dt, time, events); this.drawDrones(s, dt, time); }
+    this.drawPlane(s);
     this.drawBadges(s);
     if (this.theme.layers.labels) this.drawLabels();
     this.drawSelection(time);
@@ -505,12 +506,16 @@ export class Renderer {
     const seen = new Set<number>();
     for (const p of s.people) {
       seen.add(p.id);
-      if (p.inside === 'shelter' || p.inside === 'clinic') { this.disp.delete(p.id); continue; }
+      if (p.inside === 'shelter' || p.inside === 'clinic' || p.inside === 'home') { this.disp.delete(p.id); continue; }
       let tx = p.x, ty = p.y;
       if (p.inside === 'work' && p.at) {
         const b = s.buildings.find((x) => x.uid === p.at);
         const pl = b && this.plotOf(b);
-        if (pl) {
+        if (pl && p.offShift) {
+          // off shift: resting at the side of the plot
+          tx = pl.x - PLOT_SIZE * 0.42 + (p.id % 3) * 12;
+          ty = pl.y + PLOT_SIZE * 0.42;
+        } else if (pl) {
           const a = time * 1.3 + p.id * 2.1;
           tx = pl.x + Math.cos(a) * PLOT_SIZE * 0.42;
           ty = pl.y + Math.sin(a) * PLOT_SIZE * 0.22 + PLOT_SIZE * 0.25;
@@ -527,12 +532,12 @@ export class Renderer {
         ctx.lineWidth = 3;
         ctx.beginPath(); ctx.arc(d.x, d.y, 12, 0, Math.PI * 2); ctx.stroke();
       }
-      const color = p.injured ? '#ff5d5d'
-        : p.dest.kind === 'shelter' ? '#4ee1c1'
-        : p.inside === 'work' ? '#ffe8a3'
-        : p.dest.kind === 'job' ? '#ffd93d' : '#c9d1dc';
-      ctx.fillStyle = color; ctx.strokeStyle = '#1b1f26'; ctx.lineWidth = 2;
+      ctx.fillStyle = personColor(p); ctx.strokeStyle = '#1b1f26'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(d.x, d.y, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      if (p.offShift || (p.resting && !p.inside)) {
+        ctx.fillStyle = '#e6f6ff'; ctx.font = 'bold 11px system-ui'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+        ctx.fillText('z', d.x + 6, d.y - 4 - Math.abs(Math.sin(time * 2 + p.id)) * 3);
+      }
       if (p.injured) {
         ctx.fillStyle = '#fff';
         ctx.fillRect(d.x - 4, d.y - 1.2, 8, 2.4); ctx.fillRect(d.x - 1.2, d.y - 4, 2.4, 8);
@@ -565,10 +570,36 @@ export class Renderer {
       } else if (b.type === 'clinic' && isBuilt(b)) {
         this.pill(p.x, y, `✚ ${insideAt(s, b.uid, 'clinic')}/${clinicBeds(b)}`, '#f4f4f4');
       }
-      if (b.type !== 'main_shelter' && b.present === 0) {
+      const beds = homeBeds(s, b);
+      if (beds > 0) {
+        const n = residents(s, b);
+        this.pill(p.x, y + (cap > 0 ? 24 : 0), `🛏 ${n}/${beds}`, n >= beds ? '#ffb4c6' : '#ffe0e8');
+      }
+      if (b.defect) this.pill(p.x - PLOT_SIZE * 0.3, p.y - PLOT_SIZE * 0.42, '🔧', '#ff5d5d', '#fff');
+      if (lacksCrew(b)) {
         this.pill(p.x + PLOT_SIZE * 0.36, p.y - PLOT_SIZE * 0.42, '👷 0', '#ff5d5d', '#fff');
       }
     }
+  }
+
+  /** The supply plane: approaching, taxiing or climbing out (top-down, with a ground shadow). */
+  private drawPlane(s: GameState) {
+    const pose = planePose(s);
+    if (!pose) return;
+    const { ctx } = this;
+    const sc = 1 + pose.alt / 250;
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.beginPath(); ctx.ellipse(pose.x, pose.y, 26, 8, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.translate(pose.x, pose.y - pose.alt * 0.5);
+    ctx.rotate(pose.heading);
+    ctx.scale(sc, sc);
+    ctx.fillStyle = '#e8e4dc'; ctx.strokeStyle = '#1b1f26'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(0, 0, 26, 5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#3f6e9e';
+    ctx.beginPath(); ctx.moveTo(4, 0); ctx.lineTo(-6, -26); ctx.lineTo(-12, -26); ctx.lineTo(-6, 0); ctx.lineTo(-12, 26); ctx.lineTo(-6, 26); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-20, 0); ctx.lineTo(-25, -10); ctx.lineTo(-28, -10); ctx.lineTo(-26, 0); ctx.lineTo(-28, 10); ctx.lineTo(-25, 10); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
   }
 
   private drawDrones(s: GameState, dt: number, time: number) {
@@ -807,6 +838,29 @@ function drawVector(ctx: CanvasRenderingContext2D, type: BuildingType, size: num
       ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(-s * 0.9, -s * 0.05); ctx.lineTo(0, -s * 0.8); ctx.lineTo(s * 0.9, -s * 0.05); ctx.closePath(); ctx.fill(); ctx.stroke();
       box(-s * 0.15, s * 0.3, s * 0.3, s * 0.45, '#6b4f3a');
       ctx.fillStyle = '#ff5d5d'; ctx.fillRect(s * 0.3, s * 0.05, s * 0.25, s * 0.08); ctx.fillRect(s * 0.385, -s * 0.03, s * 0.08, s * 0.25);
+      break;
+    case 'sewer':
+      box(-s * 0.9, s * 0.3, s * 1.8, s * 0.4, '#5d646e');
+      box(-s * 0.75, -s * 0.5, s * 0.75, s * 0.8, color);
+      ctx.fillStyle = '#9a5b3a';
+      ctx.fillRect(s * 0.05, -s * 0.2, s * 0.85, s * 0.22); ctx.strokeRect(s * 0.05, -s * 0.2, s * 0.85, s * 0.22);
+      ctx.fillStyle = '#3a3d42';
+      for (let i = 0; i < 4; i++) ctx.fillRect(-s * 0.6 + i * s * 0.4, s * 0.4, s * 0.06, s * 0.2);
+      if (active) { ctx.fillStyle = `rgba(127,243,255,${0.4 + 0.3 * Math.sin(time * 3)})`; ctx.fillRect(-s * 0.55, -s * 0.25, s * 0.35, s * 0.12); }
+      break;
+    case 'airport':
+      box(-s * 0.95, s * 0.2, s * 1.9, s * 0.45, '#3a3d42');
+      ctx.fillStyle = '#e8e4dc';
+      for (let i = -3; i <= 3; i++) ctx.fillRect(i * s * 0.25 - s * 0.06, s * 0.4, s * 0.12, s * 0.05);
+      box(s * 0.35, -s * 0.85, s * 0.25, s * 1.05, '#d9d3c7');
+      box(s * 0.22, -s * 0.95, s * 0.5, s * 0.22, color);
+      ctx.save(); ctx.translate(-s * 0.35, -s * 0.3); ctx.rotate(-0.15);
+      ctx.fillStyle = color; ctx.beginPath();
+      ctx.moveTo(s * 0.5, 0); ctx.lineTo(-s * 0.45, -s * 0.08); ctx.lineTo(-s * 0.45, s * 0.08); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillRect(-s * 0.1, -s * 0.35, s * 0.14, s * 0.7);
+      ctx.fillRect(-s * 0.45, -s * 0.15, s * 0.08, s * 0.3);
+      ctx.restore();
+      if (active) { ctx.fillStyle = `rgba(255,74,61,${0.5 + 0.5 * Math.sin(time * 5)})`; ctx.beginPath(); ctx.arc(s * 0.47, -s * 1.0, s * 0.07, 0, Math.PI * 2); ctx.fill(); }
       break;
     case 'clinic':
       box(-s * 0.85, -s * 0.45, s * 1.7, s * 1.2, color);

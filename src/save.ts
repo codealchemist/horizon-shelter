@@ -1,3 +1,4 @@
+import { BUILDINGS } from './config';
 import { createState, GameState, SAVE_VERSION } from './state';
 
 const FORMAT = 'horizon-shelter-save';
@@ -33,6 +34,18 @@ export function fromSaveFile(data: unknown): GameState {
     log: st.log ?? [],
   };
   if (!merged.buildings.some((b) => b.type === 'main_shelter')) throw new Error('Save has no Main Shelter');
+  // v3: fatigue, homes, shift rotation, airport
+  merged.airport = { ...base.airport, ...(st.airport ?? {}) };
+  for (const b of merged.buildings) {
+    b.output ??= b.present; b.rotate ??= false; b.shiftT ??= 0; b.defect ??= false;
+  }
+  // v4: power plants, defenses and warehouses run without staff: free their old crews.
+  merged.defects = { ...base.defects, ...(st.defects ?? {}) };
+  const selfRun = new Set(merged.buildings.filter((b) => BUILDINGS[b.type].maxWorkers === 0 && b.progress >= 1 && !b.repairing).map((b) => b.uid));
+  for (const p of merged.people) if (p.job && selfRun.has(p.job)) { p.job = null; p.offShift = false; p.resting = false; }
+  for (const p of merged.people) {
+    p.home ??= null; p.fatigue ??= 0; p.resting ??= false; p.offShift ??= false; p.idleH ??= 0; p.leaving ??= false;
+  }
   merged.version = SAVE_VERSION;
   return merged;
 }

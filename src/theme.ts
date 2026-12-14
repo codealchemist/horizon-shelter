@@ -22,11 +22,11 @@ export interface Theme {
 
 const DEFAULT_COLORS: Record<BuildingType, string> = {
   main_shelter: '#f2c14e', extractor: '#d98c4a', generator: '#ffd93d', warehouse: '#9aa5b1',
-  engineering: '#4ea8de', defense: '#7bd389', detection: '#c77dff', housing: '#ff8fab', clinic: '#f4f4f4',
+  engineering: '#4ea8de', defense: '#7bd389', detection: '#c77dff', housing: '#ff8fab', clinic: '#f4f4f4', airport: '#8ecae6', sewer: '#6c8a9a',
 };
 const DEFAULT_EMOJI: Record<BuildingType, string> = {
   main_shelter: '🏛️', extractor: '⛏️', generator: '⚡', warehouse: '📦',
-  engineering: '🛠️', defense: '🛡️', detection: '📡', housing: '🏠', clinic: '🏥',
+  engineering: '🛠️', defense: '🛡️', detection: '📡', housing: '🏠', clinic: '🏥', airport: '✈️', sewer: '🚰',
 };
 const DEFAULT_SECTORS: Record<SectorId, string> = {
   center: '#3a4a5c', lowlands: '#2f5a4a', north_ridge: '#5a5248', perimeter: '#4a3f52',

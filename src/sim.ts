@@ -1,15 +1,15 @@
 import {
-  BUILDINGS, BuildingType, DEFENSE, DISASTER_DEFS, DisasterId, IMPACT, INJURY, PEOPLE, PHASES, PRODUCTION,
+  BUNKER, BUILDINGS, BuildingType, DEFECT_TYPES, DEFECTS, DEFENSE, DISASTER_DEFS, DisasterId, IMPACT, INJURY, PEOPLE, PHASES, PRODUCTION,
   SECTOR_RECTS, SectorId, TECH_EFFECTS, TECHS, TechId, WARNING, waveDuration,
 } from './config';
 import { t } from './i18n';
 import {
-  assignJob, coverageAt, defenseRadius, evacuate, injure, syncBuildings, trimCrew, updatePeople,
+  assignJob, coverageAt, defenseRadius, evacuate, injure, syncBuildings, trimCrew, updateAirport, updatePeople,
 } from './people';
 import { finalizeReport, startReport } from './report';
 import {
   addPerson, Building, buildCost, Person, buildingAtPlot, coopSpeed, eventsForWave, GameState, hasTech, hpFrac,
-  isBuilt, log, materialCap, operational, phaseAt, plotOf, popCap, sectorAt, standing, threat,
+  isActive, isBuilt, log, materialCap, sewerGuard, operational, phaseAt, plotOf, sectorAt, standing, startPopulation, threat,
 } from './state';
 
 // ── Energy ──────────────────────────────────────────────────────────────────
@@ -38,13 +38,14 @@ export function energy(s: GameState): EnergyInfo {
     if (b.type === 'main_shelter') {
       sources.push({ label: b.uid, value: def.energy }); // the core runs on its own
     } else if (b.type === 'generator') {
-      let out = def.energy * Math.min(1, b.present / def.maxWorkers);
+      if (!isActive(b)) continue; // broken down
+      let out = def.energy;
       if (b.sector === 'north_ridge') out *= 1 + PRODUCTION.northRidgeGenDetBonus;
       if (hasTech(s, 'pwr_1')) out *= 1 + TECH_EFFECTS.pwr1GeneratorBonus;
       out *= 0.5 + 0.5 * hpFrac(b);
       out *= 1 - penalty;
       sources.push({ label: b.uid, value: out });
-    } else if (b.present > 0) {
+    } else if (isActive(b)) {
       consumers.push({ label: b.uid, value: -def.energy }); // only staffed buildings draw power
     }
   }
@@ -100,16 +101,18 @@ export function worksSpeed(s: GameState): number {
   const ratio = energy(s).ratio;
   let m = coopSpeed(s);
   m *= 1 + operational(s, 'engineering').reduce(
-    (a, h) => a + (PRODUCTION.engineeringSpeedPerHub + h.present * PRODUCTION.engineeringSpeedPerWorker) * ratio, 0);
+    (a, h) => a + (PRODUCTION.engineeringSpeedPerHub * Math.min(1, h.output) + h.output * PRODUCTION.engineeringSpeedPerWorker) * ratio, 0);
   if (hasTech(s, 'eng_2')) m *= 1 + TECH_EFFECTS.eng2SpeedBonus;
   return m;
 }
 
-const crewFactor = (present: number) => (present <= 0 ? 0 : 1 + PEOPLE.crewSpeedPerExtraWorker * (present - 1));
+/** Construction/repair speed from a crew's summed output (one fresh worker = 1). */
+const crewFactor = (output: number) => (output <= 0 ? 0 : output < 1 ? output : 1 + PEOPLE.crewSpeedPerExtraWorker * (output - 1));
 
 // ── Player actions ──────────────────────────────────────────────────────────
 
 export function canBuild(s: GameState, type: BuildingType): boolean {
+  if (BUILDINGS[type].unique && s.buildings.some((b) => b.type === type)) return false;
   return BUILDINGS[type].buildable && s.resources.materials >= buildCost(s, type);
 }
 
@@ -119,7 +122,7 @@ export function build(s: GameState, type: BuildingType, sector: SectorId, slot: 
   const def = BUILDINGS[type];
   const b: Building = {
     uid: `b_${++s.uidSeq}`, type, sector, slotIndex: slot, hp: def.maxHp, maxHp: def.maxHp,
-    progress: 0, workers: 0, present: 0, repairing: false, builtBy: by,
+    progress: 0, workers: 0, present: 0, repairing: false, builtBy: by, output: 0, rotate: false, shiftT: 0, defect: false,
   };
   s.buildings.push(b);
   for (let i = 0; i < PEOPLE.autoAssignOnBuild; i++) assignJob(s, b);
@@ -247,6 +250,9 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
   for (const e of events) {
     const def = DISASTER_DEFS[e];
     const climate = def.climate && hasTech(s, 'pwr_2') ? TECH_EFFECTS.pwr2ClimateReduction : 0;
+    const flood = e === 'flood';
+    const guard = flood ? sewerGuard(s) : 0;                       // sewers only help against floods
+    const domes = (x: number, y: number) => (flood ? 0 : coverageAt(s, x, y, ratio)); // domes don't stop water
     const factorAt = (sector: SectorId) => {
       if (e === 'flood' && sector === 'center') return 0; // high ground
       return def.sectors.includes(sector) ? 1 : def.offSectorFactor;
@@ -254,24 +260,26 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
 
     // Buildings
     for (const b of s.buildings) {
+      if (b.type === 'main_shelter') continue; // nuclear bunker: disasters can't touch it
       let factor = factorAt(b.sector);
       if (factor <= 0) continue;
       if (def.vulnerable.includes(b.type)) factor *= 1.6;
       if (!isBuilt(b)) factor *= 1.3;
       const pl = plotOf(b);
       const d0 = def.hpDamage * pulse * th * factor * (0.6 + Math.random() * 0.8);
-      const d1 = d0 * (1 - climate);
-      const d2 = d1 * (1 - coverageAt(s, pl.x, pl.y, ratio));
+      const dc = d0 * (1 - climate);
+      const d1 = dc * (1 - guard);
+      const d2 = d1 * (1 - domes(pl.x, pl.y));
       const d3 = d2 * (1 - eng1);
       const d4 = d3 * (1 - hubs);
       const d5 = d4 * (1 - warn);
       mitigated += d0 - d5;
       b.hp -= d5;
-      if (b.type === 'main_shelter') b.hp = Math.max(b.maxHp * PEOPLE.mainShelterMinHp, b.hp);
       if (report) {
         report.structures.hpRaw += d0;
         report.structures.hpDealt += d5;
-        report.mitigation.climate += d0 - d1;
+        report.mitigation.climate += d0 - dc;
+        report.mitigation.sewer += dc - d1;
         report.mitigation.defense += d1 - d2;
         report.mitigation.tech += d2 - d3;
         report.mitigation.engineering += d3 - d4;
@@ -281,23 +289,25 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
     }
 
     // Stability: defenses covering any part of a target sector soften the shock.
-    const covering = standing(s, 'defense').filter((d) => d.present > 0 && def.sectors.some((sec) => {
+    const covering = flood ? 0 : standing(s, 'defense').filter((d) => isActive(d) && def.sectors.some((sec) => {
       const pl = plotOf(d);
       return rectsIntersectCircle(sec, pl.x, pl.y, defenseRadius(d));
     })).length;
     const stabDef = Math.min(DEFENSE.stabilityCap, covering * DEFENSE.stabilityPerDefense);
     const rawStab = def.stability * pulse * th;
-    const stab = rawStab * (1 - climate) * (1 - stabDef) * (1 - warn);
+    const stab = rawStab * (1 - climate) * (1 - guard) * (1 - stabDef) * (1 - warn);
     s.resources.stability -= stab;
     if (report) { report.resources.stabilityLost += stab; report.resources.stabilityMitigated += rawStab - stab; }
 
     // Exposed stock (staffed warehouses protect half)
     if (def.materialLoss > 0) {
       const prot = operational(s, 'warehouse').length > 0 ? PRODUCTION.warehouseProtection : 0;
-      const k = def.materialLoss * pulse * Math.min(1.5, th) * (1 - warn);
-      const lost = s.resources.materials * (1 - prot) * k;
+      const k = def.materialLoss * pulse * Math.min(1.5, th) * (1 - warn) * (1 - guard);
+      const vault = Math.min(s.resources.materials, BUNKER.vault); // the bunker's vault is always safe
+      const exposed = s.resources.materials - vault;
+      const lost = exposed * (1 - prot) * k;
       s.resources.materials -= lost;
-      if (report) { report.resources.materialsLost += lost; report.resources.materialsProtected += s.resources.materials * prot * k; }
+      if (report) { report.resources.materialsLost += lost; report.resources.materialsProtected += (exposed * prot + vault) * k; }
     }
 
     // People outside a shelter in the affected area
@@ -309,7 +319,7 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
       if (factor <= 0) continue;
       const exposure = p.inside ? 'building' : 'open';
       const base = exposure === 'open' ? INJURY.openRisk : INJURY.buildingRisk;
-      const risk = base * pulse * severity * heavy * Math.sqrt(th) * factor * (1 - coverageAt(s, p.x, p.y, ratio));
+      const risk = base * pulse * severity * heavy * Math.sqrt(th) * factor * (1 - domes(p.x, p.y)) * (1 - guard);
       if (Math.random() < risk) injure(s, p, exposure, severity * heavy, report);
     }
   }
@@ -352,8 +362,10 @@ export function collapse(s: GameState) {
     Object.assign(p, {
       job: null, dest: { kind: 'loiter', uid: null }, at: null, inside: null,
       x: pl.x + (Math.random() - 0.5) * 80, y: pl.y + 60, injured: false, injuredFor: 0, heal: 0, bleedChecked: false, enterT: 0,
+      home: null, resting: false, offShift: false, idleH: 0, leaving: false,
     });
   }
+  s.airport.nextAt = null;
   s.people = survivors;
   s.resources.materials = Math.max(PRODUCTION.recoveryMaterialCushion, Math.min(s.resources.materials, materialCap(s)));
   s.resources.stability = PRODUCTION.recoveryStabilityAfterCollapse;
@@ -362,6 +374,35 @@ export function collapse(s: GameState) {
   s.shelter.collapseGrace = PRODUCTION.collapseGraceSec;
   s.metrics.collapses++;
   log(s, t('collapse'), 'bad');
+}
+
+// ── Defects ─────────────────────────────────────────────────────────────────
+
+/** 1–2 defects per period of 3–6 waves, each on a random working self-running building. */
+function updateDefects(s: GameState) {
+  const D = s.defects;
+  if (D.periodEnd === null || s.time >= D.periodEnd) {
+    const r = ([a, b]: [number, number]) => a + Math.random() * (b - a);
+    const len = r(DEFECTS.periodWaves) * s.wave.durationSec;
+    const n = DEFECTS.perPeriod[0] + Math.floor(Math.random() * (DEFECTS.perPeriod[1] - DEFECTS.perPeriod[0] + 1));
+    D.queue = Array.from({ length: n }, () => s.time + Math.random() * len).sort((a, b) => a - b);
+    D.periodEnd = s.time + len;
+  }
+  while (D.queue.length && s.time >= D.queue[0]) {
+    D.queue.shift();
+    breakDown(s);
+  }
+}
+
+/** Break a random working self-running building. Returns it (or null if there was nothing to break). */
+export function breakDown(s: GameState): Building | null {
+  const pool = s.buildings.filter((b) => DEFECT_TYPES.includes(b.type) && isActive(b) && !b.repairing);
+  if (!pool.length) return null;
+  const b = pool[Math.floor(Math.random() * pool.length)];
+  b.defect = true;
+  b.hp = Math.max(1, b.hp - b.maxHp * DEFECTS.hpLoss);
+  log(s, `⚠ ${t('defect')}: ${t('b.' + b.type)} (${t('s.' + b.sector)})`, 'bad');
+  return b;
 }
 
 // ── Tick ────────────────────────────────────────────────────────────────────
@@ -432,7 +473,9 @@ function stepSim(s: GameState, dt: number) {
   if (w.elapsedSec >= w.durationSec) startWave(s, w.number + 1);
 
   updatePeople(s, dt, s.activeReport);
-  syncBuildings(s);
+  updateAirport(s, activeEvents(s).length === 0);
+  updateDefects(s);
+  syncBuildings(s, dt);
   economy(s, dt);
 
   if (s.resources.stability <= 0) collapse(s);
@@ -449,11 +492,11 @@ function economy(s: GameState, dt: number) {
     if (!isBuilt(b) || b.hp <= 0 || b.present <= 0) continue;
     const hpF = 0.4 + 0.6 * hpFrac(b);
     if (b.type === 'extractor') {
-      let r = b.present * PRODUCTION.extractorPerWorker;
+      let r = b.output * PRODUCTION.extractorPerWorker;
       if (b.sector === 'lowlands') r *= 1 + PRODUCTION.lowlandsExtractorBonus;
       mat += r * ratio * hpF;
     } else if (b.type === 'main_shelter') {
-      mat += b.present * PRODUCTION.shelterScavengePerWorker * hpF;
+      mat += b.output * PRODUCTION.shelterScavengePerWorker * hpF;
     }
   }
   s.incomePerSec = mat;
@@ -465,15 +508,19 @@ function economy(s: GameState, dt: number) {
     if (b.progress < 1) {
       if (b.present <= 0) continue;
       const bt = instant ? 1 : BUILDINGS[b.type].buildTime;
-      b.progress = Math.min(1, b.progress + (dt / bt) * speed * crewFactor(b.present));
+      b.progress = Math.min(1, b.progress + (dt / bt) * speed * crewFactor(b.output));
       if (b.progress >= 1) {
         log(s, `${t('b.' + b.type)} ${t('built')}`, b.builtBy ? 'bot' : 'good');
         trimCrew(s, b);
       }
     } else if (b.repairing && b.present > 0) {
-      const rate = instant ? b.maxHp : PRODUCTION.repairHpPerSec * speed * crewFactor(b.present);
+      const rate = instant ? b.maxHp : PRODUCTION.repairHpPerSec * speed * crewFactor(b.output);
       b.hp = Math.min(b.maxHp, b.hp + rate * dt);
-      if (b.hp >= b.maxHp) { b.repairing = false; trimCrew(s, b); }
+      if (b.hp >= b.maxHp) {
+        b.repairing = false;
+        if (b.defect) { b.defect = false; log(s, `🔧 ${t('b.' + b.type)} ${t('fixed')}`, 'good'); }
+        trimCrew(s, b);
+      }
     }
   }
 
@@ -483,7 +530,7 @@ function economy(s: GameState, dt: number) {
     const stations = operational(s, def.station);
     if (stations.length > 0) {
       const time = instant ? 1 : def.time;
-      const staff = stations.reduce((a, st) => a + st.present, 0);
+      const staff = stations.reduce((a, st) => a + st.output, 0);
       const rs = coopSpeed(s) * (0.7 + 0.1 * Math.min(4, staff)) * Math.max(0.3, ratio);
       s.activeResearch.progress += (dt / time) * rs;
       if (s.activeResearch.progress >= 1) {
@@ -495,20 +542,18 @@ function economy(s: GameState, dt: number) {
   }
 
   // Stability regen (not during impact)
-  const housing = operational(s, 'housing').length;
+  const housing = operational(s, 'housing').filter((h) => s.people.some((p) => p.home === h.uid)).length;
   const eng3 = hasTech(s, 'eng_3') ? TECH_EFFECTS.eng3RecoveryMultiplier : 1;
   if (activeEvents(s).length === 0) {
     const regen = (PRODUCTION.stabilityRegenPerSec + housing * PRODUCTION.housingRegenPerSec) * eng3;
     s.resources.stability = Math.min(100, s.resources.stability + regen * (ratio < 0.7 ? 0.5 : 1) * dt);
   }
 
-  // Population growth (staffed rescue posts speed it up)
-  const cap = popCap(s);
-  if (s.people.length < cap) {
-    let rate = (1 + housing * PRODUCTION.popGrowthHousingSpeedup) * eng3;
-    if (s.shelter.inRecoveryMode) rate *= PRODUCTION.recoveryPopMultiplier;
-    s.popTimer += dt * rate;
-    if (s.popTimer >= PRODUCTION.popGrowthIntervalSec) {
+  // Newcomers only arrive by air. After a collapse, survivors are still found in the ruins.
+  const startPop = startPopulation(s.playersCount);
+  if (s.shelter.inRecoveryMode && s.people.length < startPop) {
+    s.popTimer += dt * eng3;
+    if (s.popTimer >= PRODUCTION.recoverySurvivorSec) {
       s.popTimer = 0;
       addPerson(s);
       log(s, t('newOperative'), 'good');
@@ -521,7 +566,7 @@ function economy(s: GameState, dt: number) {
   if (s.shelter.regroupCooldown > 0) s.shelter.regroupCooldown = Math.max(0, s.shelter.regroupCooldown - dt);
   if (s.shelter.collapseGrace > 0) s.shelter.collapseGrace = Math.max(0, s.shelter.collapseGrace - dt);
   if (s.shelter.inRecoveryMode
-    && s.people.length >= cap * PRODUCTION.recoveryExitPopFraction
+    && s.people.length >= startPop * PRODUCTION.recoveryExitPopFraction
     && s.resources.stability >= PRODUCTION.recoveryExitStability) {
     s.shelter.inRecoveryMode = false;
     log(s, t('recoveryDone'), 'good');
