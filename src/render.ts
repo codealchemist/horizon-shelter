@@ -10,6 +10,17 @@ interface Particle { x: number; y: number; vx: number; vy: number; life: number;
 
 const DRONE_COLORS = ['#4ee1c1', '#ffb347', '#ff6b9d'];
 
+/** One area of the map: a sector, or one wing of the split Perimeter. */
+export interface Area { sector: SectorId; wing: number }
+export const AREAS: Area[] = [
+  { sector: 'north_ridge', wing: 0 }, { sector: 'perimeter', wing: 0 }, { sector: 'center', wing: 0 },
+  { sector: 'perimeter', wing: 1 }, { sector: 'lowlands', wing: 0 },
+];
+export const areaRect = (a: Area) => SECTOR_RECTS[a.sector][a.wing];
+export const areaKey = (a: Area) => `${a.sector}:${a.wing}`;
+const inRect = (r: { x: number; y: number; w: number; h: number }, x: number, y: number) =>
+  x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+
 export class Renderer {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
@@ -18,6 +29,8 @@ export class Renderer {
   selected: { sector: SectorId; slot: number } | null = null;
   previewFx: DisasterId[] = [];
   onTap: (plot: Plot | null) => void = () => {};
+  /** When set, the map shows only this area and the camera stays inside it. */
+  area: Area | null = null;
 
   private particles: Particle[] = [];
   private fissures: { pts: [number, number][] }[] = [];
@@ -53,24 +66,59 @@ export class Renderer {
     if (!this.userMoved) this.fit();
   }
 
-  fit() {
-    this.userMoved = false;
-    const r = this.canvas.getBoundingClientRect();
-    if (r.width < 2) return;
-    this.cam.zoom = Math.min(r.width / WORLD.w, r.height / WORLD.h) * 0.96;
-    this.cam.x = WORLD.w / 2;
-    this.cam.y = WORLD.h / 2;
+  /** Screen space (CSS px) the area card may use: the canvas minus the forecast card and area bar. */
+  private viewBox() {
+    const c = this.canvas.getBoundingClientRect();
+    const small = c.width < 600;
+    const ins = this.area ? { top: small ? 96 : 84, bottom: small ? 52 : 58, left: 14, right: 14 } : { top: 0, bottom: 0, left: 0, right: 0 };
+    return { W: c.width, H: c.height, left: ins.left, top: ins.top, right: c.width - ins.right, bottom: c.height - ins.bottom };
   }
 
-  /** Frame a world-space rectangle (used when opening a sector from the overview). */
-  focus(r: { x: number; y: number; w: number; h: number }) {
-    const c = this.canvas.getBoundingClientRect();
-    if (c.width < 2) return;
-    this.userMoved = true;
-    const pad = 60;
-    this.cam.zoom = Math.max(0.2, Math.min(3, Math.min(c.width / (r.w + pad * 2), c.height / (r.h + pad * 2))));
-    this.cam.x = r.x + r.w / 2;
-    this.cam.y = r.y + r.h / 2;
+  /** Zoom that fits the current area (or the whole world) in the canvas. */
+  private fitZoom() {
+    const v = this.viewBox();
+    if (!this.area) return Math.min(v.W / WORLD.w, v.H / WORLD.h) * 0.96;
+    const r = areaRect(this.area);
+    return Math.min(3, Math.min((v.right - v.left) / r.w, (v.bottom - v.top) / r.h));
+  }
+
+  fit() {
+    this.userMoved = false;
+    const v = this.viewBox();
+    if (v.W < 2) return;
+    this.cam.zoom = this.fitZoom();
+    const r = this.area ? areaRect(this.area) : { x: 0, y: 0, w: WORLD.w, h: WORLD.h };
+    // centre the area inside the free view box, not the whole canvas
+    this.cam.x = r.x + r.w / 2 - ((v.left + v.right) / 2 - v.W / 2) / this.cam.zoom;
+    this.cam.y = r.y + r.h / 2 - ((v.top + v.bottom) / 2 - v.H / 2) / this.cam.zoom;
+  }
+
+  /** Show only one area of the map (null = the whole map). */
+  setArea(a: Area | null) {
+    this.area = a;
+    if (this.selected && a) {
+      const p = plotAt(this.selected.sector, this.selected.slot);
+      if (!p || !inRect(areaRect(a), p.x, p.y)) this.selected = null;
+    }
+    this.fit();
+  }
+
+  /** Keep the camera inside the current area: no zooming out past it, no panning away from it. */
+  private clampCam() {
+    if (!this.area) return;
+    const v = this.viewBox();
+    if (v.W < 2) return;
+    const r = areaRect(this.area);
+    const z = (this.cam.zoom = Math.max(this.fitZoom(), this.cam.zoom));
+    // screen(x) = (x - cam) * z + W/2. While the area is larger than the view box its edges may not
+    // move inside the box; while it is smaller it stays centred in the box.
+    const axis = (cam: number, r0: number, len: number, lo: number, hi: number, half: number) => {
+      const min = r0 + len - (hi - half) / z; // right/bottom edge reaches the box edge
+      const max = r0 + (half - lo) / z;       // left/top edge reaches the box edge
+      return len * z <= hi - lo ? r0 + len / 2 - ((lo + hi) / 2 - half) / z : Math.min(max, Math.max(min, cam));
+    };
+    this.cam.x = axis(this.cam.x, r.x, r.w, v.left, v.right, v.W / 2);
+    this.cam.y = axis(this.cam.y, r.y, r.h, v.top, v.bottom, v.H / 2);
   }
 
   zoomBy(f: number, sx?: number, sy?: number) {
@@ -83,6 +131,7 @@ export class Renderer {
     const after = this.toWorld(px, py);
     this.cam.x += before.x - after.x;
     this.cam.y += before.y - after.y;
+    this.clampCam();
   }
 
   toWorld(sx: number, sy: number) {
@@ -136,7 +185,8 @@ export class Renderer {
         const r = c.getBoundingClientRect();
         const w = this.toWorld(e.clientX - r.left, e.clientY - r.top);
         const h = PLOT_SIZE / 2;
-        const p = PLOTS.find((pl) => Math.abs(pl.x - w.x) <= h && Math.abs(pl.y - w.y) <= h) ?? null;
+        const p = PLOTS.find((pl) => Math.abs(pl.x - w.x) <= h && Math.abs(pl.y - w.y) <= h
+          && (!this.area || inRect(areaRect(this.area), pl.x, pl.y))) ?? null;
         this.onTap(p);
       }
       if (this.pointers.size === 0) this.drag = null;
@@ -191,8 +241,21 @@ export class Renderer {
       shakeX = (Math.random() - 0.5) * 14 * fx;
       shakeY = (Math.random() - 0.5) * 10 * fx;
     }
+    this.clampCam();
     const z = this.cam.zoom * this.dpr;
     ctx.setTransform(z, 0, 0, z, (cw / 2 - this.cam.x * this.cam.zoom + shakeX) * this.dpr, (ch / 2 - this.cam.y * this.cam.zoom + shakeY) * this.dpr);
+    const area = this.area ? areaRect(this.area) : null;
+    if (area) {
+      // the selected area floats as a card; nothing outside it is drawn
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,0.6)';
+      ctx.shadowBlur = 30;
+      ctx.fillStyle = this.theme.sectors[this.area!.sector];
+      ctx.beginPath(); ctx.roundRect(area.x, area.y, area.w, area.h, 14); ctx.fill();
+      ctx.restore();
+      ctx.save();
+      ctx.beginPath(); ctx.roundRect(area.x, area.y, area.w, area.h, 14); ctx.clip();
+    }
 
     this.drawSectors(s, time);
     if (events.includes('earthquake')) this.drawFissures(fx);
@@ -207,6 +270,7 @@ export class Renderer {
     this.drawSelection(time);
     this.updateParticles(events, fx, dt);
     this.drawParticles();
+    if (area) ctx.restore();
 
     // screen-space overlays
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -281,10 +345,11 @@ export class Renderer {
     const { ctx } = this;
     ctx.font = 'bold 22px system-ui';
     ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-    for (const sec of SECTORS) {
-      const r = SECTOR_RECTS[sec][0];
+    const list = this.area ? [{ sec: this.area.sector, r: areaRect(this.area) }] : SECTORS.map((sec) => ({ sec, r: SECTOR_RECTS[sec][0] }));
+    for (const { sec, r } of list) {
       ctx.fillStyle = 'rgba(0,0,0,0.45)';
-      const label = t('s.' + sec).toUpperCase();
+      const a = this.area;
+      const label = (a ? t(a.sector === 'perimeter' ? `area.perimeter.${a.wing}` : `area.${a.sector}`) : t('s.' + sec)).toUpperCase();
       const w = ctx.measureText(label).width;
       ctx.fillRect(r.x + 10, r.y + 8, w + 16, 30);
       ctx.fillStyle = 'rgba(255,255,255,0.85)';

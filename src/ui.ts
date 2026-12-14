@@ -1,5 +1,5 @@
 import {
-  BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PEOPLE, PHASES, PRODUCTION, SECTOR_RECTS, SECTORS, SectorId,
+  BUILDING_TYPES, BUILDINGS, BuildingType, DISASTER_DEFS, DISASTERS, DisasterId, PEOPLE, PHASES, PRODUCTION, SECTOR_RECTS, SECTORS, SectorId,
   TECHS, TechId,
 } from './config';
 import { getLang, Lang, setLang, t } from './i18n';
@@ -7,11 +7,11 @@ import {
   assignJob, clinicBeds, defenseRadius, insideAt, reservedAt, shelterCapacity, totalShelterCapacity, unassignJob,
   workerCap,
 } from './people';
-import { Renderer } from './render';
+import { Area, areaKey, AREAS, Renderer } from './render';
 import { eventNames, shareReport, tipText } from './report';
 import { AUTOSAVE, deleteSlot, exportGame, importGame, loadSlot, saveSlot, slotInfo, SLOTS } from './save';
 import {
-  build, canBuild, collapse, demolish, energy, forecast, regroup, repair, repairCost, setCover, skipPhase,
+  activeEvents, build, canBuild, collapse, demolish, energy, forecast, regroup, repair, repairCost, setCover, skipPhase,
   startResearch, startWave, techAvailable, triggerManual, warningLevel,
 } from './sim';
 import {
@@ -89,6 +89,14 @@ export class UI {
     wrap.classList.toggle('view-overview', this.view === 'overview');
     wrap.classList.toggle('view-map', this.view === 'map');
     wrap.classList.toggle('no3d', !this.has3d);
+    // The 3D canvas lives in the map area for the overview, and in the side panel as a preview on the map.
+    const canvas = document.getElementById('world3d');
+    const slot = document.getElementById('pip-slot')!;
+    if (canvas && this.has3d) {
+      if (this.view === 'map') slot.prepend(canvas);
+      else wrap.insertBefore(canvas, document.getElementById('world-labels'));
+    }
+    slot.classList.toggle('on', this.view === 'map' && this.has3d);
     this.last.viewbar = '';
   }
 
@@ -96,11 +104,35 @@ export class UI {
   openSector(sector: SectorId, x: number, y: number) {
     if (this.modal) return;
     const rects = SECTOR_RECTS[sector];
-    const r = rects.find((q) => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h) ?? rects[0];
-    this.setView('map');
-    requestAnimationFrame(() => this.renderer.focus(r));
-    this.renderer.selected = null;
+    const wing = Math.max(0, rects.findIndex((q) => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h));
+    this.openArea({ sector, wing });
     this.setTab('build');
+  }
+
+  /** Show one area on the map (switching to the map view if needed). */
+  openArea(a: Area) {
+    this.renderer.selected = null;
+    this.setView('map');
+    this.renderer.setArea(a);
+    requestAnimationFrame(() => this.renderer.fit()); // after the layout settles
+    this.last.viewbar = '';
+  }
+
+  /** Overview: [Overview][Map]. Map: [🌍] followed by one chip per area (⚠ when it's threatened). */
+  private viewbar(s: GameState): string {
+    if (this.view === 'overview') {
+      return (['overview', 'map'] as View[]).map((v) =>
+        `<button class="${this.view === v ? 'on' : ''}" data-act="view:${v}">${v === 'overview' ? '🌍' : '🗺'} ${t('view.' + v)}</button>`).join('');
+    }
+    const fc = forecast(s);
+    const risk = new Set([...(fc.revealed && !s.wave.impactEnded ? fc.riskSectors : []), ...activeEvents(s).flatMap((e) => DISASTER_DEFS[e].sectors)]);
+    const cur = this.renderer.area;
+    const chips = AREAS.map((a) => {
+      const on = cur !== null && areaKey(cur) === areaKey(a);
+      const label = t(a.sector === 'perimeter' ? `area.perimeter.${a.wing}` : `area.${a.sector}`);
+      return `<button class="${on ? 'on' : ''} ${risk.has(a.sector) ? 'risk' : ''}" data-act="area:${a.sector}.${a.wing}">${risk.has(a.sector) ? '⚠ ' : ''}${label}</button>`;
+    }).join('');
+    return `${this.has3d ? `<button data-act="view:overview" title="${t('view.overview')}">🌍</button><span class="sep"></span>` : ''}${chips}`;
   }
 
   /** The game (clock, events, animations) is frozen while any modal is open. */
@@ -233,7 +265,8 @@ export class UI {
       case 'importgame': (document.getElementById('game-file') as HTMLInputElement).click(); break;
       // game
       case 'tab': this.setTab(arg as Tab); break;
-      case 'view': this.setView(arg as View); if (arg === 'map') this.renderer.fit(); break;
+      case 'view': if (arg === 'map') this.openArea(this.renderer.area ?? { sector: 'center', wing: 0 }); else this.setView('overview'); break;
+      case 'area': { const [sec, wing] = arg.split('.'); this.openArea({ sector: sec as SectorId, wing: +wing }); break; }
       case 'quality': this.theme.view.quality = arg as 'high' | 'low'; saveTheme(this.theme); this.onQuality(this.theme.view.quality); this.graphicsDirty = true; break;
       case 'autooverview': this.theme.view.autoOverview = !this.theme.view.autoOverview; saveTheme(this.theme); this.graphicsDirty = true; break;
       case 'cover': setCover(s, !s.cover); break;
@@ -332,8 +365,7 @@ export class UI {
     this.renderForecast(s);
     this.renderBanner(s);
     this.renderTicker(s);
-    this.set('viewbar', this.has3d ? (['overview', 'map'] as View[]).map((v) =>
-      `<button class="${this.view === v ? 'on' : ''}" data-act="view:${v}">${v === 'overview' ? '🌍' : '🗺'} ${t('view.' + v)}</button>`).join('') : '');
+    this.set('viewbar', this.viewbar(s));
     this.set('view-hint', t('view.hint'));
     this.els['pip-btn'].title = t('view.pip');
     this.set('tabs', (['build', 'research', 'reports', 'log', 'debug', 'graphics'] as Tab[])

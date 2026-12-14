@@ -225,19 +225,31 @@ table.cmp td:not(:first-child) { text-align: right; }
 #viewbar button.on { background: var(--accent, #4ee1c1); color: #0b0e13; font-weight: 700; }
 #view-hint { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 3; pointer-events: none; font-size: 13px;
   background: rgba(18, 22, 28, 0.72); padding: 5px 12px; border-radius: 999px; color: #dfe6ec; white-space: nowrap; }
-#pip-btn { display: none; }
 .map-wrap.view-overview .zoom, .map-wrap.view-overview #ticker { display: none; }
 .map-wrap.view-map #world-labels, .map-wrap.view-map #view-hint { display: none; }
-.map-wrap.view-map #world3d, .map-wrap.view-map #pip-btn { inset: auto; top: 52px; right: 10px; width: min(32%, 300px); height: auto; aspect-ratio: 16 / 10; }
-.map-wrap.view-map #world3d { z-index: 4; border: 2px solid rgba(78, 225, 193, 0.7); border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5); }
-.map-wrap.view-map #pip-btn { display: block; position: absolute; z-index: 5; background: transparent; border: 0; border-radius: 10px; cursor: zoom-in; padding: 0; }
 .map-wrap.no3d #world3d, .map-wrap.no3d #pip-btn, .map-wrap.no3d #viewbar, .map-wrap.no3d #world-labels, .map-wrap.no3d #view-hint { display: none !important; }
 @media (max-width: 760px) {
   .sector-label { font-size: 10px; padding: 3px 7px; }
   #view-hint { font-size: 11px; bottom: 8px; }
-  .map-wrap.view-map #world3d, .map-wrap.view-map #pip-btn { width: 40%; top: 10px; }
   #viewbar { top: auto; bottom: 8px; right: 8px; }
   #viewbar button { padding: 5px 9px; font-size: 12px; }
   #view-hint { bottom: 50px; }
-  .map-wrap.view-map .zoom { bottom: 52px; }
+  .map-wrap.view-map .zoom { display: none; } /* pinch to zoom on phones */
 }
+
+/* Map view: the view bar becomes the area switcher, bottom-left */
+.map-wrap.view-map #viewbar { top: auto; right: auto; bottom: 10px; left: 10px; max-width: calc(100% - 70px); overflow-x: auto; scrollbar-width: none; }
+.map-wrap.view-map #viewbar button { white-space: nowrap; }
+#viewbar button.risk { color: #ffb0a6; }
+#viewbar button.risk.on { background: #ff6b5a; color: #1a0b09; }
+#viewbar .sep { width: 1px; background: rgba(255, 255, 255, 0.15); margin: 4px 2px; flex: none; }
+.map-wrap.view-map #ticker { bottom: 56px; }
+
+/* Overview preview at the top of the side panel while on the map */
+#pip-slot { display: none; position: relative; margin: 10px 12px 4px; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden;
+  border: 1px solid rgba(78, 225, 193, 0.55); background: #12161c; flex: none; }
+#pip-slot.on { display: block; }
+#pip-slot #world3d { position: absolute; inset: 0; width: 100%; height: 100%; }
+#pip-btn { position: absolute; inset: 0; z-index: 2; background: transparent; border: 0; padding: 0; cursor: zoom-in; border-radius: 10px; }
+#pip-btn::after { content: attr(title); position: absolute; left: 8px; bottom: 6px; font-size: 11px; background: rgba(18, 22, 28, 0.75); color: #dfe6ec; padding: 2px 8px; border-radius: 999px; }
+@media (max-width: 760px) { #pip-slot.on { display: none; } }

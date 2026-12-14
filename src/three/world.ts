@@ -69,6 +69,8 @@ export class World3D {
   private ready = false;
 
   onSectorTap: (sector: SectorId, x: number, y: number) => void = () => {};
+  /** Area shown on the map, outlined in the overview (e.g. in the corner preview). */
+  highlight: { sector: SectorId; wing: number } | null = null;
 
   constructor(canvas: HTMLCanvasElement, private labelLayer: HTMLElement, private getPreviewFx: () => DisasterId[]) {
     this.canvas = canvas;
@@ -342,7 +344,7 @@ export class World3D {
   // ── Per-frame sync ────────────────────────────────────────────────────────
 
   draw(s: GameState, dt: number) {
-    if (!this.ready) return;
+    if (!this.ready || this.canvas.clientWidth < 2) return; // hidden (e.g. no preview on phones)
     this.clock += dt;
     const time = this.clock;
     const events = [...new Set([...activeEvents(s), ...this.getPreviewFx()])];
@@ -367,7 +369,9 @@ export class World3D {
       if (dt > 0) c.position.x += (c.userData.speed as number) * dt * (1 + this.fxLevel * 2);
       if (c.position.x > 2100) c.position.x = -2100;
     }
-    for (const [sec, lines] of this.hoverLines) for (const l of lines) l.visible = this.hover === sec;
+    for (const [sec, lines] of this.hoverLines) {
+      lines.forEach((l, wing) => (l.visible = this.hover === sec || (this.highlight?.sector === sec && this.highlight.wing === wing)));
+    }
 
     // camera: gentle idle drift + shake
     const sh = this.fx.shake;

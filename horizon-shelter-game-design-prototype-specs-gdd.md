@@ -132,8 +132,9 @@ The game has two views, switched with **🌍 Overview / 🗺 Map** at the top ri
 * **Overview** is a tilted, isometric-style 3D view of the whole city (Three.js, loaded on demand). It only *shows* the game state: what was built (rising out of scaffolding while under construction), people walking, working and running for cover, bot drones, damage (leaning, smoke, fire, rubble where a building was destroyed), staffed defenses' coverage domes, Detection Station scan beams, and every disaster with its own lighting mood (meteors, lightning, flood water rising over the Lowlands and Perimeter, earthquake cracks, heat haze, snow).
 * Once a forecast is revealed, threatened sectors are marked with red hologram fences and their labels show ⚠. Meteors streak across the distant sky as a warning before a meteor shower.
 * The terrain follows the sectors: North Ridge is a mesa, the Protected Center a raised plateau, the Perimeter open ground and the Lowlands a basin with a river.
-* **The only interaction is navigation:** tapping a sector (or its floating label) opens the **Map** framed on that sector. Everything you configure (building, staffing, repairs) happens on the Map.
-* On the Map, a live corner preview of the overview stays visible; tap it to return.
+* **The only interaction is navigation:** tapping a sector (or its floating label) opens the **Map** on that area. Everything you configure (building, staffing, repairs) happens on the Map.
+* **The Map shows one area at a time**: North Ridge, West Perimeter, Protected Center, East Perimeter or Lowlands (the Perimeter's two wings are separate areas). Nothing outside the area is drawn, and the camera can't pan or zoom out beyond it. An area bar at the bottom switches areas (⚠ marks threatened ones) and its 🌍 button returns to the overview.
+* On the Map, a live preview of the overview sits at the top of the side panel with the current area outlined; tap it to return. Phones skip the preview and use the 🌍 button.
 * By default the game switches to the overview when a disaster strikes (setting in the Graphics tab). The Graphics tab also has a High/Low quality setting (Low turns off shadows and ink outlines and caps resolution; it's the default on phones).
 * If WebGL is unavailable, the game runs on the Map only.
 

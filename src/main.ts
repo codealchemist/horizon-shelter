@@ -80,7 +80,10 @@ function frame(now: number) {
   if (striking && !wasStriking && theme.view.autoOverview && ui.has3d) ui.setView('overview');
   wasStriking = striking;
   if (ui.view === 'map' || !world) renderer.draw(state, dt);
-  world?.draw(state, dt);
+  if (world) {
+    world.highlight = ui.view === 'map' ? renderer.area : null;
+    world.draw(state, dt);
+  }
   uiAccum += realDt;
   if (uiAccum >= 0.2) { uiAccum = 0; ui.update(); }
   requestAnimationFrame(frame);

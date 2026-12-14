@@ -19,7 +19,7 @@ npm run build      # typecheck + production build to dist/
 | `src/report.ts` | Event reports: scoring, prosperity, lessons, shareable PNG card |
 | `src/save.ts` | Save slots, autosave, JSON export/import |
 | `src/bots.ts` | Co-op bot allies |
-| `src/render.ts` | Canvas 2D map, camera (pan/zoom/pinch), buildings, disaster FX |
+| `src/render.ts` | Canvas 2D map of one area at a time (areas, camera lock, pan/zoom/pinch), buildings, disaster FX |
 | `src/theme.ts` | Graphics / Dev theme (asset modes, colors, layers), persisted to localStorage |
 | `src/ui.ts` | HUD + info panels, forecast, menu (saves), report modal, Build / Research / Reports / Log / Debug / Graphics panels |
 | `src/i18n.ts` | English + Spanish strings |
