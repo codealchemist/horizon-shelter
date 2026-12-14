@@ -1,23 +1,23 @@
 import {
-  AIRPORT, BUILDING_TYPES, BUILDINGS, BuildingType, CLOCK, DISASTER_DEFS, FATIGUE, DISASTERS, DisasterId, PEOPLE, PHASES, PRODUCTION, SECTOR_RECTS, SECTORS, SectorId,
+  AIRPORT, BUILDING_TYPES, BUILDINGS, BUNKER, CAPS, BuildingType, CLOCK, DISASTER_DEFS, FATIGUE, DISASTERS, DisasterId, PEOPLE, PHASES, PRODUCTION, SECTOR_RECTS, SECTORS, SectorId,
   TECHS, TechId,
 } from './config';
 import { getLang, Lang, setLang, t } from './i18n';
 import {
-  assignJob, canRotate, clinicBeds, defenseRadius, insideAt, nextFlightIn, reservedAt, residents, restCrew, restTired,
+  assignJob, canRotate, clinicBeds, coverageAt, defenseRadius, insideAt, nextFlightIn, reservedAt, residents, restCrew, restTired,
   sendToRest, shelterCapacity, toggleRotate, totalShelterCapacity, unassignJob, workerCap,
 } from './people';
 import { Area, areaKey, AREAS, Renderer } from './render';
 import { eventNames, shareReport, tipText } from './report';
 import { AUTOSAVE, deleteSlot, exportGame, importGame, loadSlot, saveSlot, slotInfo, SLOTS } from './save';
 import {
-  activeEvents, build, canBuild, collapse, demolish, energy, forecast, regroup, repair, repairCost, setCover, skipPhase,
-  startResearch, startWave, techAvailable, triggerManual, warningLevel,
+  activeEvents, build, canBuild, collapse, demolish, energy, forecast, incomeCapacity, materialRate, regroup, repair, repairCost, setCover, skipPhase,
+  stabilityRegen, startResearch, startWave, techAvailable, triggerManual, warningLevel,
 } from './sim';
 import {
   addPerson, airportOf, airportOpen, Building, buildCost, buildingAtPlot, clock, energyOf, flightsLeft, fmtClock, GameState,
   hasTech, homeBeds, homeless, lacksCrew, idleWorkers, isBuilt, isExhausted, isTired, materialCap, operational, Person,
-  Report, snapshot, totalBeds,
+  plotOf, Report, sewerGuard, snapshot, threat, totalBeds,
 } from './state';
 import { AssetMode, defaultTheme, mergeTheme, saveTheme, Theme } from './theme';
 
@@ -79,6 +79,20 @@ const insight = (icon: string, text: string, cls: 'warn' | 'bad' | 'ok', act?: [
 /** Short rule cards for "How it works". */
 const ruleCards = (rules: [string, string, string][]) => `<div class="rules">${rules.map(([icon, title, body]) =>
   `<div class="rule"><span class="rule-icon">${icon}</span><div><b>${title}</b><p>${body}</p></div></div>`).join('')}</div>`;
+
+/** Small vertical bars per wave (latest highlighted). */
+const miniBars = (items: { label: string; value: number; title: string; cur?: boolean }[], color: string) => {
+  const max = Math.max(1, ...items.map((i) => i.value));
+  return `<div class="mbars">${items.map((i) => `<div class="mbar ${i.cur ? 'cur' : ''}" title="${i.title}">
+    <b>${i.value ? Math.round(i.value) : ''}</b><i style="height:${i.value ? Math.max(4, (i.value / max) * 100) : 0}%;background:${color}"></i><span>${i.label}</span></div>`).join('')}</div>`;
+};
+/** "+3 since wave 4" next to a headline, from the value at an earlier report. */
+const trendDelta = (now: number, past: number | undefined, wave: number | undefined, unit = '', digits = 0) => {
+  if (past === undefined || wave === undefined) return '';
+  const d = now - past;
+  if (Math.abs(d) < 0.5 * 10 ** -digits) return '';
+  return `<span class="${d > 0 ? 'good' : 'bad'} small">${d > 0 ? '+' : ''}${d.toFixed(digits)}${unit} ${t('m.since').replace('{n}', String(wave))}</span>`;
+};
 
 /** Mutually exclusive activity of a person, for grouping and filtering. */
 type PStatus = 'working' | 'resting' | 'walking' | 'sheltered' | 'clinic' | 'idle' | 'leaving' | 'injured';
@@ -243,7 +257,7 @@ export class UI {
     const prev = this.els.modal.querySelector<HTMLElement>('.card');
     const keep = prev && prev.dataset.key === this.modalKey() ? prev.scrollTop : 0;
     this.els.modal.innerHTML = m.kind === 'menu' ? this.menuHtml()
-      : m.kind === 'info' ? (m.key === 'population' ? this.populationHtml() : this.infoHtml(m.key))
+      : m.kind === 'info' ? this.infoHtml(m.key)
       : this.reportHtml(m.id);
     const card = this.els.modal.querySelector<HTMLElement>('.card');
     if (card) { card.dataset.key = this.modalKey(); card.scrollTop = keep; }
@@ -395,6 +409,8 @@ export class UI {
       case 'theme-import': (document.getElementById('theme-file') as HTMLInputElement).click(); break;
       case 'theme-reset': this.applyTheme(defaultTheme()); break;
     }
+    // A game action taken from inside an info panel (cover, regroup, rest…) shows its result there at once.
+    if (this.modal?.kind === 'info' && ['cover', 'regroup'].includes(act)) this.renderModal();
   }
 
   // ── Theme editing ─────────────────────────────────────────────────────────
@@ -536,56 +552,342 @@ export class UI {
   // ── Info modals ───────────────────────────────────────────────────────────
 
   private infoHtml(key: InfoKey): string {
-    const s = this.getState();
-    const rows = (pairs: [string, string][]) => `<div class="stat-grid">${pairs.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('')}</div>`;
-    const list = (pairs: [string, string][]) => `<table class="kv">${pairs.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table>`;
-    const bName = (uid: string) => {
-      const b = s.buildings.find((x) => x.uid === uid);
-      return b ? `${t('b.' + b.type)} <span class="muted">· ${t('s.' + b.sector)}</span>` : uid;
-    };
-    let detail = '';
-    if (key === 'wave') {
-      const w = s.wave;
-      const fc = forecast(s);
-      detail = rows([
-        [t('info.phaseNow'), t('phase.' + w.phase)],
-        [t('info.timeLeft'), fmt(w.durationSec - w.elapsedSec)],
-        [t('info.events'), fc.revealed ? w.events.map((e) => t('d.' + e)).join(' + ') : '?'],
-        [t('warningLevel'), String(warningLevel(s))],
-      ]) + `<div class="phase-strip">${PHASES.map((p) => `<div class="ph-${p.id}" style="flex:${p.end - p.start}">${t('phase.' + p.id)} ${Math.round((p.end - p.start) * 100)}%</div>`).join('')}</div>`;
-    } else if (key === 'materials') {
-      const prot = operational(s, 'warehouse').length > 0 ? PRODUCTION.warehouseProtection : 0;
-      const extractors = s.buildings.filter((b) => b.type === 'extractor');
-      detail = rows([
-        [t('info.stock'), `${Math.floor(s.resources.materials)}`],
-        [t('info.cap'), `${materialCap(s)}`],
-        [t('info.income'), `${(s.incomePerSec * 60).toFixed(1)} /min`],
-        [t('info.protected'), `${Math.round(prot * 100)}%`],
-        [t('b.extractor'), extractors.length ? extractors.map((b) => `${b.present}/${b.workers} 👷`).join(' · ') : t('info.none')],
-      ]);
-    } else if (key === 'energy') {
-      const en = energy(s);
-      detail = rows([
-        [t('info.generated'), r0(en.generated).toString()],
-        [t('info.consumed'), r0(en.consumed).toString()],
-        [t('info.efficiency'), `${Math.round(en.ratio * 100)}%`],
-      ]) + `<h4>${t('info.sources')}</h4>` + list(en.sources.map((x) => [x.label === 'base' ? t('info.baseGrid') : bName(x.label), `+${x.value.toFixed(1)}`]))
-        + `<h4>${t('info.consumers')}</h4>` + (en.consumers.length ? list(en.consumers.map((x) => [bName(x.label), `−${x.value.toFixed(0)}`])) : `<p class="muted">${t('info.none')}</p>`);
-    } else {
-      const regen = PRODUCTION.stabilityRegenPerSec + operational(s, 'housing').length * PRODUCTION.housingRegenPerSec;
-      detail = rows([
-        [t('stability'), `${r0(s.resources.stability)}%`],
-        [t('info.regen'), `+${(regen * 60 * (hasTech(s, 'eng_3') ? 2 : 1)).toFixed(1)}% /min`],
-        [t('collapses'), String(s.metrics.collapses)],
-      ]);
-    }
-    const icon = { wave: '⏱', materials: '🧱', energy: '⚡', population: '👷', stability: '🛡' }[key];
-    return `<div class="card info">
-      <header class="modal-head"><span class="modal-icon">${icon}</span><h2>${t(`info.${key}.title`)}</h2><button class="x" data-act="close" aria-label="✕">✕</button></header>
-      <p class="lead">${t(`info.${key}.body`)}</p>
-      ${detail}
+    return key === 'population' ? this.populationHtml()
+      : key === 'materials' ? this.materialsHtml()
+      : key === 'energy' ? this.energyHtml()
+      : key === 'stability' ? this.stabilityHtml()
+      : this.waveHtml();
+  }
+
+  /** Shared modal frame: icon, headline, status chips, one action line, tabs, body, pinned Resume. */
+  private mxFrame(o: { icon: string; hue: string; eyebrow: string; headline: string; chips?: string; insight?: string; tabs: [string, string][]; tab: string; body: string }): string {
+    return `<div class="card info mx">
+      <header class="mx-head">
+        <span class="modal-icon hue-${o.hue}">${o.icon}</span>
+        <div class="mx-title"><span class="eyebrow">${o.eyebrow}</span><div class="mx-headline">${o.headline}</div></div>
+        <button class="x" data-act="close" aria-label="✕">✕</button>
+      </header>
+      <div class="mx-chips">${o.chips ?? ''}</div>
+      ${o.insight ?? ''}
+      ${tabsRow(o.tabs, o.tab)}
+      <div class="mx-body">${o.body}</div>
       <footer class="modal-foot"><button class="big resume" data-act="close">▶ ${t('resume')}</button></footer>
     </div>`;
+  }
+
+  private bLabel(s: GameState, uid: string): string {
+    const b = s.buildings.find((x) => x.uid === uid);
+    return b ? `${t('b.' + b.type)} <span class="muted">· ${t('s.' + b.sector)}</span>` : uid === 'base' ? t('info.baseGrid') : uid;
+  }
+
+  /** Reports from about three waves ago, for "since wave N" deltas. */
+  private pastReport(s: GameState): Report | undefined {
+    return s.reports.length >= 3 ? s.reports[s.reports.length - 3] : s.reports[0];
+  }
+
+  // ── Materials ─────────────────────────────────────────────────────────────
+
+  private materialsHtml(): string {
+    const s = this.getState();
+    const tab = this.modalTab || 'overview';
+    const stock = Math.floor(s.resources.materials);
+    const cap = materialCap(s);
+    const ratio = energy(s).ratio;
+    const nowMin = s.incomePerSec * 60;
+    const capMin = incomeCapacity(s) * 60;
+    const prot = operational(s, 'warehouse').length > 0 ? PRODUCTION.warehouseProtection : 0;
+    const vaultSafe = Math.min(stock, BUNKER.vault);
+    const whSafe = Math.round(Math.max(0, stock - BUNKER.vault) * prot);
+    const atRisk = Math.max(0, stock - vaultSafe - whSafe);
+    const crewOf = (b: Building) => s.people.filter((p) => p.job === b.uid && !p.injured).length;
+    const producers = s.buildings.filter((b) => b.type === 'extractor' || b.type === 'main_shelter');
+    const idleEx = producers.filter((b) => b.type === 'extractor' && isBuilt(b) && crewOf(b) === 0).length;
+    const past = this.pastReport(s);
+    const full = stock / cap;
+
+    const chips = [
+      chip(`📦 ${Math.round(full * 100)}% ${t('mat.full')}`, full >= 0.9 ? 'warn' : ''),
+      chip(`${nowMin >= 0.05 ? '▲' : '■'} ${nowMin.toFixed(1)} /min`, nowMin > 0 ? 'ok' : 'bad'),
+      prot ? chip(`🏬 ${t('mat.whProtects').replace('{p}', String(Math.round(prot * 100)))}`, 'ok') : '',
+    ].join('');
+    let ins = '';
+    if (idleEx) ins = insight('⛏', t('ins.idleExtractors').replace('{n}', String(idleEx)), 'warn');
+    else if (full >= 0.9) ins = insight('📦', t('ins.storageFull'), 'warn');
+    else if (capMin < 0.05) ins = insight('⛏', t('ins.noIncome'), 'bad');
+
+    let body = '';
+    if (tab === 'overview') {
+      const byType = (type: BuildingType) => producers.filter((b) => b.type === type)
+        .reduce((a, b) => a + materialRate(b, Math.min(crewOf(b), BUILDINGS[b.type].maxWorkers), ratio) * 60, 0);
+      const losses = s.reports.slice(-8);
+      body = `<div class="groups">
+        <section class="group"><h4>📦 ${t('mat.storage')}</h4>
+          <div class="meter-head"><span>${t('mat.stock')}</span><b>${stock} / ${cap}</b></div>
+          ${stackBar([
+            { label: t('mat.vault'), value: vaultSafe, color: '#4ee1c1' },
+            { label: t('mat.whSafe'), value: whSafe, color: '#4ea8de' },
+            { label: t('mat.atRisk'), value: atRisk, color: '#f2a93b' },
+            { label: t('mat.free'), value: Math.max(0, cap - stock), color: '#2a313c' },
+          ])}</section>
+        <section class="group"><h4>⛏ ${t('mat.income')}</h4>
+          <div class="kv2"><div><b>${nowMin.toFixed(1)}</b><span>${t('mat.now')}</span></div><div><b>${capMin.toFixed(1)}</b><span>${t('mat.withCrews')}</span></div></div>
+          ${stackBar([
+            { label: t('b.extractor'), value: Math.round(byType('extractor')), color: '#f2a93b' },
+            { label: t('mat.scavenging'), value: Math.round(byType('main_shelter')), color: '#c9a227' },
+          ])}</section>
+        <section class="group wide"><h4>🌪 ${t('mat.losses')}</h4>
+          ${losses.length ? miniBars(losses.map((r) => ({ label: String(r.wave), value: r.resources.materialsLost, cur: r === losses[losses.length - 1],
+            title: `${t('wave')} ${r.wave} · ${eventNames(r)}: −${r0(r.resources.materialsLost)} · ${t('report.saved')} ${r0(r.resources.materialsProtected)}` })), '#ff8a7a')
+            : `<p class="muted small">${t('m.noEvents')}</p>`}</section>
+      </div>`;
+    } else if (tab === 'list') {
+      const f = this.modalFilter;
+      const tests: [string, string, (b: Building) => boolean][] = [
+        ['all', t('m.all'), () => true],
+        ['working', t('pop.st.working'), (b) => b.present > 0],
+        ['nocrew', t('mat.noCrew'), (b) => isBuilt(b) && crewOf(b) === 0],
+        ['damaged', t('mat.damaged'), (b) => b.hp < b.maxHp * 0.7],
+      ];
+      const test = (tests.find(([id]) => id === f) ?? tests[0])[2];
+      const rows = producers.filter(test).sort((a, b) => materialRate(b, crewOf(b), ratio) - materialRate(a, crewOf(a), ratio));
+      body = filterRow(tests.filter(([id, , fn]) => id === 'all' || producers.some(fn)).map(([id, l, fn]) => [id, l, producers.filter(fn).length]), f)
+        + (rows.length ? `<div class="plist">${rows.map((b) => {
+          const max = BUILDINGS[b.type].maxWorkers;
+          const now = b.present > 0 ? materialRate(b, b.output, ratio) * 60 : 0;
+          const hp = b.hp / b.maxHp;
+          return `<div class="prow brow">
+            <span class="pdot" style="background:${this.theme.buildings[b.type].color}"></span>
+            <span class="pname"><span>${this.bLabel(s, b.uid)}</span><small>👷 ${b.present}/${crewOf(b)} · max ${max}${isBuilt(b) ? '' : ` · ${t('underConstruction')}`}</small></span>
+            <span class="pfat"><span class="ebar ${hp < 0.4 ? 'bad' : hp < 0.7 ? 'warn' : 'good'}"><i style="width:${Math.round(hp * 100)}%"></i></span><small>${t('hp')} ${r0(b.hp)}/${b.maxHp}</small></span>
+            <b class="num ${now ? '' : 'muted'}">${now.toFixed(1)}<small>/min</small></b>
+          </div>`;
+        }).join('')}</div>` : `<p class="muted empty-note">${t('m.noneHere')}</p>`);
+    } else {
+      body = ruleCards([
+        ['⛏', t('rule.mat.1.t'), t('rule.mat.1.b').replace('{r}', String(PRODUCTION.extractorPerWorker * 60)).replace('{b}', String(Math.round(PRODUCTION.lowlandsExtractorBonus * 100)))],
+        ['🏠', t('rule.mat.2.t'), t('rule.mat.2.b')],
+        ['📦', t('rule.mat.3.t'), t('rule.mat.3.b').replace('{base}', String(CAPS.materialsBase)).replace('{wh}', String(CAPS.materialsPerWarehouse))],
+        ['🛡', t('rule.mat.4.t'), t('rule.mat.4.b').replace('{v}', String(BUNKER.vault)).replace('{p}', String(Math.round(PRODUCTION.warehouseProtection * 100)))],
+      ]);
+    }
+    return this.mxFrame({
+      icon: '🧱', hue: 'materials', eyebrow: t('materials'),
+      headline: `<b>${stock}</b><span class="muted unit">/ ${cap}</span>${sparkline([...s.reports.map((r) => r.before.materials), stock], '#f2a93b')}${trendDelta(stock, past?.before.materials, past?.wave)}`,
+      chips, insight: ins, tab, body,
+      tabs: [['overview', t('m.overview')], ['list', `${t('mat.producers')} <span class="muted">${producers.length}</span>`], ['how', t('m.how')]],
+    });
+  }
+
+  // ── Energy ────────────────────────────────────────────────────────────────
+
+  private energyHtml(): string {
+    const s = this.getState();
+    const tab = this.modalTab || 'overview';
+    const en = energy(s);
+    const spare = en.generated - en.consumed;
+    const broken = s.buildings.filter((b) => b.type === 'generator' && isBuilt(b) && b.defect).length;
+    const typeOf = (uid: string) => s.buildings.find((b) => b.uid === uid)?.type;
+    const chips = [
+      en.ratio < 1 ? chip(`⚠ ${t('en.running').replace('{p}', String(Math.round(en.ratio * 100)))}`, 'bad') : chip(`✓ ${t('en.enough')}`, 'ok'),
+      broken ? chip(`🔧 ${broken} ${t('en.broken')}`, 'bad') : '',
+      chip(`⚡ ${r0(en.generated)} ${t('en.made')} · ${r0(en.consumed)} ${t('en.used')}`),
+    ].join('');
+    let ins = '';
+    if (broken) ins = insight('🔧', t('ins.genBroken'), 'bad');
+    else if (en.ratio < 1) ins = insight('⚡', t('ins.powerShort').replace('{p}', String(Math.round(en.ratio * 100))), 'bad');
+    else if (spare < 6) ins = insight('⚡', t('ins.powerTight').replace('{n}', String(r0(spare))), 'warn');
+
+    // Built buildings that would draw power but currently don't (no crew, or broken down)
+    const idle = s.buildings.filter((b) => isBuilt(b) && b.hp > 0 && BUILDINGS[b.type].energy < 0 && !en.consumers.some((c) => c.label === b.uid));
+    let body = '';
+    if (tab === 'overview') {
+      const types = [...new Set(en.consumers.map((c) => typeOf(c.label)).filter((x): x is BuildingType => !!x))];
+      const gens = en.sources.filter((x) => typeOf(x.label) === 'generator').reduce((a, x) => a + x.value, 0);
+      const core = en.sources.filter((x) => typeOf(x.label) === 'main_shelter').reduce((a, x) => a + x.value, 0);
+      const base = en.sources.find((x) => x.label === 'base')?.value ?? 0;
+      body = `<div class="groups">
+        <section class="group wide"><h4>⚖ ${t('en.balance')}</h4>
+          <div class="balance"><div class="bal-row"><span>${t('en.supply')}</span><div class="sbar"><div style="width:${Math.min(100, (en.generated / Math.max(en.generated, en.consumed, 1)) * 100)}%;background:#ffd93d"></div></div><b>${r0(en.generated)}</b></div>
+            <div class="bal-row"><span>${t('en.demand')}</span><div class="sbar"><div style="width:${Math.min(100, (en.consumed / Math.max(en.generated, en.consumed, 1)) * 100)}%;background:${en.ratio < 1 ? 'var(--bad)' : '#8b95a5'}"></div></div><b>${r0(en.consumed)}</b></div></div>
+          <div class="muted small">${spare >= 0 ? t('en.spareTxt').replace('{n}', String(r0(spare))) : t('en.shortTxt').replace('{n}', String(r0(-spare))).replace('{p}', String(Math.round(en.ratio * 100)))}</div></section>
+        <section class="group"><h4>🔌 ${t('info.sources')}</h4>${stackBar([
+          { label: t('b.generator'), value: r0(gens), color: '#ffd93d' },
+          { label: t('en.core'), value: r0(core), color: '#c9a227' },
+          { label: t('info.baseGrid'), value: r0(base), color: '#8b7a3a' },
+        ])}</section>
+        <section class="group"><h4>💡 ${t('info.consumers')}</h4>${types.length ? stackBar(types.map((ty) => ({
+          label: t('b.' + ty), value: r0(en.consumers.filter((c) => typeOf(c.label) === ty).reduce((a, c) => a + c.value, 0)), color: this.theme.buildings[ty].color,
+        })).sort((a, b) => b.value - a.value)) : `<p class="muted small">${t('info.none')}</p>`}
+          ${idle.length ? `<div class="muted small" style="margin-top:6px">${(idle.length === 1 ? t('en.idleNote1') : t('en.idleNote').replace('{n}', String(idle.length)))}</div>` : ''}</section>
+      </div>`;
+    } else if (tab === 'list') {
+      type Row = { uid: string; value: number; note: string; sector?: SectorId };
+      const sectorOf = (uid: string) => s.buildings.find((b) => b.uid === uid)?.sector;
+      const rows: Row[] = [
+        ...en.sources.map((x) => ({ uid: x.label, value: x.value, note: '', sector: sectorOf(x.label) })),
+        ...en.consumers.map((x) => ({ uid: x.label, value: -x.value, note: '', sector: sectorOf(x.label) })),
+        ...idle.map((b) => ({ uid: b.uid, value: 0, note: b.defect ? t('en.noteBroken') : t('en.noteNoCrew'), sector: b.sector })),
+      ];
+      const sectors = [...new Set(rows.map((r) => r.sector).filter((x): x is SectorId => !!x))];
+      const tests: [string, string, (r: Row) => boolean][] = [
+        ['all', t('m.all'), () => true], ['src', t('info.sources'), (r) => r.value > 0], ['use', t('info.consumers'), (r) => r.value < 0],
+        ['off', t('en.notDrawing'), (r) => r.value === 0],
+        ...sectors.map((sec) => [sec, t('s.' + sec), (r: Row) => r.sector === sec] as [string, string, (r: Row) => boolean]),
+      ];
+      const f = this.modalFilter;
+      const test = (tests.find(([id]) => id === f) ?? tests[0])[2];
+      const list = rows.filter(test).sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
+      body = filterRow(tests.filter(([id, , fn]) => id === 'all' || rows.some(fn)).map(([id, l, fn]) => [id, l, rows.filter(fn).length]), f)
+        + `<div class="plist">${list.map((r) => {
+          const ty = typeOf(r.uid);
+          return `<div class="prow erow">
+            <span class="pdot" style="background:${ty ? this.theme.buildings[ty].color : '#8b7a3a'}"></span>
+            <span class="pname"><span>${this.bLabel(s, r.uid)}</span>${r.note ? `<small>${r.note}</small>` : ''}</span>
+            <b class="num ${r.value > 0 ? 'good' : r.value < 0 ? '' : 'muted'}">${r.value > 0 ? '+' : r.value < 0 ? '−' : ''}${Math.abs(r.value).toFixed(r.value % 1 ? 1 : 0)}</b>
+          </div>`;
+        }).join('')}</div>`;
+    } else {
+      body = ruleCards([
+        ['🔌', t('rule.en.1.t'), t('rule.en.1.b')],
+        ['🏭', t('rule.en.2.t'), t('rule.en.2.b').replace('{n}', String(BUILDINGS.generator.energy)).replace('{b}', String(Math.round(PRODUCTION.northRidgeGenDetBonus * 100)))],
+        ['💡', t('rule.en.3.t'), t('rule.en.3.b')],
+        ['⚠', t('rule.en.4.t'), t('rule.en.4.b')],
+      ]);
+    }
+    return this.mxFrame({
+      icon: '⚡', hue: 'energy', eyebrow: t('energy'),
+      headline: `<b class="${spare < 0 ? 'bad' : ''}">${spare >= 0 ? '+' : '−'}${Math.abs(r0(spare))}</b><span class="muted unit">${spare >= 0 ? t('en.spare') : t('en.short')}</span>`,
+      chips, insight: ins, tab, body,
+      tabs: [['overview', t('m.overview')], ['list', `${t('en.buildings')} <span class="muted">${en.sources.length + en.consumers.length + idle.length}</span>`], ['how', t('m.how')]],
+    });
+  }
+
+  // ── Stability ─────────────────────────────────────────────────────────────
+
+  private stabilityHtml(): string {
+    const s = this.getState();
+    const tab = this.modalTab || 'overview';
+    const st = s.resources.stability;
+    const regenMin = stabilityRegen(s) * 60;
+    const striking = activeEvents(s).length > 0;
+    const others = s.buildings.filter((b) => b.type !== 'main_shelter' && isBuilt(b));
+    const domed = others.filter((b) => { const pl = plotOf(b); return coverageAt(s, pl.x, pl.y, 1) > 0; });
+    const fc = forecast(s);
+    const exposed = others.filter((b) => !domed.includes(b) && fc.riskSectors.includes(b.sector)).length;
+    const unprotected = others.length - domed.length;
+    const past = this.pastReport(s);
+    const zone = st < 25 ? 'bad' : st < 60 ? 'warn' : 'ok';
+    const chips = [
+      chip(`${zone === 'bad' ? '⚠ ' + t('stab.risk') : zone === 'warn' ? t('stab.shaky') : '✓ ' + t('stab.steady')}`, zone),
+      s.shelter.inRecoveryMode ? chip(`🔁 ${t('recoveryShort')}`, 'warn') : '',
+      chip(`${t('collapses')}: ${s.metrics.collapses}`, s.metrics.collapses ? 'bad' : ''),
+    ].join('');
+    let ins = '';
+    if (s.shelter.inRecoveryMode && s.shelter.regroupCooldown <= 0) ins = insight('🔁', t('ins.regroup'), 'ok', ['regroup', `${t('stab.regroup')} +${PRODUCTION.regroupStability}%`]);
+    else if (st < 35 && unprotected) ins = insight('⚠', t('ins.stabLow').replace('{n}', String(unprotected)), 'bad');
+    else if (exposed) ins = insight('◎', t('ins.exposed').replace('{n}', String(exposed)), 'warn');
+
+    let body = '';
+    if (tab === 'overview') {
+      const last = s.reports[s.reports.length - 1];
+      const housing = operational(s, 'housing').filter((h) => s.people.some((p) => p.home === h.uid)).length;
+      const guard = sewerGuard(s);
+      const lvl = warningLevel(s);
+      body = `<div class="groups">
+        <section class="group wide"><h4>🛡 ${t('stability')}</h4>
+          <div class="gauge"><div class="gauge-zones"><i class="z-bad" style="flex:25"></i><i class="z-warn" style="flex:35"></i><i class="z-ok" style="flex:40"></i></div>
+            <div class="gauge-mark" style="left:${Math.max(0, Math.min(100, st))}%"><b>${r0(st)}%</b></div></div>
+          <div class="gauge-scale"><span>0% · ${t('stab.collapseLine')}</span><span>100%</span></div></section>
+        <section class="group"><h4>📈 ${t('stab.regen')}</h4>
+          <div class="kv2"><div><b class="${regenMin > 0 ? 'good' : 'muted'}">+${regenMin.toFixed(1)}%</b><span>${t('stab.perMin')}</span></div><div><b>${housing}</b><span>${t('stab.livedIn')}</span></div></div>
+          <div class="muted small">${striking ? t('stab.paused') : energy(s).ratio < 0.7 ? t('stab.halved') : s.shelter.inRecoveryMode ? t('stab.doubled') : ''}</div></section>
+        <section class="group"><h4>◎ ${t('stab.protection')}</h4>
+          ${meter(t('stab.domed'), domed.length, others.length, '#4ee1c1')}
+          <div class="legend"><span>🚰 ${t('stab.floodGuard')} <b>${Math.round(guard * 100)}%</b></span><span>📡 ${t('warningLevel')} <b>${lvl}</b></span></div></section>
+        ${last ? `<section class="group wide"><h4>🌪 ${t('stab.lastStrike')} · ${t('wave')} ${last.wave}</h4>
+          ${stackBar([
+            { label: t('report.lost'), value: Math.round(last.resources.stabilityLost), color: '#ff8a7a' },
+            { label: t('report.saved'), value: Math.round(last.resources.stabilityMitigated), color: '#4ee1c1' },
+          ])}</section>` : ''}
+      </div>`;
+    } else if (tab === 'list') {
+      const reps = s.reports.slice(-10);
+      body = reps.length ? `<section class="group"><h4>${t('stab.lostPerWave')}</h4>${miniBars(reps.map((r) => ({
+          label: String(r.wave), value: r.resources.stabilityLost, cur: r === reps[reps.length - 1],
+          title: `${t('wave')} ${r.wave} · ${eventNames(r)}: −${r.resources.stabilityLost.toFixed(1)}% · ${t('report.saved')} ${r.resources.stabilityMitigated.toFixed(1)}%` })), '#ff8a7a')}</section>
+        <div class="hlist" style="margin-top:10px">${[...reps].reverse().map((r) => `<button class="hrow srow" data-act="report:${r.id}">
+          <span class="grade-s g-${r.grade}">${r.grade}</span><span class="hname">${t('wave')} ${r.wave} · ${eventNames(r)}</span>
+          <span class="hstat bad">−${r.resources.stabilityLost.toFixed(1)}%</span><span class="hstat good">${r.resources.stabilityMitigated.toFixed(1)}%</span>
+          <span class="hstat">${r0(r.before.stability)}→${r0((r.after ?? r.before).stability)}</span></button>`).join('')}</div>`
+        : `<p class="muted empty-note">${t('m.noEvents')}</p>`;
+    } else {
+      body = ruleCards([
+        ['🌪', t('rule.st.1.t'), t('rule.st.1.b')],
+        ['◎', t('rule.st.2.t'), t('rule.st.2.b')],
+        ['✚', t('rule.st.3.t'), t('rule.st.3.b').replace('{i}', String(PRODUCTION.stabilityPerInjury)).replace('{d}', String(PRODUCTION.stabilityPerDeath))],
+        ['📈', t('rule.st.4.t'), t('rule.st.4.b')],
+        ['🏚', t('rule.st.5.t'), t('rule.st.5.b')],
+      ]);
+    }
+    return this.mxFrame({
+      icon: '🛡', hue: 'stability', eyebrow: t('stability'),
+      headline: `<b class="${zone === 'bad' ? 'bad' : ''}">${r0(st)}%</b>${sparkline([...s.reports.map((r) => r.before.stability), st], '#4ee1c1')}${trendDelta(st, past?.before.stability, past?.wave, '%')}`,
+      chips, insight: ins, tab, body,
+      tabs: [['overview', t('m.overview')], ['list', `${t('rep.history')} <span class="muted">${s.reports.length}</span>`], ['how', t('m.how')]],
+    });
+  }
+
+  // ── Wave ──────────────────────────────────────────────────────────────────
+
+  private waveHtml(): string {
+    const s = this.getState();
+    const tab = this.modalTab || 'overview';
+    const w = s.wave;
+    const fc = forecast(s);
+    const lvl = warningLevel(s);
+    const left = w.durationSec - w.elapsedSec;
+    const detection = operational(s, 'detection').length > 0;
+    const damaged = s.buildings.filter((b) => isBuilt(b) && b.hp < b.maxHp * 0.7 && !b.repairing).length;
+    const chips = [
+      fc.revealed ? chip(`⚠ ${w.events.map((e) => t('d.' + e)).join(' + ')}`, 'bad') : chip(`❔ ${t('wv.unknown')}`),
+      chip(`📡 ${t('warningLevel')} ${lvl}`, lvl ? 'ok' : ''),
+      chip(`${t('wv.threat')} ×${threat(s).toFixed(2)}`),
+    ].join('');
+    let ins = '';
+    if (fc.revealed && !w.impactTriggered && !s.cover) ins = insight('⚠', t('ins.strikeSoon').replace('{t}', fmt(fc.secondsToImpact)), 'bad', ['cover', t('takeCover')]);
+    else if (!fc.revealed && !detection) ins = insight('📡', t('ins.noSensors'), 'warn');
+    else if (w.phase === 'recovery' && damaged) ins = insight('🔧', t('ins.repairBefore').replace('{n}', String(damaged)), 'warn');
+
+    let body = '';
+    if (tab === 'overview') {
+      const pos = Math.min(100, (w.elapsedSec / w.durationSec) * 100);
+      const levels = [0, 1, 2, 3].map((i) => `<div class="lvl ${i <= lvl ? 'on' : ''} ${i === lvl ? 'cur' : ''}"><b>${i}</b><span>${t('wv.lvl' + i)}</span></div>`).join('');
+      body = `<div class="groups">
+        <section class="group wide"><h4>⏱ ${t('wv.timeline')}</h4>
+          <div class="timeline"><div class="phase-strip">${PHASES.map((p) => `<div class="ph-${p.id} ${w.phase === p.id ? 'cur' : ''}" style="flex:${p.end - p.start}">${t('phase.' + p.id)}<small>${fmt((p.end - p.start) * w.durationSec)}</small></div>`).join('')}</div>
+            <div class="tl-mark" style="left:${pos}%"></div></div>
+          <div class="legend"><span>${t('info.timeLeft')} <b>${fmt(left)}</b></span>${!w.impactTriggered ? `<span>${t('wv.impactIn')} <b>${fmt(fc.secondsToImpact)}</b></span>` : ''}</div></section>
+        <section class="group"><h4>🔮 ${t('wv.forecast')}</h4>
+          ${fc.revealed ? `<div class="fc-ev">${w.events.map((e) => `<b>${t('d.' + e)}</b>`).join(' + ')}</div>` : `<div class="fc-ev muted">${t('wv.unknownLong')}</div>`}
+          ${fc.riskSectors.length ? `<div class="mx-chips">${fc.riskSectors.map((sec) => chip(t('s.' + sec), 'bad')).join('')}</div>` : `<div class="muted small">${t('wv.sectorsUnknown')}</div>`}</section>
+        <section class="group"><h4>📡 ${t('warningLevel')}</h4><div class="levels">${levels}</div></section>
+      </div>`;
+    } else if (tab === 'list') {
+      body = s.reports.length ? this.historyBlock(s.reports, -1) : `<p class="muted empty-note">${t('m.noEvents')}</p>`;
+    } else {
+      body = ruleCards([
+        ['🏗', t('rule.wv.1.t'), t('rule.wv.1.b')],
+        ['⚠', t('rule.wv.2.t'), t('rule.wv.2.b')],
+        ['📡', t('rule.wv.3.t'), t('rule.wv.3.b')],
+        ['📈', t('rule.wv.4.t'), t('rule.wv.4.b')],
+      ]);
+    }
+    return this.mxFrame({
+      icon: '⏱', hue: 'wave', eyebrow: t('info.wave.title'),
+      headline: `<b>${t('wave')} ${w.number}</b><span class="phase ph-${w.phase}">${t('phase.' + w.phase)}</span><span class="muted small">${fmt(left)} ${t('wv.left')}</span>`,
+      chips, insight: ins, tab, body,
+      tabs: [['overview', t('m.overview')], ['list', `${t('wv.past')} <span class="muted">${s.reports.length}</span>`], ['how', t('m.how')]],
+    });
   }
 
   // ── Operatives modal ──────────────────────────────────────────────────────
@@ -681,19 +983,12 @@ export class UI {
       body = ruleCards([1, 2, 3, 4, 5].map((i) => [['✈', '🛏', '💤', '⛏', '🛡'][i - 1], t(`rule.pop.${i}.t`), t(`rule.pop.${i}.b`)]));
     }
 
-    return `<div class="card info mx">
-      <header class="mx-head">
-        <span class="modal-icon hue-people">👷</span>
-        <div class="mx-title"><span class="eyebrow">${t('population')}</span>
-          <div class="mx-headline"><b>${ppl.length}</b>${sparkline(hist, '#4ea8de')}${deltaTxt}</div></div>
-        <button class="x" data-act="close" aria-label="✕">✕</button>
-      </header>
-      <div class="mx-chips">${chips}</div>
-      ${ins}
-      ${tabsRow([['overview', t('m.overview')], ['people', `${t('m.people')} <span class="muted">${ppl.length}</span>`], ['how', t('m.how')]], tab)}
-      <div class="mx-body">${body}</div>
-      <footer class="modal-foot"><button class="big resume" data-act="close">▶ ${t('resume')}</button></footer>
-    </div>`;
+    return this.mxFrame({
+      icon: '👷', hue: 'people', eyebrow: t('population'),
+      headline: `<b>${ppl.length}</b>${sparkline(hist, '#4ea8de')}${deltaTxt}`,
+      chips, insight: ins, tab, body,
+      tabs: [['overview', t('m.overview')], ['people', `${t('m.people')} <span class="muted">${ppl.length}</span>`], ['how', t('m.how')]],
+    });
   }
 
   // ── Event report ──────────────────────────────────────────────────────────

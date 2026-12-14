@@ -503,8 +503,17 @@ function stepSim(s: GameState, dt: number) {
   if (s.resources.stability <= 0) collapse(s);
 }
 
+/** Stability regained per second right now: 0 during a strike, halved below 70% power. */
+export function stabilityRegen(s: GameState): number {
+  if (activeEvents(s).length > 0) return 0;
+  const housing = operational(s, 'housing').filter((h) => s.people.some((p) => p.home === h.uid)).length;
+  const eng3 = hasTech(s, 'eng_3') ? TECH_EFFECTS.eng3RecoveryMultiplier : 1;
+  return (PRODUCTION.stabilityRegenPerSec + housing * PRODUCTION.housingRegenPerSec) * eng3
+    * (s.shelter.inRecoveryMode ? PRODUCTION.recoveryStabilityRegen : 1) * (energy(s).ratio < 0.7 ? 0.5 : 1);
+}
+
 /** Materials per second a building yields with `crew` worth of work on site (damage and power included). */
-function materialRate(b: Building, crew: number, ratio: number): number {
+export function materialRate(b: Building, crew: number, ratio: number): number {
   if (!isBuilt(b) || b.hp <= 0 || crew <= 0) return 0;
   const hpF = 0.4 + 0.6 * hpFrac(b);
   if (b.type === 'extractor') {
@@ -580,13 +589,8 @@ function economy(s: GameState, dt: number) {
   }
 
   // Stability regen (not during impact)
-  const housing = operational(s, 'housing').filter((h) => s.people.some((p) => p.home === h.uid)).length;
   const eng3 = hasTech(s, 'eng_3') ? TECH_EFFECTS.eng3RecoveryMultiplier : 1;
-  if (activeEvents(s).length === 0) {
-    const regen = (PRODUCTION.stabilityRegenPerSec + housing * PRODUCTION.housingRegenPerSec) * eng3
-      * (s.shelter.inRecoveryMode ? PRODUCTION.recoveryStabilityRegen : 1);
-    s.resources.stability = Math.min(100, s.resources.stability + regen * (ratio < 0.7 ? 0.5 : 1) * dt);
-  }
+  s.resources.stability = Math.min(100, s.resources.stability + stabilityRegen(s) * dt);
 
   // Newcomers only arrive by air. After a collapse, survivors are still found in the ruins.
   const startPop = startPopulation(s.playersCount);

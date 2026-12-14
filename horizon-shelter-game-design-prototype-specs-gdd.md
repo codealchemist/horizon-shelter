@@ -350,7 +350,11 @@ When an impact ends, the game pauses and shows a report for that event. Debug-tr
 
 ## 14\. Interface: Info Panels, Pause, Saves
 
-* **Header info panels:** clicking the wave/phase, Materials, Energy, Operatives or Stability block opens a panel that explains the resource and shows a live breakdown (e.g. energy sources and consumers, people by activity, income, protection, regeneration).
+* **Header info panels:** clicking the wave/phase, Materials, Energy, Operatives or Stability block opens a panel with one shared layout:
+  * a headline number with its trend across waves, and up to three status chips;
+  * one "what to do now" line, most urgent first, with a button when there is a direct action (rest tired workers, take cover, regroup);
+  * tabs: **Overview** (grouped cards with stacked bars, meters, a stability gauge, the wave timeline, warning levels), a filterable **list** (people, producers, energy sources and consumers, past waves), and **How it works** (short rule cards).
+* **Event report:** headline numbers on top, then Summary, Damage, People and History tabs; history is filterable by disaster type.
 * **Pause:** whenever the main menu, an info panel or a report is open, the game clock, events, bots and all animations stop. `Esc` opens the menu or closes the open panel.
 * **Saves:** 3 manual slots and an autosave (made at every new wave and whenever the menu opens) in browser storage. Games can be exported to and imported from JSON files: `{ "format": "horizon-shelter-save", "version": 2, "savedAt", "state" }`. Saves from other versions or from other software are rejected with a message.
 
