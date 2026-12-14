@@ -52,8 +52,7 @@ import('./three/world')
   .catch((err) => {
     console.warn('3D overview unavailable, using the 2D map only.', err);
     ui.has3d = false;
-    ui.setView('map');
-    renderer.fit();
+    ui.openArea({ sector: 'center', wing: 0 });
   });
 
 // Expose for console debugging.

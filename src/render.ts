@@ -61,17 +61,47 @@ export class Renderer {
   resize() {
     this.dpr = Math.min(2, window.devicePixelRatio || 1);
     const r = this.canvas.getBoundingClientRect();
+    this.size = { w: r.width, h: r.height };
     this.canvas.width = Math.max(1, Math.round(r.width * this.dpr));
     this.canvas.height = Math.max(1, Math.round(r.height * this.dpr));
+    this.measureInsets(false);
     if (!this.userMoved) this.fit();
+  }
+
+  /** Canvas size in CSS px, cached on resize so drawing never forces a layout. */
+  private size = { w: 0, h: 0 };
+  /** Space covered by overlays (forecast card on top, area bar below), in CSS px. */
+  private insets = { top: 0, bottom: 0 };
+
+  /**
+   * Measure the overlays the area card must avoid. Called on resize and by the UI after it
+   * redraws (a few times a second), never from the draw loop. Refits if the space changed
+   * and the player hasn't moved the camera.
+   */
+  measureInsets(refit = true) {
+    const c = this.canvas.getBoundingClientRect();
+    if (c.width < 2) return;
+    const below = (id: string) => {
+      const el = document.getElementById(id);
+      const r = el?.getBoundingClientRect();
+      return r && r.height > 0 ? r : null;
+    };
+    const fc = below('forecast');
+    const bar = below('viewbar');
+    const next = {
+      top: fc ? Math.max(14, fc.bottom - c.top + 10) : 14,
+      bottom: bar && bar.top > c.top + c.height / 2 ? Math.max(14, c.bottom - bar.top + 10) : 14,
+    };
+    const changed = Math.abs(next.top - this.insets.top) > 2 || Math.abs(next.bottom - this.insets.bottom) > 2;
+    this.insets = next;
+    if (changed && refit && !this.userMoved) this.fit();
   }
 
   /** Screen space (CSS px) the area card may use: the canvas minus the forecast card and area bar. */
   private viewBox() {
-    const c = this.canvas.getBoundingClientRect();
-    const small = c.width < 600;
-    const ins = this.area ? { top: small ? 96 : 84, bottom: small ? 52 : 58, left: 14, right: 14 } : { top: 0, bottom: 0, left: 0, right: 0 };
-    return { W: c.width, H: c.height, left: ins.left, top: ins.top, right: c.width - ins.right, bottom: c.height - ins.bottom };
+    const { w, h } = this.size;
+    const ins = this.area ? { top: this.insets.top, bottom: this.insets.bottom, left: 14, right: 14 } : { top: 0, bottom: 0, left: 0, right: 0 };
+    return { W: w, H: h, left: ins.left, top: ins.top, right: w - ins.right, bottom: h - ins.bottom };
   }
 
   /** Zoom that fits the current area (or the whole world) in the canvas. */
@@ -113,9 +143,10 @@ export class Renderer {
     // screen(x) = (x - cam) * z + W/2. While the area is larger than the view box its edges may not
     // move inside the box; while it is smaller it stays centred in the box.
     const axis = (cam: number, r0: number, len: number, lo: number, hi: number, half: number) => {
-      const min = r0 + len - (hi - half) / z; // right/bottom edge reaches the box edge
-      const max = r0 + (half - lo) / z;       // left/top edge reaches the box edge
-      return len * z <= hi - lo ? r0 + len / 2 - ((lo + hi) / 2 - half) / z : Math.min(max, Math.max(min, cam));
+      if (len * z <= hi - lo) return r0 + len / 2 - ((lo + hi) / 2 - half) / z;
+      const least = r0 + (half - lo) / z;        // left/top edge sits on the box edge
+      const most = r0 + len - (hi - half) / z;   // right/bottom edge sits on the box edge
+      return Math.min(most, Math.max(least, cam));
     };
     this.cam.x = axis(this.cam.x, r.x, r.w, v.left, v.right, v.W / 2);
     this.cam.y = axis(this.cam.y, r.y, r.h, v.top, v.bottom, v.H / 2);

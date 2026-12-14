@@ -366,6 +366,7 @@ export class UI {
     this.renderBanner(s);
     this.renderTicker(s);
     this.set('viewbar', this.viewbar(s));
+    if (this.view === 'map') this.renderer.measureInsets();
     this.set('view-hint', t('view.hint'));
     this.els['pip-btn'].title = t('view.pip');
     this.set('tabs', (['build', 'research', 'reports', 'log', 'debug', 'graphics'] as Tab[])
