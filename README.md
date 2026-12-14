@@ -6,7 +6,18 @@ Wave-based urban survival / resource management prototype. Spec: [horizon-shelte
 npm install
 npm run dev        # http://localhost:5173
 npm run build      # typecheck + production build to dist/
+npm test           # rule checks, headless (npm test -- collapse runs one file)
+npm run balance    # bot-played games, collapses per wave (see below)
 ```
+
+## Simulation tests (`sim-tests/`)
+
+Both commands run the real game code in Node with no browser (`setup.ts` stubs `localStorage` and `document`).
+
+* **`npm test`** runs every `*.test.ts`: it builds small cities, triggers disasters on purpose and checks the rules (collapses, self-running buildings and defects, fatigue and the airport, crews and sheltering). Exits non-zero on any FAIL. A few checks measure rates over random games, so a rare FAIL can be noise: run again first.
+* **`npm run balance`** plays whole games and prints collapses per wave and the city at the end. Options: `--players 1,3` `--runs 5` `--waves 18`, and `--trace` for one game wave by wave (the city before each strike, then damage, stability lost and collapses).
+  * Co-op games use the real bot allies. Solo has no bot in the game, so one bot does every task every 9 s; it never pauses, so it plays better than a person alone would.
+  * Disasters and flights are random, so compare several runs, and treat bot results as a comparison between rule versions, not real difficulty.
 
 ## Code map
 

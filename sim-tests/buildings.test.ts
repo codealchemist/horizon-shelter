@@ -1,0 +1,85 @@
+import { ok } from './setup.ts';
+
+const st = await import('../src/state.ts');
+const sim = await import('../src/sim.ts');
+const ppl = await import('../src/people.ts');
+const fresh = () => { const s = st.createState(1); s.resources.materials = 2000; s.instantBuild = true; return s; };
+const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.setCover(s, true); sim.advanceClock(s, 40, true); sim.triggerManual(s, [e]); sim.advanceClock(s, sec + 1, true); };
+
+// 1. Generator and defense run without people; crews leave after construction
+{
+  const s = fresh();
+  const g = sim.build(s, 'generator', 'north_ridge', 0)!; const d = sim.build(s, 'defense', 'center', 0)!;
+  sim.advanceClock(s, 60, true);
+  const gen = sim.energy(s).sources.find((x: any) => x.label === g.uid)?.value ?? 0;
+  ok(`generator powers with 0 workers (${g.workers} workers, +${gen.toFixed(1)})`, g.workers === 0 && gen > 20);
+  ok(`defense active with 0 workers (${d.workers})`, d.workers === 0 && st.isActive(d));
+  sim.setCover(s, true); sim.advanceClock(s, 30, true);
+  ok(`defense still covers under cover (coverage ${ppl.coverageAt(s, st.plotOf(d).x, st.plotOf(d).y, 1)})`, ppl.coverageAt(s, st.plotOf(d).x, st.plotOf(d).y, 1) > 0);
+}
+// 2. Main Shelter takes no disaster damage; holds 20
+{
+  const s = fresh(); strike(s, 'earthquake');
+  ok(`bunker undamaged by earthquake (${s.buildings[0].hp})`, s.buildings[0].hp === 100);
+  ok(`bunker shelters/sleeps 20`, ppl.shelterCapacity(s, s.buildings[0]) === 20 && st.homeBeds(s, s.buildings[0]) === 20);
+}
+// 3. Every building shelters 2 and sleeps 2; housing 4/4; defense shelters 4
+{
+  const s = fresh();
+  const e = sim.build(s, 'extractor', 'lowlands', 0)!, h = sim.build(s, 'housing', 'center', 0)!, d = sim.build(s, 'defense', 'center', 2)!;
+  sim.advanceClock(s, 60, true);
+  ok(`extractor 2/2, housing 4/4, defense shelter 4`, ppl.shelterCapacity(s, e) === 2 && st.homeBeds(s, e) === 2 && ppl.shelterCapacity(s, h) === 4 && st.homeBeds(s, h) === 4 && ppl.shelterCapacity(s, d) === 4);
+}
+// 4. Domes cut earthquake damage but not flood damage; sewers cut floods
+{
+  const dmg = (e: any, setup: (s: any) => void) => {
+    let tot = 0;
+    for (let i = 0; i < 8; i++) {
+      const s = fresh(); setup(s);
+      const x = sim.build(s, 'warehouse', 'perimeter', 0)!; sim.advanceClock(s, 60, true);
+      const hp0 = x.hp; strike(s, e); tot += hp0 - (s.buildings.find((b: any) => b.uid === x.uid)?.hp ?? 0);
+    }
+    return tot / 8;
+  };
+  const none = () => {};
+  const dome = (s: any) => { sim.build(s, 'defense', 'perimeter', 1); };
+  const sew = (s: any) => { sim.build(s, 'sewer', 'center', 0); sim.build(s, 'sewer', 'center', 2); };
+  const eq0 = dmg('earthquake', none), eq1 = dmg('earthquake', dome);
+  const fl0 = dmg('flood', none), fl1 = dmg('flood', dome), fl2 = dmg('flood', sew);
+  ok(`dome cuts earthquake damage (${eq0.toFixed(1)} → ${eq1.toFixed(1)})`, eq1 < eq0 * 0.9);
+  ok(`dome does nothing against floods (${fl0.toFixed(1)} vs ${fl1.toFixed(1)})`, Math.abs(fl1 - fl0) < fl0 * 0.25);
+  ok(`2 sewers cut flood damage ~60% (${fl0.toFixed(1)} → ${fl2.toFixed(1)})`, fl2 < fl0 * 0.55);
+}
+// 5. Defects: 1–2 per 3–6 waves; broken building stops; repair needs a crew and clears it
+{
+  let total = 0, waves = 0;
+  for (let r = 0; r < 20; r++) {
+    const s = fresh(); s.wave.durationSec = 600;
+    for (const [sec, slot] of [['north_ridge', 0], ['north_ridge', 1], ['center', 0], ['center', 2], ['perimeter', 0]] as any) sim.build(s, slot === 0 && sec === 'center' ? 'warehouse' : 'generator', sec, slot);
+    let n = 0; const seen = new Set();
+    for (let t = 0; t < 600 * 12; t += 30) {
+      s.wave.elapsedSec = 0; // stay in prep: no disasters
+      sim.advanceClock(s, 30, true);
+      for (const b of s.buildings) if (b.defect && !seen.has(b.uid + ':' + Math.floor(t / 1e9))) { seen.add(b.uid + ':' + Math.floor(t / 1e9)); n++; b.defect = false; b.hp = b.maxHp; }
+    }
+    total += n; waves += 12;
+  }
+  const per = total / waves;
+  ok(`defects per wave ≈ ${per.toFixed(2)} (expected 0.17–0.67, mean ~0.33)`, per > 0.17 && per < 0.67);
+  const s = fresh(); const g = sim.build(s, 'generator', 'north_ridge', 0)!; sim.advanceClock(s, 60, true);
+  sim.breakDown(s);
+  const gen = sim.energy(s).sources.find((x: any) => x.label === g.uid);
+  ok(`broken generator makes no power (${gen ? gen.value : 0})`, g.defect && !gen);
+  for (const p of s.people) p.job = null;
+  sim.repair(s, g); const w = g.workers;
+  for (const p of s.people) if (p.job === g.uid) p.job = null;
+  sim.advanceClock(s, 30, true);
+  ok(`repair without crew makes no progress (auto-assigned ${w}, still defect ${g.defect})`, g.defect && g.hp < g.maxHp);
+  ppl.assignJob(s, g); ppl.assignJob(s, g); sim.advanceClock(s, 60, true);
+  ok(`crew repairs and clears the defect (${g.defect}, hp ${Math.round(g.hp)}, crew left ${g.workers})`, !g.defect && g.hp >= g.maxHp && g.workers === 0);
+}
+// 6. Bunker vault keeps 100 materials from flood loss
+{
+  const s = fresh(); s.resources.materials = 150; strike(s, 'flood', 60);
+  ok(`vault keeps ≥100 materials through a flood (${Math.round(s.resources.materials)})`, s.resources.materials >= 100);
+}
