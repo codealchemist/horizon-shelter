@@ -189,7 +189,7 @@ export class UI {
       const meta = info
         ? `${t('wave')} ${info.wave} · 👷 ${info.pop} · 👥 ${info.players} · <span class="muted">${new Date(info.savedAt).toLocaleString()}</span>`
         : `<span class="muted">${t('empty')}</span>`;
-      return `<div class="slot"><div><b>${label}</b><div class="small">${meta}</div></div><div class="row">
+      return `<div class="slot ${info ? '' : 'empty'}"><div><b>${label}</b><div class="small">${meta}</div></div><div class="row">
         ${this.gameStarted && slot !== AUTOSAVE ? `<button class="chip" data-act="save:${slot}">${t('saveGame')}</button>` : ''}
         ${info ? `<button class="chip" data-act="load:${slot}">${t('load')}</button>` : ''}
         ${info && slot !== AUTOSAVE ? `<button class="chip" data-act="delslot:${slot}" title="${t('delete')}">✕</button>` : ''}
@@ -197,20 +197,23 @@ export class UI {
     };
     return `
       <div class="card menu">
+        <div class="menu-lang">${(['en', 'es'] as Lang[]).map((l) => `<button class="chip ${l === lang ? 'on' : ''}" data-act="lang:${l}">${l.toUpperCase()}</button>`).join('')}</div>
+        <div class="menu-logo">🏙️</div>
         <h1>${t('title')}</h1>
         <p class="muted">${this.gameStarted ? `⏸ ${t('paused')}` : t('subtitle')}</p>
-        <div class="row center">${(['en', 'es'] as Lang[]).map((l) => `<button class="chip ${l === lang ? 'on' : ''}" data-act="lang:${l}">${l.toUpperCase()}</button>`).join('')}</div>
         ${this.gameStarted ? `<button class="big resume" data-act="resume">▶ ${t('resume')}</button>` : ''}
         ${this.flash ? `<div class="flash">${esc(this.flash)}</div>` : ''}
         <h4>${t('newGame')}</h4>
         <div class="menu-grid">
-          <button class="big" data-act="new:1">${t('solo')}</button>
-          ${[2, 3, 4].map((n) => `<button class="big" data-act="new:${n}">${t('coop')} · ${n} ${t('players')}</button>`).join('')}
+          <button class="big mode" data-act="new:1"><span class="mode-icon">👤</span>${t('solo')}</button>
+          ${[2, 3, 4].map((n) => `<button class="big mode" data-act="new:${n}"><span class="mode-icon">${'👤'.repeat(n)}</span>${t('coop')} · ${n} ${t('players')}</button>`).join('')}
         </div>
-        <label class="row center"><input type="checkbox" id="menu-bots" checked> ${t('botAllies')}</label>
+        <label class="row center bots-toggle"><input type="checkbox" id="menu-bots" checked> 🤖 ${t('botAllies')}</label>
         <h4>${t('savesTitle')}</h4>
+        <div class="slots">
         ${SLOTS.map((sl) => slotRow(sl, `${t('slot')} ${sl}`)).join('')}
         ${slotRow(AUTOSAVE, t('autosave'))}
+        </div>
         <div class="row center wrap" style="margin-top:10px">
           ${this.gameStarted ? `<button class="chip" data-act="exportgame">⬇ ${t('exportJson')}</button>` : ''}
           <button class="chip" data-act="importgame">⬆ ${t('importJson')}</button>
@@ -459,7 +462,8 @@ export class UI {
 
   private infoHtml(key: InfoKey): string {
     const s = this.getState();
-    const rows = (pairs: [string, string][]) => `<table class="kv">${pairs.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table>`;
+    const rows = (pairs: [string, string][]) => `<div class="stat-grid">${pairs.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('')}</div>`;
+    const list = (pairs: [string, string][]) => `<table class="kv">${pairs.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table>`;
     const bName = (uid: string) => {
       const b = s.buildings.find((x) => x.uid === uid);
       return b ? `${t('b.' + b.type)} <span class="muted">· ${t('s.' + b.sector)}</span>` : uid;
@@ -490,8 +494,8 @@ export class UI {
         [t('info.generated'), r0(en.generated).toString()],
         [t('info.consumed'), r0(en.consumed).toString()],
         [t('info.efficiency'), `${Math.round(en.ratio * 100)}%`],
-      ]) + `<h4>${t('info.sources')}</h4>` + rows(en.sources.map((x) => [x.label === 'base' ? t('info.baseGrid') : bName(x.label), `+${x.value.toFixed(1)}`]))
-        + `<h4>${t('info.consumers')}</h4>` + (en.consumers.length ? rows(en.consumers.map((x) => [bName(x.label), `−${x.value.toFixed(0)}`])) : `<p class="muted">${t('info.none')}</p>`);
+      ]) + `<h4>${t('info.sources')}</h4>` + list(en.sources.map((x) => [x.label === 'base' ? t('info.baseGrid') : bName(x.label), `+${x.value.toFixed(1)}`]))
+        + `<h4>${t('info.consumers')}</h4>` + (en.consumers.length ? list(en.consumers.map((x) => [bName(x.label), `−${x.value.toFixed(0)}`])) : `<p class="muted">${t('info.none')}</p>`);
     } else if (key === 'population') {
       const ppl = s.people;
       const next = nextFlightIn(s);
@@ -522,11 +526,12 @@ export class UI {
         [t('collapses'), String(s.metrics.collapses)],
       ]);
     }
+    const icon = { wave: '⏱', materials: '🧱', energy: '⚡', population: '👷', stability: '🛡' }[key];
     return `<div class="card info">
-      <div class="row between"><h2>${t(`info.${key}.title`)}</h2><button class="x" data-act="close">✕</button></div>
-      <p>${t(`info.${key}.body`)}</p>
+      <header class="modal-head"><span class="modal-icon">${icon}</span><h2>${t(`info.${key}.title`)}</h2><button class="x" data-act="close" aria-label="✕">✕</button></header>
+      <p class="lead">${t(`info.${key}.body`)}</p>
       ${detail}
-      <div class="row center"><button class="big resume" data-act="close">▶ ${t('resume')}</button></div>
+      <footer class="modal-foot"><button class="big resume" data-act="close">▶ ${t('resume')}</button></footer>
     </div>`;
   }
 
@@ -540,119 +545,144 @@ export class UI {
     const after = r.after ?? r.before;
     const delta = after.index - r.before.index;
     const blocked = r.structures.hpRaw > 0 ? Math.round((1 - r.structures.hpDealt / r.structures.hpRaw) * 100) : 100;
-    const tile = (v: string, l: string, cls = '') => `<div class="tile ${cls}"><b>${v}</b><span>${l}</span></div>`;
+    const lost = r.structures.destroyed.length;
+    const kpi = (icon: string, v: string, l: string, cls = '') =>
+      `<div class="kpi ${cls}"><span class="kpi-icon">${icon}</span><b>${v}</b><span>${l}</span></div>`;
+    const panel = (title: string, body: string, cls = '') => `<section class="dpanel ${cls}"><h4>${title}</h4>${body}</section>`;
 
+    // People at the moment of the strike
     const parts: [keyof typeof PEOPLE_COLORS, number][] = [
       ['sheltered', ppl.sheltered], ['inBuildings', ppl.inBuildings], ['moving', ppl.moving], ['open', ppl.open],
     ];
     const total = Math.max(1, ppl.total);
     const stack = `<div class="stack">${parts.filter(([, n]) => n > 0).map(([k, n]) =>
       `<div style="flex:${n / total};background:${PEOPLE_COLORS[k]}" title="${t('report.' + k)}: ${n}"></div>`).join('')}</div>
-      <div class="legend">${parts.map(([k, n]) => `<span><i style="background:${PEOPLE_COLORS[k]}"></i>${t('report.' + k)} <b>${n}</b></span>`).join('')}</div>`;
+      <div class="legend">${parts.map(([k, n]) => `<span class="${n ? '' : 'dim'}"><i style="background:${PEOPLE_COLORS[k]}"></i>${t('report.' + k)} <b>${n}</b></span>`).join('')}</div>`;
+    const leadTxt = r.manual ? t('report.manual')
+      : r.leadTimeSec === null ? t('report.noWarning') : `${r0(r.leadTimeSec)}s · ${t('warningLevel')} ${r.warningLevel}`;
+    const coverTxt = r.coverLeadSec === null ? t('report.notOrdered') : `${r0(r.coverLeadSec)}s ${t('report.beforeStrike')}`;
+    const fact = (k: string, v: string, cls = '') => `<div class="fact"><span>${k}</span><b class="${cls}">${v}</b></div>`;
+    const people = stack + `<div class="facts">
+      ${fact(t('report.leadTime'), leadTxt, r.leadTimeSec === null ? 'bad' : '')}
+      ${fact(t('report.coverLead'), coverTxt, r.coverLeadSec === null ? 'warn' : '')}
+      ${fact(t('report.healed'), String(ppl.healed))}
+    </div>`;
 
+    // What absorbed the damage: the damage taken first, then what helped (biggest first); zero rows folded into one line
     const mit = r.mitigation;
-    const mitRows: [string, number][] = [
+    const mitRows: [string, number][] = ([
       [t('mit.defense'), mit.defense], [t('mit.sewer'), mit.sewer ?? 0], [t('mit.warning'), mit.warning], [t('mit.tech'), mit.tech],
       [t('mit.engineering'), mit.engineering], [t('mit.climate'), mit.climate],
-    ];
+    ] as [string, number][]).sort((x, y) => y[1] - x[1]);
+    const helped = mitRows.filter(([, v]) => r0(v) > 0);
+    const idle = mitRows.filter(([, v]) => r0(v) <= 0).map(([l]) => l);
     const mitMax = Math.max(1, r.structures.hpRaw);
-    const bar = (label: string, v: number, cls = '') => `<div class="hbar-row"><span>${label}</span><div class="hbar ${cls}"><div style="width:${(v / mitMax) * 100}%"></div></div><b>${r0(v)}</b></div>`;
-    const mitBars = bar(t('report.dealt'), r.structures.hpDealt, 'taken') + mitRows.map(([l, v]) => bar(l, v)).join('');
+    const bar = (label: string, v: number, cls = '') => `<div class="hbar-row ${cls}"><span>${label}</span><div class="hbar"><div style="width:${Math.max(1, (v / mitMax) * 100)}%"></div></div><b>${r0(v)}</b></div>`;
+    const destroyed = lost ? r.structures.destroyed.map((b) => t('b.' + b)).join(', ') : t('info.none');
+    const damage = `<div class="muted small">${t('report.potential')}: <b>${r0(r.structures.hpRaw)} ${t('hp')}</b></div>`
+      + bar(t('report.dealt'), r.structures.hpDealt, 'taken') + helped.map(([l, v]) => bar(l, v)).join('')
+      + (idle.length ? `<div class="muted small unused">${t('report.unused')}: ${idle.join(', ')}</div>` : '')
+      + `<div class="facts">${fact(t('report.damaged'), `${r.structures.damaged}/${r.structures.count}`)}${fact(t('report.destroyed'), destroyed, lost ? 'bad' : '')}</div>`;
 
-    const leadTxt = r.manual ? t('report.manual')
-      : r.leadTimeSec === null ? t('report.noWarning') : `${r0(r.leadTimeSec)}s (${t('warningLevel')} ${r.warningLevel})`;
-    const coverTxt = r.coverLeadSec === null ? t('report.notOrdered') : `${r0(r.coverLeadSec)}s ${t('report.beforeStrike')}`;
-    const destroyed = r.structures.destroyed.length ? r.structures.destroyed.map((b) => t('b.' + b)).join(', ') : t('info.none');
+    // Resources: lost vs protected, as one split bar each
+    const split = (label: string, lostV: number, savedV: number, unit: string, digits = 0) => {
+      const sum = lostV + savedV;
+      const lp = sum > 0 ? (lostV / sum) * 100 : 0;
+      return `<div class="split"><div class="split-head"><span>${label}</span><span class="muted small">
+          <b class="bad">${lostV.toFixed(digits)}${unit}</b> ${t('report.lost')} · <b class="good">${savedV.toFixed(digits)}${unit}</b> ${t('report.saved')}</span></div>
+        <div class="split-bar">${sum > 0 ? `<div class="sb-lost" style="flex:${lp}"></div><div class="sb-saved" style="flex:${100 - lp}"></div>` : '<div class="sb-none"></div>'}</div></div>`;
+    };
+    const resources = split(`🧱 ${t('materials')}`, r.resources.materialsLost, r.resources.materialsProtected, '')
+      + split(`🛡 ${t('stability')}`, r.resources.stabilityLost, r.resources.stabilityMitigated, '%', 1);
+
+    // City before → after
     const cmp = (label: string, a: number, b: number, digits = 0) => {
       const d = b - a;
-      return `<tr><td>${label}</td><td>${a.toFixed(digits)}</td><td>→ ${b.toFixed(digits)}</td><td class="${d > 0 ? 'good' : d < 0 ? 'bad' : 'muted'}">${d > 0 ? '+' : ''}${d.toFixed(digits)}</td></tr>`;
+      const cls = d > 0 ? 'up' : d < 0 ? 'down' : 'flat';
+      return `<div class="cmp-row"><span>${label}</span><span class="muted">${a.toFixed(digits)}</span><span>→</span><b>${b.toFixed(digits)}</b>
+        <span class="pill ${cls}">${d > 0 ? '▲ ' : d < 0 ? '▼ ' : ''}${d === 0 ? '=' : Math.abs(d).toFixed(digits)}</span></div>`;
     };
+    const city = `<div class="prosp"><b>${after.index}</b><span class="pill ${delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat'}">${delta > 0 ? '▲' : delta < 0 ? '▼' : '='} ${Math.abs(delta)}</span>
+        <span class="muted small">${t('report.prosperity')} · ${t('report.vsBefore')}</span></div>
+      ${cmp(`👷 ${t('population')}`, r.before.pop, after.pop)}
+      ${cmp(`🏗 ${t('report.buildings')}`, r.before.buildings, after.buildings)}
+      ${cmp(`🔬 ${t('report.techs')}`, r.before.techs, after.techs)}
+      ${cmp(`🧱 ${t('report.income')} /min`, r.before.incomePerMin, after.incomePerMin, 1)}
+      ${cmp(`🛡 ${t('stability')}`, r.before.stability, after.stability)}`;
 
-    return `<div class="card report">
-      <div class="report-head">
-        <div>
-          <div class="muted">${t('report.title')} · ${t('wave')} ${r.wave}</div>
-          <h2 class="danger">${eventNames(r)}</h2>
+    const tips = `<ul class="tips">${r.tips.map((tip) => `<li>${esc(tipText(tip))}</li>`).join('')}</ul>`;
+    const charts = s.reports.length > 1 ? this.trendCharts(s.reports, r.id) : '';
+
+    return `<div class="card report dash">
+      <header class="dash-head">
+        <div class="dash-title">
+          <span class="eyebrow">${t('report.title')} · ${t('wave')} ${r.wave}</span>
+          <h2>${eventNames(r)}</h2>
         </div>
-        <div class="grade g-${r.grade}" title="${t('report.score')}"><b>${r.grade}</b><span>${r.score}/100</span></div>
+        <div class="dash-actions">
+          <button class="chip" data-act="share:${r.id}">📤 ${t('report.share')}</button>
+          <button class="chip" data-act="download:${r.id}">⬇ ${t('report.download')}</button>
+        </div>
+        <div class="grade-ring g-${r.grade}" style="--p:${r.score}" title="${t('report.score')}"><div><b>${r.grade}</b><span>${r.score}/100</span></div></div>
+      </header>
+      <div class="kpis">
+        ${kpi('🛡', `${ppl.sheltered}<small>/${ppl.total}</small>`, t('report.sheltered'), ppl.sheltered === ppl.total ? 'ok' : 'warn')}
+        ${kpi('✚', String(ppl.injured), t('report.injured'), ppl.injured ? 'warn' : 'ok')}
+        ${kpi('✝', String(ppl.killed), t('report.killed'), ppl.killed ? 'bad' : 'ok')}
+        ${kpi('🏚', String(lost), t('report.destroyed'), lost ? 'bad' : 'ok')}
+        ${kpi('◎', `${blocked}%`, t('report.damageBlocked'), blocked >= 50 ? 'ok' : blocked >= 25 ? 'warn' : 'bad')}
+        ${kpi('📡', r.leadTimeSec === null ? '—' : `${r0(r.leadTimeSec)}s`, t('report.leadTime'), r.leadTimeSec === null ? 'bad' : 'ok')}
       </div>
-      <div class="tiles">
-        ${tile(`${ppl.sheltered}/${ppl.total}`, t('report.sheltered'))}
-        ${tile(String(ppl.injured), t('report.injured'), ppl.injured ? 'warn' : '')}
-        ${tile(String(ppl.killed), t('report.killed'), ppl.killed ? 'bad' : '')}
-        ${tile(String(r.structures.destroyed.length), t('report.destroyed'), r.structures.destroyed.length ? 'bad' : '')}
-        ${tile(`${blocked}%`, t('report.damageBlocked'))}
-        ${tile(r.leadTimeSec === null ? '—' : `${r0(r.leadTimeSec)}s`, t('report.leadTime'))}
+      <div class="dash-grid">
+        ${panel(t('report.atStrike'), people)}
+        ${panel(t('report.mitigation'), damage)}
+        ${panel(t('report.resources'), resources)}
+        ${panel(t('report.city'), city)}
+        ${charts ? panel(t('report.trends'), `<div class="charts">${charts}</div>`, 'span2') : ''}
+        ${panel(t('report.lessons'), tips, charts ? 'span3' : 'span2')}
       </div>
-
-      <h4>${t('report.atStrike')}</h4>
-      ${stack}
-      <table class="kv">
-        <tr><td>${t('report.leadTime')}</td><td>${leadTxt}</td></tr>
-        <tr><td>${t('report.coverLead')}</td><td>${coverTxt}</td></tr>
-        <tr><td>${t('report.healed')}</td><td>${ppl.healed}</td></tr>
-      </table>
-
-      <h4>${t('report.mitigation')} <span class="muted">· ${t('report.potential')} ${r0(r.structures.hpRaw)} ${t('hp')}</span></h4>
-      ${mitBars}
-      <table class="kv">
-        <tr><td>${t('report.damaged')}</td><td>${r.structures.damaged}/${r.structures.count}</td></tr>
-        <tr><td>${t('report.destroyed')}</td><td>${destroyed}</td></tr>
-      </table>
-
-      <h4>${t('report.resources')}</h4>
-      <table class="kv">
-        <tr><td>${t('report.materialsLost')}</td><td>${r0(r.resources.materialsLost)}</td></tr>
-        <tr><td>${t('report.materialsProtected')}</td><td>${r0(r.resources.materialsProtected)}</td></tr>
-        <tr><td>${t('report.stabilityLost')}</td><td>${r.resources.stabilityLost.toFixed(1)}%</td></tr>
-        <tr><td>${t('report.stabilityMitigated')}</td><td>${r.resources.stabilityMitigated.toFixed(1)}%</td></tr>
-      </table>
-
-      <h4>${t('report.prosperity')}: <b class="big-num">${after.index}</b> <span class="${delta >= 0 ? 'good' : 'bad'}">${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)}</span> <span class="muted">${t('report.vsBefore')}</span></h4>
-      <table class="cmp">
-        ${cmp(t('population'), r.before.pop, after.pop)}
-        ${cmp(t('report.buildings'), r.before.buildings, after.buildings)}
-        ${cmp(t('report.techs'), r.before.techs, after.techs)}
-        ${cmp(`${t('report.income')} 🧱/min`, r.before.incomePerMin, after.incomePerMin, 1)}
-        ${cmp(t('stability'), r.before.stability, after.stability)}
-      </table>
-      ${s.reports.length > 1 ? `<div class="charts">${this.trendCharts(s.reports)}</div>` : ''}
-
-      <h4>${t('report.lessons')}</h4>
-      <ul class="tips">${r.tips.map((tip) => `<li>${esc(tipText(tip))}</li>`).join('')}</ul>
-
-      <div class="row wrap center report-actions">
-        <button class="chip" data-act="share:${r.id}">📤 ${t('report.share')}</button>
-        <button class="chip" data-act="download:${r.id}">⬇ ${t('report.download')}</button>
+      <footer class="dash-foot">
         <button class="big resume" data-act="close">▶ ${t('report.continue')}</button>
-      </div>
+      </footer>
     </div>`;
   }
 
-  /** Two small single-series charts: prosperity index (line) and casualties (bars) per event. */
-  private trendCharts(reports: Report[]): string {
+  /** Two small single-series charts per event: prosperity index (line) and casualties (bars). The open report is highlighted. */
+  private trendCharts(reports: Report[], current: number): string {
     const list = reports.slice(-12);
-    const W = 300, H = 90, pad = 8;
-    const xs = (i: number) => pad + (i / Math.max(1, list.length - 1)) * (W - pad * 2);
+    const W = 320, H = 120, padX = 12, top = 16, bottom = 20;
+    const plotH = H - top - bottom;
+    const xs = (i: number) => padX + (list.length === 1 ? 0.5 : i / (list.length - 1)) * (W - padX * 2);
     const prosp = list.map((r) => (r.after ?? r.before).index);
     const pMin = Math.min(...prosp), pMax = Math.max(...prosp);
-    const py = (v: number) => H - pad - ((v - pMin) / Math.max(1, pMax - pMin)) * (H - pad * 2);
+    const py = (v: number) => top + plotH - ((v - pMin) / Math.max(1, pMax - pMin)) * plotH;
     const line = prosp.map((v, i) => `${i ? 'L' : 'M'}${xs(i).toFixed(1)},${py(v).toFixed(1)}`).join(' ');
-    const dots = prosp.map((v, i) => `<g><circle cx="${xs(i)}" cy="${py(v)}" r="4" fill="#4ee1c1" stroke="#171b22" stroke-width="2"/>
-      <circle cx="${xs(i)}" cy="${py(v)}" r="11" fill="transparent"><title>${t('wave')} ${list[i].wave}: ${v}</title></circle></g>`).join('');
+    const area = `${line} L${xs(list.length - 1).toFixed(1)},${top + plotH} L${xs(0).toFixed(1)},${top + plotH} Z`;
+    const xLabel = (x: number, r: Report) => `<text x="${x}" y="${H - 5}" class="ax-label ${r.id === current ? 'cur' : ''}">${r.wave}</text>`;
+    const dots = prosp.map((v, i) => {
+      const cur = list[i].id === current;
+      return `<g>${cur ? `<text x="${xs(i)}" y="${py(v) - 9}" class="val-label">${v}</text>` : ''}
+        <circle cx="${xs(i)}" cy="${py(v)}" r="${cur ? 5 : 4}" fill="#4ee1c1" stroke="#1a2029" stroke-width="2"/>
+        <circle cx="${xs(i)}" cy="${py(v)}" r="12" fill="transparent"><title>${t('wave')} ${list[i].wave}: ${v}</title></circle>${xLabel(xs(i), list[i])}</g>`;
+    }).join('');
     const cas = list.map((r) => r.people.injured + r.people.killed);
     const cMax = Math.max(1, ...cas);
-    const bw = (W - pad * 2) / list.length;
+    const bw = (W - padX * 2) / list.length;
     const bars = cas.map((v, i) => {
-      const h = Math.max(2, (v / cMax) * (H - pad * 2));
-      return `<g><rect x="${pad + i * bw + 1}" y="${H - pad - h}" width="${Math.max(2, bw - 2)}" height="${h}" rx="3" fill="#ff8a7a"/>
-        <rect x="${pad + i * bw}" y="0" width="${bw}" height="${H}" fill="transparent"><title>${t('wave')} ${list[i].wave}: ${list[i].people.injured} ${t('report.injured')}, ${list[i].people.killed} ${t('report.killed')}</title></rect></g>`;
+      const h = v ? Math.max(3, (v / cMax) * plotH) : 0;
+      const x = padX + i * bw;
+      const cur = list[i].id === current;
+      return `<g>${h ? `<rect x="${x + 2}" y="${top + plotH - h}" width="${Math.max(3, bw - 4)}" height="${h}" rx="3" fill="#ff8a7a" opacity="${cur ? 1 : 0.65}"/>` : ''}
+        ${cur || v === cMax ? `<text x="${x + bw / 2}" y="${top + plotH - h - 4}" class="val-label">${v}</text>` : ''}
+        <rect x="${x}" y="0" width="${bw}" height="${H}" fill="transparent"><title>${t('wave')} ${list[i].wave}: ${list[i].people.injured} ${t('report.injured')}, ${list[i].people.killed} ${t('report.killed')}</title></rect>
+        ${xLabel(x + bw / 2, list[i])}</g>`;
     }).join('');
+    const base = `<line x1="${padX}" x2="${W - padX}" y1="${top + plotH}" y2="${top + plotH}" class="axis"/>`;
     return `<figure><figcaption>${t('report.trend')}</figcaption>
-        <svg viewBox="0 0 ${W} ${H}" class="chart"><line x1="${pad}" x2="${W - pad}" y1="${H - pad}" y2="${H - pad}" class="axis"/>
+        <svg viewBox="0 0 ${W} ${H}" class="chart">${base}<path d="${area}" fill="#4ee1c1" opacity="0.12"/>
         <path d="${line}" fill="none" stroke="#4ee1c1" stroke-width="2" stroke-linejoin="round"/>${dots}</svg></figure>
       <figure><figcaption>${t('report.casualties')}</figcaption>
-        <svg viewBox="0 0 ${W} ${H}" class="chart"><line x1="${pad}" x2="${W - pad}" y1="${H - pad}" y2="${H - pad}" class="axis"/>${bars}</svg></figure>`;
+        <svg viewBox="0 0 ${W} ${H}" class="chart">${base}${bars}</svg></figure>`;
   }
 
   // ── Panels ────────────────────────────────────────────────────────────────
@@ -804,7 +834,7 @@ export class UI {
         <span class="grade-s g-${r.grade}">${r.grade}</span>
         <span class="name">${t('wave')} ${r.wave} · ${eventNames(r)}<small>✚ ${r.people.injured} · ✝ ${r.people.killed} · 🏚 ${r.structures.destroyed.length} · ${t('report.prosperity')} ${(r.after ?? r.before).index}</small></span>
       </button>`).join('');
-    return `${s.reports.length > 1 ? `<div class="charts">${this.trendCharts(s.reports)}</div>` : ''}<div class="blist">${list}</div>`;
+    return `${s.reports.length > 1 ? `<div class="charts side">${this.trendCharts(s.reports, s.reports[s.reports.length - 1].id)}</div>` : ''}<div class="blist">${list}</div>`;
   }
 
   private logPanel(s: GameState): string {
