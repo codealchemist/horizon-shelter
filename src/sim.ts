@@ -1,10 +1,10 @@
 import {
-  BUNKER, BUILDINGS, BuildingType, DEFECT_TYPES, DEFECTS, DEFENSE, DISASTER_DEFS, DisasterId, IMPACT, INJURY, PEOPLE, PHASES, PRODUCTION,
-  SECTOR_RECTS, SectorId, TECH_EFFECTS, TECHS, TechId, WARNING, waveDuration,
+  BUNKER, BUILDINGS, BuildingType, DEFECT_TYPES, DEFECTS, DISASTER_DEFS, DisasterId, IMPACT, INJURY, PEOPLE, PHASES, PRODUCTION,
+  SectorId, TECH_EFFECTS, TECHS, TechId, WARNING, waveDuration,
 } from './config';
 import { t } from './i18n';
 import {
-  assignJob, coverageAt, defenseRadius, evacuate, injure, syncBuildings, trimCrew, updateAirport, updatePeople,
+  assignJob, coverageAt, evacuate, injure, syncBuildings, trimCrew, updateAirport, updatePeople,
 } from './people';
 import { finalizeReport, startReport } from './report';
 import {
@@ -103,6 +103,7 @@ export function worksSpeed(s: GameState): number {
   m *= 1 + operational(s, 'engineering').reduce(
     (a, h) => a + (PRODUCTION.engineeringSpeedPerHub * Math.min(1, h.output) + h.output * PRODUCTION.engineeringSpeedPerWorker) * ratio, 0);
   if (hasTech(s, 'eng_2')) m *= 1 + TECH_EFFECTS.eng2SpeedBonus;
+  if (s.shelter.inRecoveryMode) m *= PRODUCTION.recoveryWorksSpeed; // everyone pulls together to rebuild
   return m;
 }
 
@@ -217,6 +218,7 @@ function beginImpact(s: GameState, events: DisasterId[], manual: boolean) {
 }
 
 function endImpact(s: GameState) {
+  s.shelter.collapsedThisImpact = false;
   log(s, t('impactEnd'), 'good');
   if (s.activeReport) {
     finalizeReport(s, s.activeReport);
@@ -227,13 +229,6 @@ function endImpact(s: GameState) {
 
 // ── Impact resolution ───────────────────────────────────────────────────────
 
-function rectsIntersectCircle(sector: SectorId, cx: number, cy: number, r: number) {
-  return SECTOR_RECTS[sector].some((rc) => {
-    const nx = Math.max(rc.x, Math.min(cx, rc.x + rc.w));
-    const ny = Math.max(rc.y, Math.min(cy, rc.y + rc.h));
-    return Math.hypot(nx - cx, ny - cy) <= r;
-  });
-}
 
 /** Apply one pulse of damage representing `share` of the full impact. */
 function impactPulse(s: GameState, events: DisasterId[], share: number) {
@@ -251,6 +246,7 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
     const def = DISASTER_DEFS[e];
     const climate = def.climate && hasTech(s, 'pwr_2') ? TECH_EFFECTS.pwr2ClimateReduction : 0;
     const flood = e === 'flood';
+    let evRaw = 0, evHit = 0; // this event's potential vs actual building damage (before warning)
     const guard = flood ? sewerGuard(s) : 0;                       // sewers only help against floods
     const domes = (x: number, y: number) => (flood ? 0 : coverageAt(s, x, y, ratio)); // domes don't stop water
     const factorAt = (sector: SectorId) => {
@@ -274,6 +270,7 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
       const d4 = d3 * (1 - hubs);
       const d5 = d4 * (1 - warn);
       mitigated += d0 - d5;
+      evRaw += d0; evHit += d4;
       b.hp -= d5;
       if (report) {
         report.structures.hpRaw += d0;
@@ -288,14 +285,13 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
       }
     }
 
-    // Stability: defenses covering any part of a target sector soften the shock.
-    const covering = flood ? 0 : standing(s, 'defense').filter((d) => isActive(d) && def.sectors.some((sec) => {
-      const pl = plotOf(d);
-      return rectsIntersectCircle(sec, pl.x, pl.y, defenseRadius(d));
-    })).length;
-    const stabDef = Math.min(DEFENSE.stabilityCap, covering * DEFENSE.stabilityPerDefense);
-    const rawStab = def.stability * pulse * th;
-    const stab = rawStab * (1 - climate) * (1 - guard) * (1 - stabDef) * (1 - warn);
+    // Stability: a fixed shock, plus a part that follows the harm actually done to the city.
+    // Whatever kept damage off the buildings (domes, sewers, climate tech, foundations, hubs) also
+    // keeps people calm. With nothing to hit, the climate/sewer reductions apply directly.
+    const harm = evRaw > 0 ? evHit / evRaw : (1 - climate) * (1 - guard);
+    const rawStab = def.stability * pulse * Math.sqrt(th); // morale shock grows slower than physical damage
+    const fixed = IMPACT.stabilityFixedShare;
+    const stab = rawStab * (fixed + (1 - fixed) * harm) * (1 - warn);
     s.resources.stability -= stab;
     if (report) { report.resources.stabilityLost += stab; report.resources.stabilityMitigated += rawStab - stab; }
 
@@ -346,34 +342,60 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
 
 // ── Collapse ────────────────────────────────────────────────────────────────
 
-export function collapse(s: GameState) {
-  if (s.shelter.collapseGrace > 0) { s.resources.stability = Math.max(1, s.resources.stability); return; }
-  s.buildings = s.buildings.filter((b) => b.type === 'main_shelter');
-  const shelter = s.buildings[0];
-  // Everyone inside a shelter survives; people caught outside may not. The survivor core is guaranteed.
-  const safe = (p: Person) => p.inside === 'shelter';
-  const ranked = [...s.people].sort((a, b) => Number(safe(b)) - Number(safe(a)) || Number(a.injured) - Number(b.injured));
-  const survivors = ranked.filter((p, i) => i < s.shelter.minSurvivors || safe(p) || Math.random() < PRODUCTION.collapseExposedSurvival);
-  const lost = s.people.length - survivors.length;
-  s.metrics.deaths += lost;
-  if (s.activeReport) s.activeReport.people.killed += lost;
-  const pl = plotOf(shelter);
-  for (const p of survivors) {
-    Object.assign(p, {
-      job: null, dest: { kind: 'loiter', uid: null }, at: null, inside: null,
-      x: pl.x + (Math.random() - 0.5) * 80, y: pl.y + 60, injured: false, injuredFor: 0, heal: 0, bleedChecked: false, enterT: 0,
-      home: null, resting: false, offShift: false, idleH: 0, leaving: false,
-    });
+/**
+ * The city breaks down where the disaster is hitting. Only the struck sectors fall, and even there a
+ * building survives if a working defense dome covers it (domes can't stop floods; sewers give a flood
+ * survival chance). Other sectors, techs, research progress and stored Materials are kept.
+ * Only one collapse per strike, then a grace period.
+ */
+export function collapse(s: GameState, everywhere = false) {
+  const impactOn = activeEvents(s).length > 0;
+  if (s.shelter.collapseGrace > 0 || (impactOn && s.shelter.collapsedThisImpact)) {
+    s.resources.stability = Math.max(1, s.resources.stability);
+    return;
   }
-  s.airport.nextAt = null;
-  s.people = survivors;
-  s.resources.materials = Math.max(PRODUCTION.recoveryMaterialCushion, Math.min(s.resources.materials, materialCap(s)));
-  s.resources.stability = PRODUCTION.recoveryStabilityAfterCollapse;
-  s.activeResearch = null;
+  const events = activeEvents(s);
+  const ratio = energy(s).ratio;
+  const guard = sewerGuard(s);
+  // Outside a strike (stability lost to accidents and unrest) nothing physical falls, unless forced from Debug.
+  const hitSectors = new Set<SectorId>(everywhere
+    ? s.buildings.map((b) => b.sector)
+    : events.flatMap((e) => DISASTER_DEFS[e].sectors.filter((sec) => !(e === 'flood' && sec === 'center'))));
+  const falls = (b: Building) => {
+    if (b.type === 'main_shelter' || !hitSectors.has(b.sector)) return false;
+    const pl = plotOf(b);
+    const evs = everywhere ? ['earthquake' as DisasterId] : events.filter((e) => DISASTER_DEFS[e].sectors.includes(b.sector));
+    const domed = coverageAt(s, pl.x, pl.y, ratio) > 0;
+    if (evs.some((e) => e !== 'flood') && !domed) return true;
+    if (evs.includes('flood') && Math.random() >= guard) return true;
+    return false;
+  };
+  const lostB = s.buildings.filter(falls);
+  let salvage = 0;
+  for (const b of lostB) {
+    evacuate(s, b, s.activeReport);
+    salvage += buildCost(s, b.type) * PRODUCTION.collapseSalvage * b.progress;
+    if (s.activeReport) s.activeReport.structures.destroyed.push(b.type);
+  }
+  s.buildings = s.buildings.filter((b) => !lostB.includes(b));
+
+  // People caught outside a shelter in a struck sector may not make it. The survivor core is guaranteed.
+  const exposed = (p: Person) => p.inside !== 'shelter' && hitSectors.has(sectorAt(p.x, p.y));
+  const ranked = [...s.people].sort((a, b) => Number(exposed(a)) - Number(exposed(b)));
+  const survivors = ranked.filter((p, i) => i < s.shelter.minSurvivors || !exposed(p) || Math.random() < PRODUCTION.collapseExposedSurvival);
+  const lostP = s.people.length - survivors.length;
+  s.metrics.deaths += lostP;
+  if (s.activeReport) s.activeReport.people.killed += lostP;
+  s.people = s.people.filter((p) => survivors.includes(p));
+
+  s.resources.materials = Math.min(materialCap(s), Math.max(PRODUCTION.recoveryMaterialCushion, s.resources.materials + salvage));
+  s.resources.stability = Math.max(s.resources.stability, PRODUCTION.recoveryStabilityAfterCollapse);
   s.shelter.inRecoveryMode = true;
   s.shelter.collapseGrace = PRODUCTION.collapseGraceSec;
+  if (impactOn) s.shelter.collapsedThisImpact = true;
   s.metrics.collapses++;
-  log(s, t('collapse'), 'bad');
+  const where = [...hitSectors].map((x) => t('s.' + x)).join(', ');
+  log(s, `${t('collapse')}${where ? ` — ${where}: ${lostB.length} ${t('collapseLost')}` : ''}`, 'bad');
 }
 
 // ── Defects ─────────────────────────────────────────────────────────────────
@@ -545,7 +567,8 @@ function economy(s: GameState, dt: number) {
   const housing = operational(s, 'housing').filter((h) => s.people.some((p) => p.home === h.uid)).length;
   const eng3 = hasTech(s, 'eng_3') ? TECH_EFFECTS.eng3RecoveryMultiplier : 1;
   if (activeEvents(s).length === 0) {
-    const regen = (PRODUCTION.stabilityRegenPerSec + housing * PRODUCTION.housingRegenPerSec) * eng3;
+    const regen = (PRODUCTION.stabilityRegenPerSec + housing * PRODUCTION.housingRegenPerSec) * eng3
+      * (s.shelter.inRecoveryMode ? PRODUCTION.recoveryStabilityRegen : 1);
     s.resources.stability = Math.min(100, s.resources.stability + regen * (ratio < 0.7 ? 0.5 : 1) * dt);
   }
 

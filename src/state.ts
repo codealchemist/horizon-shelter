@@ -135,6 +135,8 @@ export interface GameState {
     inRecoveryMode: boolean;
     regroupCooldown: number;
     collapseGrace: number;
+    /** A collapse already happened during the current strike (only one per strike). */
+    collapsedThisImpact: boolean;
   };
   /** Take-cover order: everyone heads to the nearest shelter with room. */
   cover: boolean;
@@ -231,7 +233,7 @@ export function createState(playersCount: number, botAllies = true): GameState {
       baseEnergy: START.baseEnergy,
       stability: START.stability,
     },
-    shelter: { minSurvivors: playersCount, inRecoveryMode: false, regroupCooldown: 0, collapseGrace: 0 },
+    shelter: { minSurvivors: playersCount, inRecoveryMode: false, regroupCooldown: 0, collapseGrace: 0, collapsedThisImpact: false },
     cover: false,
     coverOrderedAt: null,
     unlockedTechs: [],

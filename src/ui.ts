@@ -300,7 +300,7 @@ export class UI {
       case 'warn': s.forcedWarning = arg === 'auto' ? null : +arg; break;
       case 'players': s.playersCount = +arg; s.mode = +arg > 1 ? 'coop' : 'solo'; s.shelter.minSurvivors = +arg; break;
       case 'bots': s.botAllies = !s.botAllies; break;
-      case 'collapse': collapse(s); break;
+      case 'collapse': collapse(s, true); break;
       case 'addmat': s.resources.materials = Math.min(materialCap(s), s.resources.materials + 100); break;
       case 'addenergy': s.resources.baseEnergy += 25; break;
       case 'addpop': for (let i = 0; i < 3; i++) addPerson(s); break;

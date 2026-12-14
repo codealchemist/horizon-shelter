@@ -139,9 +139,15 @@ export const PRODUCTION = {
   recoverySurvivorSec: 60,
   recoveryMaterialCushion: 65,    // [GDD]
   recoveryStabilityAfterCollapse: 35,
+  /** Materials salvaged from each building lost in a collapse (fraction of its cost). */
+  collapseSalvage: 0.25,
+  /** Construction and repair speed multiplier while in recovery mode. */
+  recoveryWorksSpeed: 1.5,
+  /** Stability regen multiplier while in recovery mode. */
+  recoveryStabilityRegen: 2,
   /** After a collapse, stability cannot trigger another one for this long. */
   collapseGraceSec: 90,
-  /** On collapse, people outside any shelter survive with this chance (sheltered people always survive). */
+  /** On collapse, people outside a shelter in a struck sector survive with this chance (everyone else is safe). */
   collapseExposedSurvival: 0.4,
   regroupStability: 15,           // [GDD] +15% stability action
   regroupCooldownSec: 30,
@@ -217,6 +223,8 @@ export const IMPACT = {
   engineeringReductionPerHub: 0.05,
   /** Per-event damage multiplier when several disasters combine (waves 7+). */
   combinedEventFactor: 0.7,
+  /** Share of a disaster's stability drain that always applies; the rest scales with the building damage it actually did. */
+  stabilityFixedShare: 0.25,
 };
 
 // ── Map layout ──────────────────────────────────────────────────────────────
@@ -351,8 +359,6 @@ export const AIRPORT = {
 export const DEFENSE = {
   radius: 300,
   perimeterRadiusBonus: 0.2,  // [GDD] perimeter defenses are stronger: bigger area
-  reductionPerDefense: 0.2,   // damage & injury reduction for anything under the dome (not floods)
-  reductionCap: 0.65,
-  stabilityPerDefense: 0.04,  // per staffed defense covering part of a target sector
-  stabilityCap: 0.3,
+  reductionPerDefense: 0.35,  // damage & injury reduction for anything under the dome (not floods)
+  reductionCap: 0.8,
 };

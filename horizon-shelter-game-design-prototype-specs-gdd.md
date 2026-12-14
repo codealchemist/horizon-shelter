@@ -39,7 +39,7 @@ Each wave lasts **10 to 15 minutes** of continuous game time (with no forced pau
 | **Materials** | `120` solo (`+45` per extra co-op player) | `200` base (`+150` per active Fortified Warehouse) | Construct buildings, walls/levees, research techs, and repair damage. | Destroyed/flooded extractors, lack of workers, or exposed stock lost in floods/meteors. |
 | **Energy** | `15` base generation | Dynamic (`Generated - Consumed`) | Power extractors at full speed, engineering workshops, defenses, and detection stations. | Power outages from storms, destroyed generators, or over-expansion without backup. |
 | **Population (Operatives)** | `6` solo (`+2` per extra co-op player) | No cap. Newcomers arrive only by plane at the Airport (a few times per game); beds come from the Main Shelter and Housing | Assign workers to buildings to drive production, construction, and repairs. | Casualties, and idle people leaving by air; never drops below `minSurvivors` in the Shelter. |
-| **Stability** | `100%` | `0%` to `100%` | Absorbs critical shocks, prevents chain collapses, and keeps operations steady. | Drops during impacts or extreme weather; hitting `0%` (or losing nearly all buildings) triggers Shelter collapse. |
+| **Stability** | `100%` | `0%` to `100%` | Absorbs critical shocks, prevents chain collapses, and keeps operations steady. | Drops during impacts, more when buildings are actually hit; hitting `0%` (or losing every building) collapses the **struck districts** (§7). |
 
 ## 4\. Sectors and Initial Buildings (9 Structures)
 
@@ -107,7 +107,14 @@ At the start of a run, players receive **no advance warning** of which disaster 
 
 ## 7\. Shelter Collapse & Reconstruction Rules
 
-When Stability reaches `0%` or all non-shelter structures are lost:
+When Stability reaches `0%` or all non-shelter structures are lost, **only the districts the current disaster is striking fall**:
+
+* In a struck district, every building outside a working defense dome is lost. Domes save the buildings under them, except from floods, where each building survives only with the sewer flood-guard chance (`30%` per sewer, max `75%`).
+* Other districts are untouched. The Main Shelter never falls.
+* `25%` of each lost building's cost is salvaged as Materials. Stored Materials, unlocked techs and research in progress are kept.
+* People outside a shelter in a struck district survive with a `40%` chance; everyone else is safe.
+* At most one collapse per strike. Outside a strike (stability lost to accidents and unrest) no buildings fall; the city only enters recovery mode.
+* **Recovery mode:** construction and repairs `+50%` faster, stability regen ×2, survivors trickle back from the ruins.
 
 1. **Guaranteed Survivor Core:** At least **1 survivor** in solo mode—or **1 per player** (`2` to `4`) in cooperative mode—remains safe inside the **Main Shelter**.  
 2. **Preserved Tech:** `unlockedTechs` are kept intact; players only need to rebuild or repair stations to benefit from them again.  
@@ -269,15 +276,21 @@ Damage is resolved in pulses every `2.5s` across the Impact phase. Totals per bu
 ### Collapse & Recovery
 
 * Collapse when Stability hits `0%`, or when an impact destroys the last non-shelter building (outside recovery mode).
-* On collapse, every non-shelter building is lost. **Everyone inside a shelter at that moment survives**; people caught outside survive with a `40%` chance; at least `minSurvivors` always survive. Materials become at least `65`, Stability resets to `35%`, and active research is cancelled. Unlocked techs are kept.
+* On collapse, only struck districts fall and domed buildings survive (see §7). People outside a shelter in a struck district survive with a `40%` chance; at least `minSurvivors` always survive. Materials: kept, plus `25%` salvage of lost buildings, at least `65`. Stability is raised to at least `35%`. Research and techs are kept.
+* Stability loss per strike: `25%` of it always applies; the other `75%` scales with how much building damage the strike actually did (so domes, sewers and tech lower it too). It grows with √threat, slower than physical damage.
 * After a collapse there is a `90s` grace period in which stability cannot trigger another collapse.
 * **Regroup** (`+15%` Stability) is available in recovery mode with a `30s` cooldown.
 * Recovery mode ends when population ≥ `50%` of the starting population and Stability ≥ `60%`.
-* The collapse also destroys the Airport; flights resume once it is rebuilt.
+* If the Airport is in a struck district and not domed, it falls too; flights resume once it is rebuilt.
 
 ### Co-op Bot Allies
 
-* With `botAllies` on, each extra player is a bot. Together they make one decision every `9s / bots` of game time, in this priority order: order Take cover when a revealed strike is `≤ 25s` away → repair the worst-damaged building (outside impact) → send the most exhausted worker home (outside a crisis) → staff idle workers (construction and repairs first) → research → build (extractors/power → airport once there is an extractor and spare power → clinic when someone is injured → defenses when shelter space is short → housing when someone has no bed (one at a time) → warehouse → detection → engineering → defenses placed to cover the most unprotected buildings → more extractors). Bots do not start buildings nobody can staff.
+* With `botAllies` on, each extra player is a bot. Bots take turns, one decision every `9s / bots` of game time, and **split the work**:
+  * 1 bot: everything.
+  * 2 bots: economy + people · defense + science.
+  * 3 bots: economy · defense · people + science.
+  * *Economy:* extractors, power, airport, housing, warehouses and their repairs. *Defense:* domes over unprotected buildings, sewers, all other repairs. *People:* rest exhausted workers, staffing, moving a worker off scavenging or a full extractor to a site with no crew. *Science:* research, detection, engineering, clinic.
+* Within its tasks a bot follows this priority order: order Take cover when a revealed strike is `≤ 25s` away → repair the worst-damaged building (outside impact) → send the most exhausted worker home (outside a crisis) → staff idle workers (construction and repairs first) → research → build (extractors/power → airport once there is an extractor and spare power → clinic when someone is injured → defenses when shelter space is short → housing when someone has no bed (one at a time) → warehouse → detection → engineering → defenses placed to cover the most unprotected buildings → more extractors). Bots do not start buildings nobody can staff.
 * Bots appear on the map as numbered drones and their actions appear in the log.
 
 ## 12\. People, Sheltering & Health
@@ -385,4 +398,15 @@ Each person has **fatigue**, counted in hours. Energy shown to the player = `1 �
 * **Self-running:** Power Plant, Modular Defense, Fortified Warehouse, Sewer System and Housing work without staff once built. Extractors, Engineering Hubs, Detection Stations, the Medical Post, the Airport and the Main Shelter's scavenging still need workers.
 * **Defects:** the city gets `1–2` defects per period of `3–6` waves (the period and its count are random; times inside it are random). Each hits a random working Power Plant, Defense, Warehouse or Sewer: it stops working and loses `15%` HP. A normal repair (needs a crew on site) restores it; the crew goes back to idle when done.
 * **Defense domes vs floods:** domes don't stop water. Floods are countered only by Sewer Systems (`30%` each, max `75%`), early warning and the bunker vault.
-* **Why this changed (bot test runs):** before, defense crews ran for cover with everyone else, so defenses never worked during a strike, and stability drained by `10–20` per wave until the city collapsed around wave `5`. With self-running domes and sewers, 3-player bot games reached wave `8` with `0–1` collapses (2 before the airport change); 2-player bot games still collapsed `2–3` times in waves `6–8`.
+* **Why this changed (first bot test runs):** before, defense crews ran for cover with everyone else, so defenses never worked during a strike, and stability drained by `10–20` per wave until the city collapsed around wave `5`. With self-running domes and sewers, 3-player bot games reached wave `8` with `0–1` collapses (2 before the airport change); 2-player bot games still collapsed `2–3` times in waves `6–8`.
+
+## 17\. Local Collapses & Balance (bot test runs, 12 waves)
+
+| Setup | Collapses by wave 12 | Population at wave 12 |
+| :-- | :-- | :-- |
+| Solo (autopilot doing everything) | `0, 0, 0` | `11–14` |
+| 2 players (1 bot) | `0, 0, 0` | `11–16` |
+| 3 players (2 bots) | `0, 0, 0` | `16–18` |
+| 4 players (3 bots) | `0, 1, 0` | `12–16` |
+
+18-wave runs (solo and 3 players, 2 each) had their first collapses around waves `16–17`. The solo autopilot plays every 9 s without pause, so it is stronger than a human playing alone; co-op's advantage shows mainly in population, not collapses.
