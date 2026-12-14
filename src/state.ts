@@ -152,7 +152,6 @@ export interface GameState {
   pendingReport: number | null;
   incomePerSec: number;
   /** Materials income smoothed over ~60 s (used for prosperity, so sheltering doesn't read as zero income). */
-  incomeAvg: number;
   // runtime
   time: number;
   popTimer: number;
@@ -245,7 +244,6 @@ export function createState(playersCount: number, botAllies = true): GameState {
     activeReport: null,
     pendingReport: null,
     incomePerSec: 0,
-    incomeAvg: 0,
     time: 0, popTimer: 0, botTimer: 0, uidSeq: 0, personSeq: 0, log: [], manualImpact: null,
     airport: { flights: 0, nextAt: null, departedAt: null, landedAt: null, arrivals: 0, departures: 0 },
     defects: { periodEnd: null, queue: [] },

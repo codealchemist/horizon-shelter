@@ -1,13 +1,14 @@
 import { DisasterId, PHASES } from './config';
 import { t } from './i18n';
 import { totalShelterCapacity } from './people';
+import { incomeCapacity } from './sim';
 import { GameState, isBuilt, operational, Prosperity, Report, standing, Tip } from './state';
 
 export function prosperity(s: GameState): Prosperity {
   const pop = s.people.length;
   const buildings = s.buildings.filter((b) => isBuilt(b) && b.type !== 'main_shelter').length;
   const techs = s.unlockedTechs.length;
-  const incomePerMin = s.incomeAvg * 60;
+  const incomePerMin = incomeCapacity(s) * 60;
   const stability = s.resources.stability;
   const index = Math.round(pop * 5 + buildings * 4 + techs * 8 + incomePerMin * 0.6 + stability * 0.4);
   return { pop, buildings, techs, incomePerMin, stability, materials: s.resources.materials, index };

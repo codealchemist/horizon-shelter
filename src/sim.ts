@@ -503,6 +503,33 @@ function stepSim(s: GameState, dt: number) {
   if (s.resources.stability <= 0) collapse(s);
 }
 
+/** Materials per second a building yields with `crew` worth of work on site (damage and power included). */
+function materialRate(b: Building, crew: number, ratio: number): number {
+  if (!isBuilt(b) || b.hp <= 0 || crew <= 0) return 0;
+  const hpF = 0.4 + 0.6 * hpFrac(b);
+  if (b.type === 'extractor') {
+    const bonus = b.sector === 'lowlands' ? 1 + PRODUCTION.lowlandsExtractorBonus : 1;
+    return crew * PRODUCTION.extractorPerWorker * bonus * ratio * hpF;
+  }
+  if (b.type === 'main_shelter') return crew * PRODUCTION.shelterScavengePerWorker * hpF;
+  return 0;
+}
+
+/**
+ * Materials per second the city would make with its current crews at work: building damage, power and
+ * injured workers count, but not whether people happen to be in shelters or resting right now.
+ * Used for the event report's before/after comparison, which is taken around the strike when nobody is working.
+ */
+export function incomeCapacity(s: GameState): number {
+  const ratio = energy(s).ratio;
+  let mat = 0;
+  for (const b of s.buildings) {
+    const crew = s.people.filter((p) => p.job === b.uid && !p.injured && !p.leaving).length;
+    mat += materialRate(b, Math.min(crew, BUILDINGS[b.type].maxWorkers), ratio);
+  }
+  return mat;
+}
+
 function economy(s: GameState, dt: number) {
   const ratio = energy(s).ratio;
   const speed = worksSpeed(s);
@@ -510,19 +537,8 @@ function economy(s: GameState, dt: number) {
 
   // Production: only workers on site produce; damage lowers output.
   let mat = 0;
-  for (const b of s.buildings) {
-    if (!isBuilt(b) || b.hp <= 0 || b.present <= 0) continue;
-    const hpF = 0.4 + 0.6 * hpFrac(b);
-    if (b.type === 'extractor') {
-      let r = b.output * PRODUCTION.extractorPerWorker;
-      if (b.sector === 'lowlands') r *= 1 + PRODUCTION.lowlandsExtractorBonus;
-      mat += r * ratio * hpF;
-    } else if (b.type === 'main_shelter') {
-      mat += b.output * PRODUCTION.shelterScavengePerWorker * hpF;
-    }
-  }
+  for (const b of s.buildings) if (b.present > 0) mat += materialRate(b, b.output, ratio);
   s.incomePerSec = mat;
-  s.incomeAvg += (mat - s.incomeAvg) * Math.min(1, dt / 60);
   s.resources.materials = Math.min(materialCap(s), s.resources.materials + mat * dt);
 
   // Construction & repair: always need a crew on site; more crew = faster.
