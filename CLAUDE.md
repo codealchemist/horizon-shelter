@@ -1,0 +1,35 @@
+# Horizon & Shelter: notes for Claude
+
+Wave-based survival prototype: Vite + TypeScript, Canvas 2D map, lazy-loaded Three.js overview, EN/ES text.
+README.md has the commands, the code map (what each file holds) and how the sim tests work. Read it before exploring.
+Design doc: `horizon-shelter-game-design-prototype-specs-gdd.md`. Update it when a mechanic or a panel changes.
+
+## Workflow
+- **Git:** commit directly on master. There is no remote, so never push. Commit only after the user says so, then ask about the next step.
+- **Check everything with one command:** `npm run check` runs types, sim tests and the build, and prints only failures.
+  - Sim tests play random games, so a rare test-only FAIL can be noise: run `npm test` once more before digging in.
+  - `npm test -- <name>` runs a single test file.
+- **Balance changes:** compare `npm run balance` before and after, over several runs.
+- **Browser checks:** use the preview named `horizon-shelter` (port 5178, from `.claude/launch.json`).
+  - Set a game up in one call, then check with DOM queries (`read_page`, `javascript_tool`).
+  - Take a screenshot only for visual changes, one per change, at scale 0.5–0.8.
+  - Check the phone layout with `resize_window` preset `mobile`, then reset it to `desktop`.
+  - Every file edit reloads the page through HMR and resets the game, so set it up again after edits.
+
+## In-page globals
+- `hs.state`, `hs.ui`, `hs.renderer`, `hs.world`.
+- `await hs.dev.setup({ wave: 6, players: 3, phase: 'alert', lang: 'en' })` starts a game, lets the bots play up to that point, closes modals and returns a one-line summary.
+- `hs.dev.run(seconds)` advances the game; `hs.dev.summary()` returns the summary line.
+- `hs.ui.openModal({ kind: 'info', key: 'materials' | 'energy' | 'stability' | 'wave' | 'population' })` and `{ kind: 'report', id }` open panels directly.
+
+## Conventions
+- **Strings:** every user-facing string is an i18n key with both EN and ES in `src/i18n.ts`, with new keys grouped by panel. Plain words: no jargon, no abbreviations a player wouldn't know. Use singular forms (`…1` keys) for counts of 1.
+- **Numbers:** balance numbers live in `src/config.ts`, never inline. Rule texts read their values from config (`{n}` placeholders).
+- **UI:** `src/ui.ts` builds HTML strings. Clicks go through `data-act="act:arg"`, handled by the switch in `onClick`.
+  - Info panels use `mxFrame` (headline, chips, one `insight` line, tabs) with the shared helpers: `stackBar`, `meter`, `sparkline`, `miniBars`, `chip`, `tabsRow`, `filterRow`, `ruleCards`.
+  - Colour meanings: green, yellow and red only for status. Each resource has its own hue: materials amber, energy yellow, people blue, stability teal.
+- **Icons:** write emoji in strings. `iconize` swaps them for Tabler SVG icons when the HTML is written.
+  - A new emoji needs an entry in `EMOJI_ICON` in `src/icons.ts`.
+  - On the canvas, use `iconImage(name, color)`.
+- **Shared formulas:** when the UI shows a number the sim computes (regen, rates, income), export the sim's function and call it. Never re-derive it in the UI.
+- **Headless code:** sim code (`sim.ts`, `people.ts`, `state.ts`, `bots.ts`) must run in Node with no DOM. Don't import `ui`, `render`, `icons` or Vite-only `?raw` imports there.

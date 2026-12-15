@@ -134,7 +134,7 @@ export class UI {
   modalFilter = 'all';
   private pointerBusy = false;
   private graphicsDirty = true;
-  private gameStarted = false;
+  gameStarted = false;
   private flash = '';
   private last: Record<string, string> = {};
   private els: Record<string, HTMLElement> = {};

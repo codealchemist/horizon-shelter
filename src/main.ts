@@ -3,7 +3,7 @@ import { runBots } from './bots';
 import { getLang, setLang } from './i18n';
 import { Renderer } from './render';
 import { AUTOSAVE, saveSlot } from './save';
-import { activeEvents, tick } from './sim';
+import { activeEvents, advanceClock, tick } from './sim';
 import { createState, GameState } from './state';
 import { loadTheme } from './theme';
 import type { World3D } from './three/world';
@@ -55,8 +55,47 @@ import('./three/world')
     ui.openArea({ sector: 'center', wing: 0 });
   });
 
+// Dev helpers for the console and for automated browser checks.
+const dev = {
+  /**
+   * Start a game and fast-forward it with the bots playing:
+   *   await hs.dev.setup({ wave: 6, players: 3, phase: 'alert', lang: 'en' })
+   * Lands at the start of `phase` in wave `wave`, closes any report and modal, and returns a short summary.
+   */
+  async setup(opts: { wave?: number; players?: number; bots?: boolean; phase?: 'prep' | 'alert' | 'impact' | 'recovery'; lang?: 'en' | 'es' } = {}) {
+    const { wave = 1, players = 1, bots = true, phase = 'prep', lang } = opts;
+    if (lang) setLang(lang);
+    state = createState(players, bots);
+    lastWave = 1;
+    renderer.fit();
+    running = true;
+    ui.gameStarted = true;
+    const step = (dt: number) => { runBots(state, dt); advanceClock(state, dt, true); };
+    let guard = 0;
+    while (state.wave.number < wave && guard++ < 200000) step(0.5);
+    while (state.wave.phase !== phase && guard++ < 400000) step(0.5);
+    state.pendingReport = null;
+    ui.closeModal();
+    lastWave = state.wave.number;
+    ui.update();
+    return dev.summary();
+  },
+  /** One line on the current game: wave, phase, people, resources, buildings, reports. */
+  summary() {
+    const s = state;
+    return `wave ${s.wave.number} ${s.wave.phase} · ${s.people.length} people · ${Math.floor(s.resources.materials)} materials · `
+      + `stability ${Math.round(s.resources.stability)}% · ${s.buildings.length} buildings · ${s.reports.length} reports`;
+  },
+  /** Advance the open game by `seconds` of game time with the bots playing. */
+  run(seconds: number) {
+    for (let t = 0; t < seconds; t += 0.5) { runBots(state, 0.5); advanceClock(state, 0.5, true); }
+    ui.update();
+    return dev.summary();
+  },
+};
+
 // Expose for console debugging.
-(window as unknown as { hs: unknown }).hs = { get state() { return state; }, ui, renderer, get world() { return world; } };
+(window as unknown as { hs: unknown }).hs = { get state() { return state; }, ui, renderer, get world() { return world; }, dev };
 
 let lastFrame = performance.now();
 let uiAccum = 0;

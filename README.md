@@ -6,6 +6,7 @@ Wave-based urban survival / resource management prototype. Spec: [horizon-shelte
 npm install
 npm run dev        # http://localhost:5173
 npm run build      # typecheck + production build to dist/
+npm run check      # types + sim tests + build, prints only failures
 npm test           # rule checks, headless (npm test -- collapse runs one file)
 npm run balance    # bot-played games, collapses per wave (see below)
 ```
@@ -34,9 +35,10 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/theme.ts` | Graphics / Dev theme (asset modes, colors, layers), persisted to localStorage |
 | `src/ui.ts` | HUD + info panels, forecast, menu (saves), report modal, Build / Research / Reports / Log / Debug / Graphics panels |
 | `src/i18n.ts` | English + Spanish strings |
+| `src/icons.ts` | One icon set (Tabler outline): emoji in UI text become inline SVG icons; cached icon images for the canvas |
 | `src/three/world.ts` | 3D overview (Three.js, display-only): syncs buildings, people, drones, coverage domes, scan beams, risk holograms; tap a sector to open the map |
 | `src/three/terrain.ts` | Height field (mesa, raised center, river basin), sky, clouds, mountains |
 | `src/three/models.ts` | Procedural low-poly building models, scaffolding, rubble, drones |
 | `src/three/fx.ts` | Disaster effects (meteors, lightning, flood water, cracks, rain/snow/embers/dust) and lighting mood |
 
-`window.hs.state` exposes the live state in the browser console.
+`window.hs.state` exposes the live state in the browser console. `await hs.dev.setup({ wave: 6, players: 3, phase: 'alert' })` starts a game and fast-forwards it with the bots playing; `hs.dev.run(seconds)` advances it.
