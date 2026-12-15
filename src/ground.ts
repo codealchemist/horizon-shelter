@@ -1,4 +1,4 @@
-// Terrain shape shared by the 3D overview and the 2D map's satellite ground: plain math, no Three.js.
+// Terrain shape shared by the 3D world and the scenery placement (scatter.ts, tested in Node): plain math, no Three.js.
 // North Ridge is a mesa, the Protected Center a raised plateau, the Perimeter open ground and the Lowlands a basin with a river.
 import { WORLD } from './config';
 

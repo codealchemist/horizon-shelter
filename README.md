@@ -31,10 +31,9 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/report.ts` | Event reports: scoring, prosperity, lessons, shareable PNG card |
 | `src/save.ts` | Save slots, autosave, JSON export/import |
 | `src/bots.ts` | Co-op bot allies |
-| `src/render.ts` | Canvas 2D map of one area at a time (areas, camera lock, pan/zoom/pinch), buildings, disaster FX |
-| `src/ground.ts` | Terrain shape (heights, river, mesa, plateau) shared by the 3D overview and the map; plain math, no Three.js |
-| `src/satellite.ts` | Satellite map: bakes the ground in a worker (`satellite.worker.ts`, pixels from `satelliteGround.ts`), caches it in IndexedDB, adds roads, bridges and pads; rooftop drawings with cast shadows |
-| `src/theme.ts` | Graphics and Dev theme (asset modes, colors, layers, camera), persisted to localStorage; defaults are the built-in values plus `src/theme.defaults.json` |
+| `src/render.ts` | The map's information layer: a transparent canvas over the 3D map. Owns the map camera (one area at a time, camera lock, pan/zoom/pinch) and taps; draws free plots, construction and health, badges, power lines, coverage, risk, selection, markers on people, weather tints |
+| `src/ground.ts` | Terrain shape (heights, river, mesa, plateau) shared by the 3D world and the scenery placement; plain math, no Three.js |
+| `src/theme.ts` | Graphics and Dev theme (building colours, layers, camera), persisted to localStorage; defaults are the built-in values plus `src/theme.defaults.json` |
 | `vite.config.ts` | Dev server only: `POST /__dev/theme-defaults` writes `src/theme.defaults.json` (Dev → Save as game defaults) |
 | `src/ui.ts` | `UI` class: HUD, forecast, view bar, menu (saves), modal state, click dispatch (`data-act` switch), theme editing |
 | `src/ui/helpers.ts` | Shared HTML helpers (`mxFrame`, `stackBar`, `meter`, `sparkline`, `miniBars`, `chip`, `tabsRow`, `filterRow`, `insight`, `ruleCards`, `trendDelta`, `pStatus`…) and the `InfoCtx` panels receive |
@@ -43,7 +42,7 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/ui/side.ts` | Side panels: Build (building panel listing everyone tied to it; person panel with per-person orders), Research, Reports, Log, Graphics, and Dev (dev build only: sandbox controls, camera, effect previews, assets, save defaults) |
 | `src/i18n.ts` | English + Spanish strings |
 | `src/icons.ts` | One icon set (Tabler outline): emoji in UI text become inline SVG icons; cached icon images for the canvas |
-| `src/three/world.ts` | 3D overview (Three.js, display-only): syncs buildings, people, drones, coverage domes, scan beams, risk holograms; tap a sector to open the map |
+| `src/three/world.ts` | 3D world (Three.js, display-only): syncs buildings, people, drones, coverage domes, scan beams, risk holograms. Draws the overview (tap a sector to open the map) or, while the map is open, the map straight down (orthographic, following the canvas camera) plus the overview in the side panel's preview at a low frame rate and resolution |
 | `src/three/terrain.ts` | Height field (mesa, raised center, river basin), sky, clouds, mountains |
 | `src/three/models.ts` | Procedural low-poly building models, scaffolding, rubble, plane, drones: the fallback for each Blender model, which replaces it once loaded |
 | `src/three/buildingModels.ts` | Loads the building, plane, drone, scaffolding and rubble models made in Blender (`public/models/<type>.glb`, every type) and swaps them into shown buildings. Parts are found by glTF extras: `role: light` + `color`, `role: spin` + `axis` + `speed`, `role: beam` (scan beam start), root `height` |

@@ -1,4 +1,4 @@
-import { BUILDING_TYPES, BUILDINGS, BuildingType, CLINIC, CLOCK, FATIGUE, DISASTERS, DisasterId, PEOPLE, SECTORS, SectorId, TECHS, TechId } from '../config';
+import { BUILDING_TYPES, BUILDINGS, BuildingType, CLINIC, CLOCK, FATIGUE, DISASTERS, DisasterId, PEOPLE, SectorId, TECHS, TechId } from '../config';
 import { t } from '../i18n';
 import {
   canLiveIn, canRotate, clinicBeds, defenseRadius, insideAt, nextFlightIn, reservedAt, residents, workerCap,
@@ -9,7 +9,7 @@ import {
   airportOf, airportOpen, Building, buildCost, buildingAtPlot, flightsLeft, GameState, hasTech, homeless, lacksCrew, idleWorkers, isBuilt,
   isExhausted, isTired, occupants, operational, Person, places, plotOf, protection, totalPlaces,
 } from '../state';
-import { AssetMode, Theme } from '../theme';
+import { Theme } from '../theme';
 import { bLabel, energyBar, esc, fmt, hrs, r0 } from './helpers';
 import { trendCharts } from './report';
 import type { Renderer } from '../render';
@@ -266,14 +266,14 @@ export function devLive(s: GameState): string {
 }
 
 /** Graphics settings for players: overview quality, layers, effect strength. */
-export function graphicsPanel(th: Theme, has3d: boolean): string {
+export function graphicsPanel(th: Theme): string {
   const chip = (act: string, label: string, on = false) => `<button class="chip ${on ? 'on' : ''}" data-act="${act}">${label}</button>`;
   return `
-    ${has3d ? `<h4>${t('view.section')}</h4>
+    <h4>${t('view.section')}</h4>
     <div class="row wrap">${t('view.quality')}: ${chip('quality:high', t('view.high'), th.view.quality === 'high')}${chip('quality:low', t('view.low'), th.view.quality === 'low')}</div>
-    <div class="row wrap">${chip('autooverview', t('view.auto'), th.view.autoOverview)}</div>` : ''}
+    <div class="row wrap">${chip('autooverview', t('view.auto'), th.view.autoOverview)}</div>
     <h4>${t('layers')}</h4>
-    <div class="row wrap">${chip('layer:satellite', t('satellite'), th.layers.satellite)}${chip('layer:grid', t('grid'), th.layers.grid)}${chip('layer:labels', t('labels'), th.layers.labels)}${chip('layer:workers', t('showWorkers'), th.layers.workers)}${chip('layer:coverage', t('coverage'), th.layers.coverage)}</div>
+    <div class="row wrap">${chip('layer:grid', t('grid'), th.layers.grid)}${chip('layer:labels', t('labels'), th.layers.labels)}${chip('layer:workers', t('showWorkers'), th.layers.workers)}${chip('layer:coverage', t('coverage'), th.layers.coverage)}</div>
     <label class="row">${t('fxIntensity')} <input type="range" min="0" max="2" step="0.1" value="${th.fxIntensity}" data-theme="fx"></label>`;
 }
 
@@ -287,14 +287,13 @@ export const camLabel = (k: string, v: number) => k === 'zoom' ? `${v.toFixed(2)
  * The Dev tab (dev build only). Drawn when settings change, like Graphics, so sliders aren't rebuilt mid-drag;
  * `#dev-live` (devLive) and `#snapshot` are refreshed every frame by UI.
  */
-export function devPanel(th: Theme, has3d: boolean, prev: DisasterId[]): string {
+export function devPanel(th: Theme, prev: DisasterId[]): string {
   const chip = (act: string, label: string, on = false) => `<button class="chip ${on ? 'on' : ''}" data-act="${act}">${label}</button>`;
-  const modes: AssetMode[] = ['vector', 'emoji', 'image', 'upload'];
   return `
     <div class="row wrap">${chip('save-defaults', '💾 ' + t('dev.saveDefaults'))} <span id="save-defaults-msg" class="small muted"></span></div>
     <div class="small muted">${t('dev.saveDefaultsHint')}</div>
     <div id="dev-live"></div>
-    ${has3d ? `<h4>${t('dev.camera')}</h4>
+    <h4>${t('dev.camera')}</h4>
     <label class="row">${t('view.perspective')} <input type="range" min="8" max="30" step="1" value="${th.view.tilt}" data-theme="tilt"> <b id="tilt-val">${th.view.tilt}°</b></label>
     <div class="small muted">${t('view.perspectiveHint')}</div>
     <label class="row">${t('view.look')} <input type="range" min="-20" max="20" step="1" value="${th.view.look}" data-theme="look"> <b id="look-val">${th.view.look > 0 ? '+' : ''}${th.view.look}°</b></label>
@@ -302,26 +301,13 @@ export function devPanel(th: Theme, has3d: boolean, prev: DisasterId[]): string 
     <label class="row">${t('view.angle')} <input type="range" min="-45" max="45" step="1" value="${th.view.angle}" data-theme="angle"> <b id="angle-val">${th.view.angle}°</b></label>
     <div class="small muted">${t('view.angleHint')}</div>
     ${CAM_SLIDERS.map(([k, min, max, step]) => `<label class="row">${t('view.cam.' + k)} <input type="range" min="${min}" max="${max}" step="${step}" value="${th.view[k]}" data-theme="cam.${k}"> <b id="cam-${k}-val">${camLabel(k, th.view[k])}</b></label>`).join('')}
-    <div class="row wrap"><span class="small muted">${t('view.camHint')}</span> ${chip('cam-reset', '↺ ' + t('view.camReset'))}</div>` : ''}
+    <div class="row wrap"><span class="small muted">${t('view.camHint')}</span> ${chip('cam-reset', '↺ ' + t('view.camReset'))}</div>
     <h4>${t('previewFx')}</h4>
     <div class="row wrap">${DISASTERS.map((d) => chip(`fx:${d}`, t('d.' + d), prev.length === 1 && prev[0] === d)).join('')}
       ${chip('fx:combo', t('combined'), prev.length > 1)}${prev.length ? chip('fx:stop', '■ ' + t('stopPreview')) : ''}</div>
-    <h4>${t('buildingAssets')}</h4>
-    ${BUILDING_TYPES.map((b) => {
-      const st = th.buildings[b];
-      return `<div class="asset">
-        <div class="row between"><b>${t('b.' + b)}</b>
-          <select data-theme="b.${b}.mode">${modes.map((m) => `<option value="${m}" ${st.mode === m ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
-        <div class="row wrap">
-          ${st.mode === 'emoji' ? `<input class="emoji-in" value="${esc(st.emoji)}" data-theme="b.${b}.emoji">` : ''}
-          ${st.mode === 'image' ? `<input placeholder="${t('imageUrl')}" value="${esc(st.url)}" data-theme="b.${b}.url">` : ''}
-          ${st.mode === 'upload' ? `<input type="file" accept="image/*" data-theme="b.${b}.upload">${st.dataUrl ? '✓' : ''}` : ''}
-          <label>${t('accent')} <input type="color" value="${st.color}" data-theme="b.${b}.color"></label>
-          <label>${t('scale')} <input type="range" min="0.5" max="1.6" step="0.05" value="${st.scale}" data-theme="b.${b}.scale"></label>
-        </div></div>`;
-    }).join('')}
-    <h4>${t('sectorColors')}</h4>
-    <div class="row wrap">${SECTORS.map((sec) => `<label>${t('s.' + sec)} <input type="color" value="${th.sectors[sec]}" data-theme="sector.${sec}"></label>`).join('')}</div>
+    <h4>${t('buildingColors')}</h4>
+    <div class="small muted">${t('buildingColorsHint')}</div>
+    <div class="row wrap">${BUILDING_TYPES.map((b) => `<label>${t('b.' + b)} <input type="color" value="${th.buildings[b].color}" data-theme="b.${b}.color"></label>`).join('')}</div>
     <div class="row wrap" style="margin-top:12px">
       ${chip('theme-export', '⬇ ' + t('exportTheme'))}${chip('theme-import', '⬆ ' + t('importTheme'))}${chip('theme-reset', t('resetTheme'))}
       <input type="file" id="theme-file" accept="application/json" data-theme="import" hidden>

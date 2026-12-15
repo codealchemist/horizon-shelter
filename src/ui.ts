@@ -10,7 +10,7 @@ import {
   warningLevel,
 } from './sim';
 import { addPerson, buildingAtPlot, clock, fmtClock, GameState, homeless, idleWorkers, isTired, materialCap, plotOf, snapshot, totalPlaces, coverSectors } from './state';
-import { AssetMode, defaultTheme, defaultsDiff, mergeTheme, saveTheme, Theme } from './theme';
+import { defaultTheme, defaultsDiff, mergeTheme, saveTheme, Theme } from './theme';
 import { esc, fmt, InfoCtx, r0 } from './ui/helpers';
 import { energyHtml } from './ui/panels/energy';
 import { materialsHtml } from './ui/panels/materials';
@@ -49,7 +49,6 @@ export class UI {
   /** Overview = display-only 3D city; map = the interactive 2D map. */
   view: View = 'overview';
   /** False when WebGL is unavailable: the game runs on the 2D map only. */
-  has3d = true;
   onQuality: (q: 'high' | 'low') => void = () => {};
   onTilt: (deg: number) => void = () => {};
   onAngle: (deg: number) => void = () => {};
@@ -102,19 +101,12 @@ export class UI {
   }
 
   setView(v: View) {
-    this.view = this.has3d ? v : 'map';
+    this.view = v;
     const wrap = document.querySelector('.map-wrap')!;
     wrap.classList.toggle('view-overview', this.view === 'overview');
     wrap.classList.toggle('view-map', this.view === 'map');
-    wrap.classList.toggle('no3d', !this.has3d);
-    // The 3D canvas lives in the map area for the overview, and in the side panel as a preview on the map.
-    const canvas = document.getElementById('world3d');
-    const slot = document.getElementById('pip-slot')!;
-    if (canvas && this.has3d) {
-      if (this.view === 'map') slot.prepend(canvas);
-      else wrap.insertBefore(canvas, document.getElementById('world-labels'));
-    }
-    slot.classList.toggle('on', this.view === 'map' && this.has3d);
+    // On the map, the side panel shows the overview as a small preview (desktop only).
+    document.getElementById('pip-slot')!.classList.toggle('on', this.view === 'map');
     this.last.viewbar = '';
   }
 
@@ -150,7 +142,7 @@ export class UI {
       const label = t(a.sector === 'perimeter' ? `area.perimeter.${a.wing}` : `area.${a.sector}`);
       return `<button class="${on ? 'on' : ''} ${risk.has(a.sector) ? 'risk' : ''}" data-act="area:${a.sector}.${a.wing}">${risk.has(a.sector) ? '⚠ ' : ''}${label}</button>`;
     }).join('');
-    return `${this.has3d ? `<button data-act="view:overview" title="${t('view.overview')}">🌍</button><span class="sep"></span>` : ''}${chips}`;
+    return `<button data-act="view:overview" title="${t('view.overview')}">🌍</button><span class="sep"></span>${chips}`;
   }
 
   /** The game (clock, events, animations) is frozen while any modal is open. */
@@ -456,20 +448,8 @@ export class UI {
       const out = document.getElementById(`cam-${k}-val`);
       if (out) out.textContent = camLabel(k, v[k]);
     }
-    else if (kind === 'sector') { this.theme.sectors[id as SectorId] = el.value; }
-    else if (kind === 'b') {
-      const st = this.theme.buildings[id as BuildingType];
-      if (prop === 'mode') { st.mode = el.value as AssetMode; this.graphicsDirty = true; }
-      else if (prop === 'emoji') st.emoji = el.value;
-      else if (prop === 'url') st.url = el.value;
-      else if (prop === 'color') st.color = el.value;
-      else if (prop === 'scale') st.scale = +el.value;
-      else if (prop === 'upload' && committed && el.files?.[0]) {
-        const reader = new FileReader();
-        reader.onload = () => { st.dataUrl = String(reader.result); st.mode = 'upload'; saveTheme(this.theme); this.graphicsDirty = true; };
-        reader.readAsDataURL(el.files[0]);
-      }
-    } else if (kind === 'import' && committed && el.files?.[0]) {
+    else if (kind === 'b' && prop === 'color') this.theme.buildings[id as BuildingType].color = el.value;
+    else if (kind === 'import' && committed && el.files?.[0]) {
       el.files[0].text().then((txt) => {
         try { this.applyTheme(mergeTheme(this.theme, JSON.parse(txt))); } catch { alert('Invalid theme JSON'); }
       });
@@ -498,11 +478,11 @@ export class UI {
     this.set('tabs', TABS
       .map((tb) => `<button class="tab ${tb === this.tab ? 'on' : ''}" data-act="tab:${tb}">${t('tab.' + tb)}</button>`).join(''));
     if (this.tab === 'graphics') {
-      if (this.graphicsDirty) { this.graphicsDirty = false; this.last.panel = ''; this.set('panel', graphicsPanel(this.theme, this.has3d)); }
+      if (this.graphicsDirty) { this.graphicsDirty = false; this.last.panel = ''; this.set('panel', graphicsPanel(this.theme)); }
       return;
     }
     if (this.tab === 'dev' && import.meta.env.DEV) {
-      if (this.graphicsDirty) { this.graphicsDirty = false; this.last.panel = ''; this.last['dev-live'] = ''; this.set('panel', devPanel(this.theme, this.has3d, this.renderer.previewFx)); }
+      if (this.graphicsDirty) { this.graphicsDirty = false; this.last.panel = ''; this.last['dev-live'] = ''; this.set('panel', devPanel(this.theme, this.renderer.previewFx)); }
       const live = devLive(s);
       const box = document.getElementById('dev-live');
       if (box && this.last['dev-live'] !== live) { this.last['dev-live'] = live; box.innerHTML = iconize(live); }

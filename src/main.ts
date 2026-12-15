@@ -35,7 +35,7 @@ const ui = new UI(
   },
 );
 
-// 3D overview: loaded on demand so the 2D map is usable straight away.
+// The 3D world: the overview, and the map under the information canvas (render.ts).
 let world: World3D | null = null;
 ui.setView('overview');
 import('./three/world')
@@ -51,17 +51,15 @@ import('./three/world')
     world.setAngle(theme.view.angle);
     world.setCameraMove({ zoom: theme.view.zoom, side: theme.view.side, forward: theme.view.forward, height: theme.view.height });
     world.onSectorTap = (sector, x, y) => ui.openSector(sector, x, y);
+    world.setPreview(document.getElementById('pip') as HTMLCanvasElement);
+    renderer.people = world.peopleSpots;
     ui.onQuality = (q) => world?.setQuality(q);
     ui.onTilt = (deg) => world?.setPerspective(deg);
     ui.onLook = (deg) => world?.setLook(deg);
     ui.onAngle = (deg) => world?.setAngle(deg);
     ui.onCameraMove = (m) => world?.setCameraMove(m);
   })
-  .catch((err) => {
-    console.warn('3D overview unavailable, using the 2D map only.', err);
-    ui.has3d = false;
-    ui.openArea({ sector: 'center', wing: 0 });
-  });
+  .catch((err) => console.error('The 3D view could not start.', err));
 
 // Dev helpers for the console and for automated browser checks.
 const dev = {
@@ -123,13 +121,18 @@ function frame(now: number) {
   }
   // When a disaster strikes, jump to the overview (if enabled) to watch it unfold.
   const striking = activeEvents(state).length > 0;
-  if (striking && !wasStriking && theme.view.autoOverview && ui.has3d) ui.setView('overview');
+  if (striking && !wasStriking && theme.view.autoOverview) ui.setView('overview');
   wasStriking = striking;
-  if (ui.view === 'map' || !world) renderer.draw(state, dt);
+  const onMap = ui.view === 'map';
   if (world) {
-    world.highlight = ui.view === 'map' ? renderer.area : null;
+    if (onMap) renderer.clampCam(); // the 3D map follows the map camera: settle it first
+    world.highlight = onMap ? renderer.area : null;
+    world.showWorkers = theme.layers.workers;
+    world.setMapView(onMap ? renderer.cam : null);
     world.draw(state, dt);
   }
+  // after the world, so markers sit on where people are drawn this frame
+  if (onMap) renderer.draw(state, dt);
   uiAccum += realDt;
   if (uiAccum >= 0.2) { uiAccum = 0; ui.update(); }
   requestAnimationFrame(frame);

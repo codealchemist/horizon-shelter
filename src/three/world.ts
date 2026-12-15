@@ -1,6 +1,7 @@
-// The 3D overview: a display-only isometric-style view of the whole city.
+// The 3D world: the overview of the whole city, and the map (one area seen straight down).
 // It reads the game state every frame and never changes it. The only input it
-// handles is a tap on a sector, which the UI turns into "open the map there".
+// handles is a tap on a sector in the overview, which the UI turns into "open the map there";
+// on the map, the 2D canvas on top (render.ts) draws the information and takes the taps.
 import { iconize } from '../icons';
 import * as THREE from 'three';
 import { OutlineEffect } from 'three/examples/jsm/effects/OutlineEffect.js';
@@ -37,6 +38,12 @@ const PERSON_SCALE = 1.8;
 const WALK_CYCLE = 0.26;
 const PAD_GEO = new THREE.CylinderGeometry(PLOT_SIZE * 0.47, PLOT_SIZE * 0.5, 6, 8);
 const PAD_MAT = new THREE.MeshLambertMaterial({ color: '#7d786c' });
+/** The corner preview of the overview, shown beside the map: frames per second, and pixels per CSS pixel. */
+const PIP_FPS = 12;
+const PIP_RES = 0.5;
+
+/** The map camera: the map point at the middle of the screen, and CSS pixels per map unit (render.ts `cam`). */
+export interface MapView { x: number; y: number; zoom: number }
 
 export class World3D {
   readonly canvas: HTMLCanvasElement;
@@ -44,6 +51,23 @@ export class World3D {
   private outline: OutlineEffect;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(24, 1, 10, 16000);
+  /**
+   * The map: straight down with no perspective, so a map point lands on the same screen spot as on the 2D canvas
+   * whatever its height, and the canvas overlays line up without projecting anything.
+   */
+  private mapCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 10, 8000);
+  /** Set while the map is open (see setMapView). */
+  private map: MapView | null = null;
+  /** The corner preview, drawn a few times a second while the map is open. Hidden on phones (no size: not drawn). */
+  private pip: {
+    canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; last: number;
+    /** Off-screen image it is drawn into, read back without waiting on the GPU (busy until it arrives). */
+    target: THREE.WebGLRenderTarget | null; busy: boolean;
+  } | null = null;
+  /** Canvas size in CSS pixels. */
+  private size = { w: 1, h: 1 };
+  /** Draw people and drones on the map (Graphics → Layers → Workers). */
+  showWorkers = true;
   /**
    * Overview framing. `pitch`: degrees the camera looks down; `yaw`: degrees turned off the front; `fov`: vertical lens angle.
    * `sky`: share of the screen height above the horizon. The horizon lands at that height when tan(pitch) / tan(fov / 2) = 1 - 2 * sky,
@@ -238,6 +262,30 @@ export class World3D {
     this.resize();
   }
 
+  /**
+   * Show the map, centred on a map point, instead of the overview (null: back to the overview).
+   * Called every frame while the map is open, so it follows the map's pan and zoom.
+   */
+  setMapView(v: MapView | null) {
+    const changed = !!v !== !!this.map;
+    this.map = v && { x: v.x, y: v.y, zoom: v.zoom };
+    if (changed) { this.fitCamera(); if (this.pip) this.pip.last = 0; } // the overview is framed for the preview while the map is open
+  }
+
+  /** The canvas for the corner preview: the overview at a low frame rate and resolution, while the map is open. */
+  setPreview(canvas: HTMLCanvasElement) {
+    this.pip = { canvas, ctx: canvas.getContext('2d')!, last: 0, target: null, busy: false };
+    new ResizeObserver(() => {
+      const r = canvas.getBoundingClientRect();
+      canvas.width = Math.max(1, Math.round(r.width * PIP_RES));
+      canvas.height = Math.max(1, Math.round(r.height * PIP_RES));
+      if (this.map) this.fitCamera();
+    }).observe(canvas);
+  }
+
+  /** True while the preview is on screen (it has no size when hidden, e.g. on phones). */
+  private get pipShown() { return !!this.pip && this.pip.canvas.clientWidth > 1; }
+
   resize() {
     const r = this.canvas.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) return;
@@ -245,13 +293,16 @@ export class World3D {
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(r.width, r.height, false);
     this.resolution.set(r.width * dpr, r.height * dpr);
-    this.camera.aspect = r.width / r.height;
+    this.size = { w: r.width, h: r.height };
     this.fitCamera();
   }
 
   /** Frame the city: the closest camera that fits it below the band of sky, with its front edge near the bottom of the screen. */
   fitCamera() {
     const { pitch, yaw, sky } = this.camCfg;
+    // While the map is open the overview only shows in the corner preview, so it is framed for the preview's shape.
+    const pip = this.pip?.canvas;
+    this.camera.aspect = this.map && pip && pip.clientWidth > 1 ? pip.clientWidth / pip.clientHeight : this.size.w / this.size.h;
     const rad = THREE.MathUtils.degToRad;
     const horizonY = 1 - 2 * sky; // where the horizon lands, in screen units (-1 bottom … 1 top)
     this.camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(rad(pitch)) / horizonY));
@@ -471,15 +522,87 @@ export class World3D {
 
     // camera: gentle idle drift + shake
     const sh = this.fx.shake;
-    this.camera.position.copy(this.camBase);
+    const shake = sh > 0 && dt > 0 ? new THREE.Vector3((Math.random() - 0.5) * 16 * sh, (Math.random() - 0.5) * 10 * sh, 0) : new THREE.Vector3();
+    this.camera.position.copy(this.camBase).add(shake);
     this.camera.position.x += Math.sin(time * 0.05) * 18;
-    if (sh > 0 && dt > 0) this.camera.position.add(new THREE.Vector3((Math.random() - 0.5) * 16 * sh, (Math.random() - 0.5) * 10 * sh, 0));
     this.camera.lookAt(this.camTarget);
 
-    if (this.quality === 'high') this.outline.render(this.scene, this.camera);
-    else this.renderer.render(this.scene, this.camera);
-    this.placeLabels(s);
+    if (!this.map) {
+      this.render(this.camera);
+      this.placeLabels(s);
+      return;
+    }
+    const now = performance.now();
+    if (this.pipShown && !this.pip!.busy && now - this.pip!.last >= 1000 / PIP_FPS) { this.pip!.last = now; this.drawPreview(); }
+    this.drawMap(shake);
   }
+
+  private render(cam: THREE.Camera) {
+    if (this.quality === 'high') this.outline.render(this.scene, cam);
+    else this.renderer.render(this.scene, cam);
+  }
+
+  /**
+   * The overview, small, into the corner preview. It is drawn off-screen and read back asynchronously: copying the
+   * 3D canvas straight into the preview's 2D canvas would make the browser wait for the GPU every time.
+   */
+  private drawPreview() {
+    const pip = this.pip!;
+    const w = pip.canvas.width, h = pip.canvas.height;
+    if (!pip.target || pip.target.width !== w || pip.target.height !== h) {
+      pip.target?.dispose();
+      pip.target = new THREE.WebGLRenderTarget(w, h);
+      pip.target.texture.colorSpace = THREE.SRGBColorSpace; // stored like the screen, so the bytes read back are ready to show
+    }
+    const target = pip.target;
+    const res = this.resolution.clone();
+    this.resolution.set(w, h); // line widths are in pixels of the image they are drawn into
+    this.renderer.shadowMap.autoUpdate = false; // the sun's shadows don't depend on the camera: reuse the map pass's
+    this.renderer.setRenderTarget(target);
+    this.renderer.render(this.scene, this.camera); // no ink outlines: too fine to see at this size, and they double the work
+    this.renderer.setRenderTarget(null);
+    this.renderer.shadowMap.autoUpdate = true;
+    this.resolution.copy(res);
+    pip.busy = true;
+    const px = new Uint8Array(w * h * 4);
+    this.renderer.readRenderTargetPixelsAsync(target, 0, 0, w, h, px)
+      .then(() => {
+        const img = new ImageData(w, h);
+        const row = w * 4;
+        for (let y = 0; y < h; y++) img.data.set(px.subarray((h - 1 - y) * row, (h - y) * row), y * row); // rows come bottom-up
+        pip.ctx.putImageData(img, 0, 0);
+      })
+      .catch(() => { /* lost context or resized mid-read: the next frame tries again */ })
+      .finally(() => (pip.busy = false));
+  }
+
+  /**
+   * The map: straight down over the map camera's point. No sky, clouds or haze, no scan beams (from above they are
+   * cones across the whole area) and no coverage domes (the map's Coverage layer draws them); people and drones follow
+   * the Workers layer.
+   */
+  private drawMap(shake: THREE.Vector3) {
+    const { x, y, zoom } = this.map!;
+    const c = this.mapCam;
+    const hw = this.size.w / 2 / zoom, hh = this.size.h / 2 / zoom;
+    c.left = -hw; c.right = hw; c.top = hh; c.bottom = -hh;
+    c.updateProjectionMatrix();
+    const cx = x - OX + shake.x, cz = y - OZ + shake.y;
+    c.position.set(cx, 4000, cz);
+    c.up.set(0, 0, -1); // screen up = map up (smaller y)
+    c.lookAt(cx, 0, cz);
+    const fog = this.scene.fog as THREE.FogExp2;
+    const density = fog.density;
+    fog.density = 0; // haze is for looking across the city; from straight above it only greys the ground
+    const hide = [this.sky.mesh, this.clouds, ...this.beams.values(), ...this.domes.values(), ...(this.showWorkers ? [] : [this.people.group, this.rings, ...this.drones])];
+    for (const o of hide) o.visible = false;
+    this.render(c);
+    for (const o of hide) o.visible = true;
+    fog.density = density;
+  }
+
+  /** Where each person outside is drawn (map x and y, as x and z), for the map's markers and taps. */
+  get peopleSpots(): ReadonlyMap<number, { x: number; z: number }> { return this.disp; }
 
   private applyMood(s: GameState, events: DisasterId[]) {
     const m = this.fx.mood(s.wave.phase, this.alertLevel, events, this.fxLevel);

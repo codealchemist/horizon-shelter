@@ -1,6 +1,6 @@
 # Horizon & Shelter: notes for Claude
 
-Wave-based survival prototype: Vite + TypeScript, Canvas 2D map, lazy-loaded Three.js overview, EN/ES text.
+Wave-based survival prototype: Vite + TypeScript, Three.js world (overview + top-down map) with a 2D information canvas over the map, EN/ES text. 3D is required: there is no 2D-only fallback.
 README.md has the commands, the code map (what each file holds) and how the sim tests work. Read it before exploring.
 Design doc: `horizon-shelter-game-design-prototype-specs-gdd.md`. Update it when a mechanic or a panel changes.
 
@@ -38,5 +38,5 @@ Design doc: `horizon-shelter-game-design-prototype-specs-gdd.md`. Update it when
   - On the canvas, use `iconImage(name, color)`.
 - **Shared formulas:** when the UI shows a number the sim computes (regen, rates, income), export the sim's function and call it. Never re-derive it in the UI.
 - **Graphics defaults:** the game's starting Graphics settings are the built-in values in `src/theme.ts` plus `src/theme.defaults.json`. In the dev build, Dev → Save as game defaults writes the user's current settings (only what differs from built-in) to that file through a dev-server endpoint in `vite.config.ts`. Commit the file like code.
-- **Satellite map:** after changing the terrain (`src/ground.ts`) or the ground colours (`src/satelliteGround.ts`), bump `VERSION` in `src/satellite.ts` so browsers rebuild their cached image.
+- **Map layers:** the map is the 3D world seen straight down (orthographic, `World3D.drawMap`), so map coordinates line up with the canvas in `src/render.ts` with no projection. Art belongs in the 3D world (Blender models); the canvas draws only information (rings, bars, badges, markers) and takes the taps.
 - **Headless code:** sim code (`sim.ts`, `people.ts`, `state.ts`, `bots.ts`) must run in Node with no DOM. Don't import `ui`, `render`, `icons` or Vite-only `?raw` imports there.
