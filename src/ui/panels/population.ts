@@ -1,6 +1,6 @@
 import { BATTERY, WEAR } from '../../config';
 import { t } from '../../i18n';
-import { nextDroneIn } from '../../people';
+import { freeStations, nextDroneIn } from '../../people';
 import { batteryStock, flat, lowBattery, operational, padOf, Person, totalPlaces } from '../../state';
 import {
   chip, energyBar, filterRow, hrs, InfoCtx, insight, meter, mxFrame, PStatus, pStatus, ruleCards, sparkline, stackBar, STATUS_COLOR,
@@ -39,7 +39,9 @@ export function populationHtml(c: InfoCtx): string {
   if (unrepaired && !shopUp) ins = insight('✚', t('ins.injuredNoClinic').replace('{n}', String(unrepaired)), 'bad');
   else if (stranded && bat.charged === 0) ins = insight('🪫', t('ins.noSpares').replace('{n}', String(stranded)), 'bad');
   else if (worn && !shopUp) ins = insight('⚙', t('ins.worn').replace('{n}', String(worn)), 'warn');
-  else if (wornIdle) ins = insight('🔧', t('ins.wornService').replace('{n}', String(wornIdle)), 'warn', ['serviceworn', t('ins.sendService')]);
+  else if (wornIdle && freeStations(s) > 0) {
+    ins = insight('🔧', (wornIdle === 1 ? t('ins.wornService1') : t('ins.wornService').replace('{n}', String(wornIdle))), 'warn', ['serviceworn', t('ins.sendService')]);
+  }
   else if (bat.cap * 3 < ppl.length) ins = insight('🔋', t('ins.fewSpares'), 'warn');
 
   let body = '';

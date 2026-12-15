@@ -402,7 +402,7 @@ const en = {
   "pop.st.injured": "Damaged",
   "pop.noJob": "No job",
   "pop.none": "No one in this group right now.",
-  "ins.injuredNoClinic": "{n} damaged and no staffed Repair Facility. Build one or give it a robot.",
+  "ins.injuredNoClinic": "{n} damaged robots and no working Repair Facility. Build one.",
   "rule.pop.1.t": "Robots come from the factory",
   "rule.pop.1.b": "A staffed Robot Factory builds new robots while there are free places. Robots never leave, but strikes can damage or destroy them.",
   "rule.pop.2.t": "Batteries run down",
@@ -437,7 +437,6 @@ const en = {
   "tip.moreShelter": "Not enough places. Every building has 2; the Main Shelter 20, Defenses and Charging Bays 4.",
   "tip.defenses": "Most damage hit unprotected buildings. Place Modular Defenses so their domes cover key buildings.",
   "tip.clinic": "Damaged robots need a Repair Facility; unrepaired damage can short-circuit them.",
-  "tip.staffClinic": "Your Repair Facility has no technicians — assign robots so it can repair the damaged.",
   "tip.warehouse": "Exposed Materials were lost. A Fortified Warehouse protects 50% of the stock outside the bunker vault.",
   "tip.repair": "Damaged buildings work slower and protect the robots inside less. Repair them (repairs need a crew).",
   "tip.great": "Excellent response — your robots weathered this event well.",
@@ -517,7 +516,7 @@ const en = {
   "b.charging_bay": "Charging Bay",
   "bd.charging_bay": "Parks robots during strikes: 4 places, 60% protection. Adds 1 spare battery and recharges swapped batteries. Speeds up stability recovery. Needs no staff.",
   "b.repair_shop": "Repair Facility",
-  "bd.repair_shop": "Repairs damaged and broken-down robots (3 stations) and resets their wear. Needs technicians on site.",
+  "bd.repair_shop": "Repairs damaged and broken-down robots (3 stations) and resets their wear. Runs on its own: no staff needed.",
   "b.drone_pad": "Drone Landing Area",
   "bd.drone_pad": "Cargo drones land every few hours with what the city needs most: Materials, charged batteries or repair parts. Needs a controller. Only one.",
   "b.robot_factory": "Robot Factory",
@@ -554,6 +553,7 @@ const en = {
   "ps.inService": "in maintenance at",
   "ins.wornService": "{n} robots are worn and may break down. Maintenance at the Repair Facility resets their wear.",
   "ins.sendService": "Send for maintenance",
+  "ins.wornService1": "1 robot is worn and may break down. Maintenance at the Repair Facility resets its wear.",
 };
 
 export type StrKey = keyof typeof en;
@@ -959,7 +959,7 @@ const es: Record<StrKey, string> = {
   "pop.st.injured": "Dañados",
   "pop.noJob": "Sin trabajo",
   "pop.none": "Ahora no hay nadie en este grupo.",
-  "ins.injuredNoClinic": "{n} dañados y ningún Taller de Reparación con personal. Construye uno o asígnale un robot.",
+  "ins.injuredNoClinic": "{n} robots dañados y ningún Taller de Reparación funcionando. Construye uno.",
   "rule.pop.1.t": "Los robots salen de la fábrica",
   "rule.pop.1.b": "Una Fábrica de Robots con personal construye robots nuevos mientras haya plazas libres. Los robots nunca se van, pero los golpes pueden dañarlos o destruirlos.",
   "rule.pop.2.t": "Las baterías se agotan",
@@ -994,7 +994,6 @@ const es: Record<StrKey, string> = {
   "tip.moreShelter": "Faltan plazas. Cada edificio tiene 2; el Refugio Principal 20, Defensas y Bahías de Carga 4.",
   "tip.defenses": "La mayor parte del daño golpeó edificios desprotegidos. Coloca Defensas Modulares cuyas cúpulas cubran los edificios clave.",
   "tip.clinic": "Los robots dañados necesitan un Taller de Reparación; sin reparar pueden cortocircuitarse.",
-  "tip.staffClinic": "Tu Taller de Reparación no tiene técnicos — asigna robots para que pueda reparar.",
   "tip.warehouse": "Se perdieron Materiales expuestos. Un Almacén Fortificado protege el 50% del stock fuera de la cámara del búnker.",
   "tip.repair": "Los edificios dañados rinden menos y protegen menos a los robots de dentro. Repáralos (la reparación necesita cuadrilla).",
   "tip.great": "Respuesta excelente — tus robots resistieron bien este evento.",
@@ -1074,7 +1073,7 @@ const es: Record<StrKey, string> = {
   "b.charging_bay": "Bahía de Carga",
   "bd.charging_bay": "Aparca robots durante los golpes: 4 plazas, protección del 60%. Añade 1 batería de repuesto y recarga las cambiadas. Acelera la recuperación de la estabilidad. No necesita personal.",
   "b.repair_shop": "Taller de Reparación",
-  "bd.repair_shop": "Repara robots dañados o averiados (3 puestos) y pone su desgaste a cero. Necesita técnicos presentes.",
+  "bd.repair_shop": "Repara robots dañados o averiados (3 puestos) y pone su desgaste a cero. Funciona solo: no necesita personal.",
   "b.drone_pad": "Zona de Aterrizaje de Drones",
   "bd.drone_pad": "Drones de carga aterrizan cada pocas horas con lo que más necesita la ciudad: Materiales, baterías cargadas o piezas de reparación. Necesita un controlador. Solo una.",
   "b.robot_factory": "Fábrica de Robots",
@@ -1111,6 +1110,7 @@ const es: Record<StrKey, string> = {
   "ps.inService": "en mantenimiento en",
   "ins.wornService": "{n} robots están desgastados y pueden averiarse. El mantenimiento en el Taller de Reparación pone su desgaste a cero.",
   "ins.sendService": "Enviar a mantenimiento",
+  "ins.wornService1": "1 robot está desgastado y puede averiarse. El mantenimiento en el Taller de Reparación pone su desgaste a cero.",
 };
 
 const dicts: Record<Lang, Record<StrKey, string>> = { en, es };

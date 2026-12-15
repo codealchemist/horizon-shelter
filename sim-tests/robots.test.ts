@@ -78,7 +78,7 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   const p = s.people.find((q) => !q.job)!;
   p.wear = 200; p.injured = true;
   sim.advanceClock(s, 30, true);
-  ok(`the damaged robot goes into the Repair Facility (${p.inside}), staffed ${shop.present}`, p.inside === 'repair' && shop.present > 0);
+  ok(`the damaged robot goes into the Repair Facility (${p.inside}), which needs no staff (${shop.present})`, p.inside === 'repair' && shop.present === 0);
   sim.advanceClock(s, 90, true);
   ok(`repaired, with wear reset (${p.injured}, ${p.wear})`, !p.injured && p.wear === 0);
 }
@@ -148,4 +148,20 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   for (const q of s.people) q.wear = WEAR.safeH + 5;
   const sent = ppl.serviceWorn(s);
   ok(`"send worn robots" fills the free stations only (${sent} ≤ ${ppl.repairStations(shop)})`, sent > 0 && sent <= ppl.repairStations(shop));
+}
+// 9. Damaged robots come first: a robot damaged while every station is held for maintenance bumps one of them
+{
+  const s = fresh();
+  const shop = sim.build(s, 'repair_shop', 'center', 0)!;
+  sim.advanceClock(s, 30, true);
+  for (const q of s.people) q.wear = WEAR.safeH + 5;
+  ppl.serviceWorn(s);
+  sim.advanceClock(s, 0.5, true);
+  const victim = s.people.find((q) => !q.service)!;
+  victim.injured = true; victim.injuredFor = 0;
+  sim.advanceClock(s, 0.5, true);
+  const held = s.people.filter((q) => q.dest.kind === 'repair' && q.dest.uid === shop.uid);
+  ok(`the damaged robot gets a station (${victim.dest.kind}), stations still ${held.length} ≤ ${ppl.repairStations(shop)}`,
+    victim.dest.kind === 'repair' && held.length <= ppl.repairStations(shop));
+  ok(`a robot in maintenance is never sent on a rescue`, s.people.every((q) => !(q.service && q.rescue !== null)));
 }

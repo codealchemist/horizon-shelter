@@ -27,7 +27,7 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/config.ts` | **All balance numbers** (GDD values marked `[GDD]`) and map layout |
 | `src/state.ts` | Game state, plots, derived values (clock, robot batteries and spares, places and protection, struck and covered areas, drone pad, cargo drone pose), canonical snapshot |
 | `src/sim.ts` | Simulation: energy, waves/phases, construction, research, disasters, damage to robots, battery recharging, the robot factory, collapse |
-| `src/people.ts` | Individual robots (still `Person` in code): jobs, battery drain, self-swaps and rescues of flat robots, wear and breakdowns, walking, taking cover (only in the threatened areas), emergency repair crews, Repair facility stations, defense coverage, damage, cargo drone deliveries (most needed supply first) |
+| `src/people.ts` | Individual robots (still `Person` in code): jobs, battery drain, self-swaps and rescues of flat robots, wear and breakdowns, walking, taking cover (only in the threatened areas), emergency repair crews, Repair facility stations (self-running; damaged robots first) and maintenance orders, defense coverage, damage, cargo drone deliveries (most needed supply first) |
 | `src/report.ts` | Event reports: scoring, prosperity, lessons, shareable PNG card |
 | `src/save.ts` | Save slots, autosave, JSON export/import |
 | `src/bots.ts` | Co-op bot allies |

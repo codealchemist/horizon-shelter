@@ -165,7 +165,7 @@ export function decide(s: GameState, bot: number, tasks: Task[] = ALL_TASKS): bo
   // Maintenance: one worn robot at a time to a Repair facility with a free station, outside strikes and cover orders.
   if (has('people') && !s.cover && !activeEvents(s).length && !s.people.some((p) => p.service)) {
     const shopFree = standing(s, 'repair_shop').some((r) => repairStations(r) > reservedAt(s, r.uid, 'repair'));
-    const worn = s.people.filter((p) => canWork(p) && p.wear >= WEAR.safeH * 0.9).sort((a, b) => b.wear - a.wear)[0];
+    const worn = s.people.filter((p) => canWork(p) && p.wear >= WEAR.safeH * WEAR.botServiceAt).sort((a, b) => b.wear - a.wear)[0];
     if (shopFree && worn && sendForService(s, worn, true)) return true;
   }
 

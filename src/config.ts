@@ -96,7 +96,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   defense:      { cost: 65, energy: -8, buildTime: 18, maxWorkers: 0, maxHp: 140, buildable: true }, // [GDD] cost/energy
   detection:    { cost: 90, energy: -15, buildTime: 24, maxWorkers: 2, maxHp: 90, buildable: true }, // [GDD]
   charging_bay: { cost: 75, energy: -6, buildTime: 20, maxWorkers: 0, maxHp: 100, buildable: true }, // [GDD] housing's cost/energy; runs on its own
-  repair_shop:  { cost: 85, energy: -6, buildTime: 20, maxWorkers: 2, maxHp: 100, buildable: true },
+  repair_shop:  { cost: 85, energy: -6, buildTime: 20, maxWorkers: 0, maxHp: 100, buildable: true },
   drone_pad:    { cost: 95, energy: -6, buildTime: 24, maxWorkers: 1, maxHp: 110, buildable: true, unique: true },
   sewer:        { cost: 70, energy: -4, buildTime: 20, maxWorkers: 0, maxHp: 120, buildable: true },
   robot_factory: { cost: 110, energy: -8, buildTime: 26, maxWorkers: 1, maxHp: 110, buildable: true, unique: true },
@@ -303,13 +303,12 @@ export const INJURY = {
 /** The Repair facility fixes damaged and broken-down robots (and resets their wear). */
 export const REPAIR = {
   stations: 3,              // at full HP
-  fixSec: 40,               // with one technician; each extra technician +50%
-  extraTechBonus: 0.5,
+  fixSec: 30,               // the facility runs on its own (no technicians); slower when damaged (×50–100% by HP)
   shortSec: 150,            // a robot damaged by a disaster and left unrepaired this long rolls once for a fatal short circuit
   shortChance: 0.35,        // (a worn-out breakdown never destroys a robot: only events do)
   fieldFixSec: 360,         // unrepaired robots are eventually patched up at the Main Shelter…
   fieldWearH: 36,           // …which only takes their wear down to this (the Repair facility resets it to 0)
-  serviceSec: 20,           // maintenance of a working robot (wear back to 0), with one technician
+  serviceSec: 20,           // maintenance of a working robot (wear back to 0)
 };
 
 // ── Clock, batteries, wear, drones, factory ────────────────────────────────
@@ -346,7 +345,11 @@ export const BATTERY = {
  * Wear: hours of work since the robot's last repair. No breakdowns for the first `safeH`; then the chance per
  * working hour is `failPerH`, growing by `growthPerH` for every hour past it. A breakdown is damage (repair shop).
  */
-export const WEAR = { safeH: 72, failPerH: 0.01, growthPerH: 0.004 };
+export const WEAR = {
+  safeH: 72, failPerH: 0.01, growthPerH: 0.004,
+  /** Bot allies send a robot for maintenance from this share of safeH (0.9 × 72 h ≈ 65 h). */
+  botServiceAt: 0.9,
+};
 
 /**
  * Drone landing area: cargo drones land every few hours while it is staffed and the sky is clear, carrying the

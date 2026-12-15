@@ -25,7 +25,7 @@ const st = await import('../src/state.ts');
   ok(`stay inside a damaged shelter (${inside()})`, inside() === 6);
   ok(`the bunker keeps its places and full protection when damaged`, st.places(s, s.buildings[0]) === 20 && st.protection(s.buildings[0]) === 1);
 }
-// 3. Damaged robots go to a staffed Repair Facility and get fixed
+// 3. Damaged robots go to the Repair Facility (it runs on its own) and get fixed
 {
   const s = createState(1); s.resources.materials = 500; s.instantBuild = true;
   const cl = sim.build(s, 'repair_shop', 'center', 0)!;
@@ -34,7 +34,7 @@ const st = await import('../src/state.ts');
   victim.injured = true;
   sim.advanceClock(s, 15, false);
   ok(`damaged robot walks into the repair facility (${victim.inside})`, victim.inside === 'repair');
-  ok(`repair facility staffed (${cl.present})`, cl.present > 0);
+  ok(`repair facility needs no staff (${cl.present})`, cl.present === 0);
   sim.advanceClock(s, 60, false);
   ok(`repaired (${victim.injured})`, !victim.injured);
 }
