@@ -37,6 +37,13 @@ export class World3D {
   private outline: OutlineEffect;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(24, 1, 10, 16000);
+  /**
+   * Overview framing. `pitch`: degrees the camera looks down; `yaw`: degrees turned off the front; `fov`: vertical lens angle.
+   * `sky`: share of the screen height above the horizon. The horizon lands at that height when tan(pitch) / tan(fov / 2) = 1 - 2 * sky,
+   * so `fov` is derived from `pitch` and `sky`; the distance is then the closest that fits the whole city below the horizon.
+   * `front`: map y (0 = back edge, WORLD.h = front edge) that must stay on screen; land in front of it may crop at the bottom.
+   */
+  camCfg = { pitch: 16, yaw: -8.8, sky: 0.2, front: WORLD.h };
   private camBase = new THREE.Vector3();
   private camTarget = new THREE.Vector3(0, 20, -40);
   private sun = new THREE.DirectionalLight('#fff0d4', 2.3);
@@ -178,41 +185,54 @@ export class World3D {
     this.fitCamera();
   }
 
-  /** Back the camera off until the whole play area fits the canvas. */
-  private fitCamera() {
-    const dir = new THREE.Vector3(-0.13, 0.52, 0.84).normalize();
+  /** Frame the city: the closest camera that fits it below the band of sky, with its front edge near the bottom of the screen. */
+  fitCamera() {
+    const { pitch, yaw, sky } = this.camCfg;
+    const rad = THREE.MathUtils.degToRad;
+    const horizonY = 1 - 2 * sky; // where the horizon lands, in screen units (-1 bottom … 1 top)
+    this.camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(rad(pitch)) / horizonY));
+    const dir = new THREE.Vector3(Math.sin(rad(yaw)) * Math.cos(rad(pitch)), Math.sin(rad(pitch)), Math.cos(rad(yaw)) * Math.cos(rad(pitch)));
+    const top = horizonY - 0.05; // keep the city just under the horizon
     const corners: THREE.Vector3[] = [];
-    for (const x of [-OX, OX]) for (const z of [-OZ, OZ]) for (const y of [0, 120]) corners.push(new THREE.Vector3(x, y, z));
-    // Find the closest camera (and the target offset) that keeps the whole play area in view,
-    // leaving the top of the frame for the sky.
+    for (const x of [-OX, OX]) for (const z of [-OZ, this.camCfg.front - OZ]) for (const y of [0, 120]) corners.push(new THREE.Vector3(x, y, z));
     // On tall (portrait) screens let the outer edges crop so the city isn't tiny; the map has the detail.
     const sideCrop = this.camera.aspect < 1 ? 1 + (1 - this.camera.aspect) * 1.1 : 1;
-    const fits = (tz: number, dist: number) => {
-      this.camTarget.set(0, 20, tz);
-      this.camera.position.copy(this.camTarget).addScaledVector(dir, dist);
+    const bottom = -0.94;
+    // Pin the middle of the front edge to `bottom`: seen from horizontal distance d, the camera must sit
+    // d * tan(pitch + angle of `bottom` below the screen centre) above it. Then move in as close as the city allows.
+    const halfTan = Math.tan(rad(this.camera.fov / 2));
+    const drop = Math.tan(rad(pitch) + Math.atan(-bottom * halfTan));
+    const front = new THREE.Vector3(0, 0, this.camCfg.front - OZ);
+    const back = new THREE.Vector3(Math.sin(rad(yaw)), 0, Math.cos(rad(yaw)));
+    const right = new THREE.Vector3(back.z, 0, -back.x);
+    const look = () => {
+      this.camTarget.copy(this.camera.position).sub(dir);
       this.camera.lookAt(this.camTarget);
       this.camera.updateMatrixWorld();
       this.camera.updateProjectionMatrix();
-      // the two front corners are bare Lowlands edge: they may crop slightly
-      return corners.every((c) => { const p = c.clone().project(this.camera); return Math.abs(p.x) < (c.z > 0 ? 1.1 : 0.98) * sideCrop && p.y > -0.96 && p.y < 0.66; });
     };
-    let best = { tz: 0, dist: 6000 };
-    for (let tz = -400; tz <= 400; tz += 25) {
-      let lo = 600, hi = best.dist;
-      if (!fits(tz, hi)) continue;
-      while (hi - lo > 10) { const mid = (lo + hi) / 2; if (fits(tz, mid)) hi = mid; else lo = mid; }
-      if (hi < best.dist) best = { tz, dist: hi };
-    }
-    // Several offsets may fit at that distance (e.g. a narrow, tall canvas): centre the city vertically.
-    const dist = best.dist * 1.01;
-    let bestErr = Infinity;
-    for (let tz = -500; tz <= 500; tz += 10) {
-      if (!fits(tz, dist)) continue;
-      const ys = corners.map((c) => c.clone().project(this.camera).y);
-      const err = Math.abs((Math.max(...ys) + Math.min(...ys)) / 2 - (0.66 - 0.96) / 2);
-      if (err < bestErr) { bestErr = err; best = { tz, dist }; }
-    }
-    fits(best.tz, best.dist);
+    const fl = new THREE.Vector3(-OX, 0, front.z), fr = new THREE.Vector3(OX, 0, front.z);
+    const place = (d: number) => {
+      this.camera.position.copy(front).addScaledVector(back, d).setY(d * drop);
+      look();
+      // slide sideways until the two front corners sit symmetrically (the camera is turned a little off the front)
+      for (let i = 0; i < 4; i++) {
+        const m = (fl.clone().project(this.camera).x + fr.clone().project(this.camera).x) / 2;
+        this.camera.position.addScaledVector(right, m * d * halfTan * this.camera.aspect);
+        look();
+      }
+    };
+    const fits = (d: number) => {
+      place(d);
+      // p.z < 1: in front of the camera. The front corners are bare Lowlands edge: they may crop a little at the sides and bottom.
+      return corners.every((c) => { const p = c.clone().project(this.camera); return p.z < 1 && Math.abs(p.x) < (c.z > 0 ? 1.1 : 0.98) * sideCrop && (c.z > 0 || p.y > -0.97) && p.y < top; });
+    };
+    let lo = 50, hi = 50;
+    while (!fits(hi) && hi < 20000) hi *= 1.5;
+    while (hi - lo > 5) { const mid = (lo + hi) / 2; if (fits(mid)) hi = mid; else lo = mid; }
+    place(hi);
+    // look a little further out than the camera's own position so the sway in draw() keeps the same aim
+    this.camTarget.copy(this.camera.position).addScaledVector(dir, -1000);
     this.camBase.copy(this.camera.position);
   }
 
