@@ -3,6 +3,7 @@ import {
   TECHS, TechId,
 } from './config';
 import { getLang, Lang, setLang, t } from './i18n';
+import { iconize } from './icons';
 import {
   assignJob, canRotate, clinicBeds, coverageAt, defenseRadius, insideAt, nextFlightIn, reservedAt, residents, restCrew, restTired,
   sendToRest, shelterCapacity, toggleRotate, totalShelterCapacity, unassignJob, workerCap,
@@ -230,7 +231,7 @@ export class UI {
   private set(id: string, html: string) {
     if (this.last[id] === html) return;
     this.last[id] = html;
-    this.els[id].innerHTML = html;
+    this.els[id].innerHTML = iconize(html);
   }
 
   // ── Modals ────────────────────────────────────────────────────────────────
@@ -256,9 +257,9 @@ export class UI {
     this.els.modal.hidden = false;
     const prev = this.els.modal.querySelector<HTMLElement>('.card');
     const keep = prev && prev.dataset.key === this.modalKey() ? prev.scrollTop : 0;
-    this.els.modal.innerHTML = m.kind === 'menu' ? this.menuHtml()
+    this.els.modal.innerHTML = iconize(m.kind === 'menu' ? this.menuHtml()
       : m.kind === 'info' ? this.infoHtml(m.key)
-      : this.reportHtml(m.id);
+      : this.reportHtml(m.id));
     const card = this.els.modal.querySelector<HTMLElement>('.card');
     if (card) { card.dataset.key = this.modalKey(); card.scrollTop = keep; }
   }

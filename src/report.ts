@@ -188,7 +188,7 @@ export function drawShareCard(r: Report, history: Report[]): HTMLCanvasElement {
     });
     g.stroke();
   }
-  text(`${t('population')} ${after.pop} · ${t('report.buildings')} ${after.buildings} · ${t('report.techs')} ${after.techs} · ${Math.round(after.incomePerMin)} 🧱/min`, 70, y + 140, 30, '#c9d1dc');
+  text(`${t('population')} ${after.pop} · ${t('report.buildings')} ${after.buildings} · ${t('report.techs')} ${after.techs} · ${Math.round(after.incomePerMin)} ${t('materials').toLowerCase()}/min`, 70, y + 140, 30, '#c9d1dc');
   const footerY = y + 210;
 
   // footer: first lesson, wrapped

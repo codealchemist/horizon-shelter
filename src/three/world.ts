@@ -1,6 +1,7 @@
 // The 3D overview: a display-only isometric-style view of the whole city.
 // It reads the game state every frame and never changes it. The only input it
 // handles is a tap on a sector, which the UI turns into "open the map there".
+import { iconize } from '../icons';
 import * as THREE from 'three';
 import { OutlineEffect } from 'three/examples/jsm/effects/OutlineEffect.js';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
@@ -666,7 +667,7 @@ export class World3D {
       const danger = striking.has(sector) || (fc.revealed && fc.riskSectors.includes(sector) && !s.wave.impactEnded);
       const n = s.buildings.filter((b) => b.sector === sector).length;
       const text = `${danger ? '⚠ ' : ''}${t('s.' + sector)} · ${n}`;
-      if (el.textContent !== text) el.textContent = text;
+      if (el.dataset.text !== text) { el.dataset.text = text; el.innerHTML = iconize(text); }
       el.classList.toggle('danger', danger);
       el.classList.toggle('hover', this.hover === sector);
     }

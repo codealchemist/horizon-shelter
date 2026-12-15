@@ -1,3 +1,4 @@
+import { iconImage, IconName } from './icons';
 import { BuildingType, DISASTER_DEFS, DisasterId, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, WORLD } from './config';
 import { droneTargets } from './bots';
 import { t } from './i18n';
@@ -469,9 +470,8 @@ export class Renderer {
       ctx.fillStyle = f > 0.6 ? '#7bd389' : f > 0.3 ? '#ffd93d' : '#ff5d5d';
       ctx.fillRect(-w / 2, -size * 0.62, w * f, 8);
       if (b.repairing) {
-        ctx.fillStyle = '#4ea8de';
-        ctx.font = '22px system-ui'; ctx.textAlign = 'center';
-        ctx.fillText('🔧', size * 0.5, -size * 0.55 + Math.sin(time * 8) * 3);
+        const img = iconImage('tool', '#4ea8de');
+        if (img.complete) ctx.drawImage(img, size * 0.5 - 11, -size * 0.55 - 11 + Math.sin(time * 8) * 3, 22, 22);
       }
     }
     ctx.restore();
@@ -546,14 +546,25 @@ export class Renderer {
     for (const id of this.disp.keys()) if (!seen.has(id)) this.disp.delete(id);
   }
 
-  private pill(x: number, y: number, label: string, bg: string, fg = '#0b0e13') {
+  /** A rounded badge: an icon, then a label (either may be left out). */
+  private pill(x: number, y: number, icon: IconName | null, label: string, bg: string, fg = '#0b0e13') {
     const { ctx } = this;
     ctx.font = 'bold 15px system-ui';
-    const w = ctx.measureText(label).width + 14;
+    const iw = icon ? 16 : 0, gap = icon && label ? 4 : 0;
+    const tw = label ? ctx.measureText(label).width : 0;
+    const w = iw + gap + tw + 14;
     ctx.fillStyle = bg;
     ctx.beginPath(); ctx.roundRect(x - w / 2, y - 11, w, 22, 11); ctx.fill();
-    ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(label, x, y + 1);
+    let cx = x - w / 2 + 7;
+    if (icon) {
+      const img = iconImage(icon, fg);
+      if (img.complete) ctx.drawImage(img, cx, y - 8, 16, 16);
+      cx += iw + gap;
+    }
+    if (label) {
+      ctx.fillStyle = fg; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(label, cx, y + 1);
+    }
   }
 
   /** Occupancy for shelters/clinics, and a warning on buildings nobody is working. */
@@ -566,18 +577,18 @@ export class Renderer {
       if (cap > 0) {
         const inside = insideAt(s, b.uid, 'shelter');
         const coming = reservedAt(s, b.uid, 'shelter') - inside;
-        this.pill(p.x, y, `🛡 ${inside}/${cap}${coming > 0 ? ` +${coming}` : ''}`, inside >= cap ? '#ffd93d' : '#4ee1c1');
+        this.pill(p.x, y, 'shield', `${inside}/${cap}${coming > 0 ? ` +${coming}` : ''}`, inside >= cap ? '#ffd93d' : '#4ee1c1');
       } else if (b.type === 'clinic' && isBuilt(b)) {
-        this.pill(p.x, y, `✚ ${insideAt(s, b.uid, 'clinic')}/${clinicBeds(b)}`, '#f4f4f4');
+        this.pill(p.x, y, 'first-aid-kit', `${insideAt(s, b.uid, 'clinic')}/${clinicBeds(b)}`, '#f4f4f4');
       }
       const beds = homeBeds(s, b);
       if (beds > 0) {
         const n = residents(s, b);
-        this.pill(p.x, y + (cap > 0 ? 24 : 0), `🛏 ${n}/${beds}`, n >= beds ? '#ffb4c6' : '#ffe0e8');
+        this.pill(p.x, y + (cap > 0 ? 24 : 0), 'bed', `${n}/${beds}`, n >= beds ? '#ffb4c6' : '#ffe0e8');
       }
-      if (b.defect) this.pill(p.x - PLOT_SIZE * 0.3, p.y - PLOT_SIZE * 0.42, '🔧', '#ff5d5d', '#fff');
+      if (b.defect) this.pill(p.x - PLOT_SIZE * 0.3, p.y - PLOT_SIZE * 0.42, 'tool', '', '#ff5d5d', '#fff');
       if (lacksCrew(b)) {
-        this.pill(p.x + PLOT_SIZE * 0.36, p.y - PLOT_SIZE * 0.42, '👷 0', '#ff5d5d', '#fff');
+        this.pill(p.x + PLOT_SIZE * 0.36, p.y - PLOT_SIZE * 0.42, 'user', '0', '#ff5d5d', '#fff');
       }
     }
   }

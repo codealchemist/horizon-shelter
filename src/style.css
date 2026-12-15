@@ -266,7 +266,7 @@ table.kv td:last-child { text-align: right; font-variant-numeric: tabular-nums; 
 .chart .val-label { fill: var(--text); font-size: 10px; font-weight: 700; text-anchor: middle; }
 .tips { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
 .tips li { position: relative; padding: 10px 12px 10px 36px; background: rgba(242, 193, 78, 0.06); border: 1px solid rgba(242, 193, 78, 0.18); border-radius: 10px; font-size: 13px; line-height: 1.45; }
-.tips li::before { content: "💡"; position: absolute; left: 11px; top: 9px; font-size: 14px; }
+.tips li::before { content: ""; position: absolute; left: 10px; top: 10px; width: 16px; height: 16px; background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23ffd93d%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%20%20%3Cpath%20d%3D%22M3%2012h1m8%20-9v1m8%208h1m-15.4%20-6.4l.7%20.7m12.1%20-.7l-.7%20.7%22%20/%3E%20%3Cpath%20d%3D%22M9%2016a5%205%200%201%201%206%200a3.5%203.5%200%200%200%20-1%203a2%202%200%200%201%20-4%200a3.5%203.5%200%200%200%20-1%20-3%22%20/%3E%20%3Cpath%20d%3D%22M9.7%2017l4.6%200%22%20/%3E%20%3C/svg%3E") center / contain no-repeat; }
 .mx .modal-foot, .dash-foot { position: sticky; bottom: -20px; display: flex; justify-content: center; margin: 8px -24px -20px; padding: 14px 24px 18px;
   background: linear-gradient(180deg, rgba(22, 26, 33, 0), #161a21 40%); }
 .dash-foot .resume { max-width: 360px; }
@@ -492,3 +492,9 @@ table.kv td:last-child { text-align: right; font-variant-numeric: tabular-nums; 
   .hrow.srow { grid-template-columns: 28px 1fr 54px 54px; }
   .hrow.srow .hstat:last-child { display: none; }
 }
+
+/* ── Icons (Tabler outline, inline SVG) ─────── */
+.ic { width: 1.15em; height: 1.15em; flex: none; vertical-align: -0.2em; stroke-width: 2; }
+h4 .ic, .schip .ic, .hstat .ic, .legend .ic, .chip .ic { width: 1.05em; height: 1.05em; }
+.mx-head .ic, .menu-logo .ic, .mode-icon .ic, .kpi .ic { stroke-width: 1.6; }
+.insight > .ic, .insight > span:first-child .ic { width: 1.35em; height: 1.35em; }
