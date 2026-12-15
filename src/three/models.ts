@@ -402,7 +402,7 @@ const FACTORY: Record<BuildingType, () => Model> = {
 /**
  * Models made in Blender (public/models/<type>.glb, see art/), once loaded: they replace the code-built ones.
  * Parts are found by their glTF extras: `role: 'light'` + `color` glows, `role: 'spin'` + `axis` + `speed` turns,
- * and the root's `height` is the roof height.
+ * `role: 'beam'` is where a scan beam starts, and the root's `height` is the roof height.
  */
 const templates = new Map<BuildingType, THREE.Object3D>();
 export function setModelTemplate(type: BuildingType, root: THREE.Object3D) { templates.set(type, root); }
@@ -417,6 +417,7 @@ function fromTemplate(t: THREE.Object3D): Model {
     const u = o.userData;
     if (u.role === 'spin' && (u.axis === 'x' || u.axis === 'y' || u.axis === 'z')) m.spin.push({ obj: o, axis: u.axis, speed: Number(u.speed) || 1 });
     if (u.role === 'light' && (o as THREE.Mesh).isMesh) m.lights.push({ mesh: o as THREE.Mesh, color: String(u.color ?? WARM) });
+    if (u.role === 'beam') m.beamFrom = o;
   });
   return m;
 }

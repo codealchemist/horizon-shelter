@@ -46,12 +46,14 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/three/world.ts` | 3D overview (Three.js, display-only): syncs buildings, people, drones, coverage domes, scan beams, risk holograms; tap a sector to open the map |
 | `src/three/terrain.ts` | Height field (mesa, raised center, river basin), sky, clouds, mountains |
 | `src/three/models.ts` | Procedural low-poly building models, scaffolding, rubble, drones; a loaded Blender model replaces a type's procedural one |
-| `src/three/buildingModels.ts` | Loads building models made in Blender (`public/models/<type>.glb`; today the Main Shelter) and swaps them into shown buildings. Parts are found by glTF extras: `role: light` + `color`, `role: spin` + `axis` + `speed`, root `height` |
+| `src/three/buildingModels.ts` | Loads the building models made in Blender (`public/models/<type>.glb`, every type) and swaps them into shown buildings. Parts are found by glTF extras: `role: light` + `color`, `role: spin` + `axis` + `speed`, `role: beam` (scan beam start), root `height` |
 | `src/three/fx.ts` | Disaster effects (meteors, lightning, flood water, cracks, rain/snow/embers/dust) and lighting mood |
 | `src/scatter.ts` | Where scenery props go (seeded; clear of plots, river and cliffs; junk near the town, plants by the river); plain math, tested in `sim-tests/scenery.test.ts` |
 | `src/three/scenery.ts` | Loads the scenery kit (`public/models/scenery.glb`) and draws the scattered props, one instanced batch per part |
 | `src/three/crowd.ts` | People in the 3D overview as instanced batches: the Blender survivor (`public/models/person.glb`; body, two swinging legs, head with skin tones, helmet colours; suit = status colour), capsules until it loads |
 | `art/person.py` | Blender script for the survivor figure; tint-able parts are white in its vertex colours |
+| `art/run_in_blender.py` | Runs a script from `art/` in the sandboxed Blender, with `art/lib_blender.py` (shared modelling helpers, ambient occlusion, export) in front |
+| `art/buildings.py` | Blender script for the ten other buildings, each a port of its code-built model with more detail; pass a type to build one |
 | `art/main_shelter.py` | Blender script for the Main Shelter (panelled dome, blast door, mast, radar), with ambient occlusion computed by ray casting into its vertex colours |
 | `art/scenery_kit.py` | Blender script that builds the scenery kit; run it in the sandboxed Blender MCP, then copy the export with `pull-glb` into `public/models/` |
 

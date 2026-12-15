@@ -2,12 +2,12 @@
 // the building keeps its code-built model from models.ts.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { BuildingType } from '../config';
+import { BUILDING_TYPES, BuildingType } from '../config';
 import { setModelTemplate } from './models';
 import { toonCopy } from './scenery';
 
-/** Buildings that have a Blender model. */
-export const BLENDER_MODELS: BuildingType[] = ['main_shelter'];
+/** Buildings that have a Blender model: all of them (art/main_shelter.py, art/buildings.py). */
+export const BLENDER_MODELS: BuildingType[] = BUILDING_TYPES;
 
 /** Loads every Blender model; `onLoaded` runs for each one that is ready, so shown buildings can swap theirs. */
 export function loadBuildingModels(onLoaded: (type: BuildingType) => void) {
