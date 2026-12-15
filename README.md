@@ -45,10 +45,12 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/icons.ts` | One icon set (Tabler outline): emoji in UI text become inline SVG icons; cached icon images for the canvas |
 | `src/three/world.ts` | 3D overview (Three.js, display-only): syncs buildings, people, drones, coverage domes, scan beams, risk holograms; tap a sector to open the map |
 | `src/three/terrain.ts` | Height field (mesa, raised center, river basin), sky, clouds, mountains |
-| `src/three/models.ts` | Procedural low-poly building models, scaffolding, rubble, drones |
+| `src/three/models.ts` | Procedural low-poly building models, scaffolding, rubble, drones; a loaded Blender model replaces a type's procedural one |
+| `src/three/buildingModels.ts` | Loads building models made in Blender (`public/models/<type>.glb`; today the Main Shelter) and swaps them into shown buildings. Parts are found by glTF extras: `role: light` + `color`, `role: spin` + `axis` + `speed`, root `height` |
 | `src/three/fx.ts` | Disaster effects (meteors, lightning, flood water, cracks, rain/snow/embers/dust) and lighting mood |
 | `src/scatter.ts` | Where scenery props go (seeded; clear of plots, river and cliffs; junk near the town, plants by the river); plain math, tested in `sim-tests/scenery.test.ts` |
 | `src/three/scenery.ts` | Loads the scenery kit (`public/models/scenery.glb`) and draws the scattered props, one instanced batch per part |
+| `art/main_shelter.py` | Blender script for the Main Shelter (panelled dome, blast door, mast, radar), with ambient occlusion computed by ray casting into its vertex colours |
 | `art/scenery_kit.py` | Blender script that builds the scenery kit; run it in the sandboxed Blender MCP, then copy the export with `pull-glb` into `public/models/` |
 
 `window.hs.state` exposes the live state in the browser console. `await hs.dev.setup({ wave: 6, players: 3, phase: 'alert' })` starts a game and fast-forwards it with the bots playing; `hs.dev.run(seconds)` advances it.

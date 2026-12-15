@@ -7,6 +7,22 @@ import { OX, OZ, toonGradient } from './terrain';
 
 export const SCENERY_URL = `${import.meta.env.BASE_URL}models/scenery.glb`;
 
+/**
+ * The toon material for a mesh loaded from a Blender file: the exported colour, times the ambient occlusion
+ * stored in its vertex colours. Shared through `cache` by colour.
+ */
+export function toonCopy(mesh: THREE.Mesh, cache: Map<string, THREE.MeshToonMaterial>) {
+  const src = mesh.material as THREE.MeshStandardMaterial;
+  const ao = !!mesh.geometry.getAttribute('color');
+  const key = src.color.getHexString() + (ao ? 'ao' : '');
+  let mat = cache.get(key);
+  if (!mat) {
+    mat = new THREE.MeshToonMaterial({ color: src.color.clone(), vertexColors: ao, gradientMap: toonGradient() });
+    cache.set(key, mat);
+  }
+  return mat;
+}
+
 /** Small props cast no shadow: too small to read, and they would crowd the shadow map. */
 const NO_SHADOW = new Set<PropKind>(['grass', 'rocks_small', 'shrub']);
 
@@ -39,13 +55,7 @@ export async function loadScenery(url = SCENERY_URL): Promise<THREE.Group> {
     const meshes: THREE.Mesh[] = [];
     node.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
     for (const mesh of meshes) {
-      const src = mesh.material as THREE.MeshStandardMaterial;
-      const key = src.color.getHexString();
-      let mat = mats.get(key);
-      if (!mat) {
-        mat = new THREE.MeshToonMaterial({ color: src.color.clone(), vertexColors: !!mesh.geometry.getAttribute('color'), gradientMap: toonGradient() });
-        mats.set(key, mat);
-      }
+      const mat = toonCopy(mesh, mats);
       const inst = new THREE.InstancedMesh(mesh.geometry, mat, list.length);
       inst.name = `prop_${kind}`;
       list.forEach((s, i) => {

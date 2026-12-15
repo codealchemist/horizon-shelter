@@ -7,7 +7,7 @@ import { OutlineEffect } from 'three/examples/jsm/effects/OutlineEffect.js';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
-import { DISASTER_DEFS, DisasterId, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, WORLD } from '../config';
+import { BuildingType, DISASTER_DEFS, DisasterId, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, WORLD } from '../config';
 import { droneTargets } from '../bots';
 import { t } from '../i18n';
 import { defenseRadius } from '../people';
@@ -19,6 +19,7 @@ import { DisasterFX, glowSprite, glowTexture } from './fx';
 import { glow, LIGHT_OFF, makeDrone, makeModel, makePlane, makeRubble, makeScaffold, Model } from './models';
 import { buildClouds, buildMountains, buildSky, buildTerrain, heightAt, OX, OZ, padHeight } from './terrain';
 import { loadScenery } from './scenery';
+import { loadBuildingModels } from './buildingModels';
 
 export type Quality = 'high' | 'low';
 
@@ -103,6 +104,7 @@ export class World3D {
     loadScenery()
       .then((g) => sc.add(g))
       .catch((e) => console.warn('Scenery not loaded; the overview shows bare ground.', e));
+    loadBuildingModels((type) => this.swapModels(type));
 
     this.sun.position.set(-1000, 950, -250);
     this.sun.target.position.set(0, 0, 0);
@@ -495,6 +497,16 @@ export class World3D {
     const cloudDark = 0.35 + 0.4 * (1 - Math.min(1, this.alertLevel + this.fxLevel));
     const cm = (this.clouds.children[0]?.children[0] as THREE.Mesh | undefined)?.material as THREE.MeshToonMaterial | undefined;
     cm?.color.setScalar(cloudDark);
+  }
+
+  /** A Blender model just loaded: buildings of that type already shown trade their code-built model for it. */
+  private swapModels(type: BuildingType) {
+    for (const e of this.entries.values()) {
+      if (e.b.type !== type) continue;
+      e.root.remove(e.model.group);
+      e.model = makeModel(type);
+      e.root.add(e.model.group);
+    }
   }
 
   private syncBuildings(s: GameState, dt: number, time: number) {
