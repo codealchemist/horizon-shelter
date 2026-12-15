@@ -361,7 +361,7 @@ When an impact ends, the game pauses and shows a report for that event. Debug-tr
 * **What absorbed the damage:** potential vs taken HP, broken down by defenses, early warning, reinforced foundations, engineering hubs and climate tech.
 * **Resources:** materials lost/protected, stability lost/shielded.
 * **Community prosperity:** an index (`5 × people + 4 × buildings + 8 × techs + 0.6 × income/min + 0.4 × stability`, income = what the current crews would produce at work, counting building damage, power and damaged or flat robots but not sheltering or battery swaps, since both snapshots fall around the strike when nobody works), compared before → after the event, with trend charts across events (prosperity line, casualty bars).
-* **Lessons:** targeted tips, e.g. order cover earlier, build more shelter space, place defenses to cover key buildings, build/staff a Repair Facility, research early warning, staff a warehouse.
+* **Lessons:** targeted tips, e.g. order cover earlier, build more shelter space, place defenses to cover key buildings, build a Repair Facility, research early warning, staff a warehouse.
 * **Share:** a 1080×1350 PNG summary card, shared through the system share sheet where the browser supports sharing files, otherwise downloaded.
 
 ## 14\. Interface: Info Panels, Pause, Saves
@@ -408,7 +408,7 @@ Each robot has a **battery** (`0–100%`).
 
 * Damaged robots can't work. They walk to a Repair Facility with a free station (`3` at full HP, fewer when damaged).
 * The facility runs on its own (no technicians, like the power buildings) while it is built, powered and not broken. A robot is repaired in `30s` (slower when the facility is damaged: `×50–100%` by HP) and its **wear goes back to 0**.
-* **Damaged robots come first:** a damaged robot may take a station held by a robot in maintenance, which waits for the next free one.
+* **Damaged robots come first:** a damaged robot may take a station held by a robot in maintenance, which waits for the next free one. Robots already inside keep their place over those on their way. When the facility loses HP (fewer stations) or breaks down, the robots beyond its stations give theirs up and look for another.
 * **Maintenance:** the player can send a working robot for maintenance (robot panel, or "Send for maintenance" for every worn robot in the Robots panel, as many as there are free stations; the Robots panel offers it only while a station is free). A robot in maintenance is never picked to bring a spare battery. It finishes a battery swap first, then goes as soon as a station is free (it keeps working meanwhile), and is serviced in `20s`: wear goes back to 0 and it returns to its job. The order is dropped if no Repair Facility stands. Bot allies send one worn robot (`WEAR.botServiceAt` × `72` h ≈ `65` h) at a time, outside strikes and cover orders.
 * A robot damaged by a disaster and left unrepaired rolls once after `150s` with a `35%` chance of a fatal short circuit. After `360s` any unrepaired robot is patched up at the Main Shelter: the damage is fixed and its wear drops to at most `36` h.
 

@@ -3,8 +3,8 @@
 import { BATTERY, BUILDINGS, CLOCK, DEFENSE, DRONES, INJURY, PEOPLE, PRODUCTION, REPAIR, WEAR } from './config';
 import { t } from './i18n';
 import {
-  batteryStock, Building, canWork, Cargo, coverSectors, emergencyRepair, flat, GameState, hpFrac, isActive, isBuilt, log,
-  lowBattery, materialCap, padOf, padOpen, performance, Person, places, plotOf, protection, Report, sectorAt, standing,
+  batteryStock, Building, canWork, Cargo, coverSectors, emergencyRepair, flat, GameState, hpEfficiency, hpFrac, isActive, isBuilt, log,
+  lowBattery, materialCap, operational, padOf, padOpen, performance, Person, places, plotOf, protection, Report, sectorAt, standing,
 } from './state';
 
 const rand = ([a, b]: [number, number]) => a + Math.random() * (b - a);
@@ -23,9 +23,6 @@ export function repairStations(b: Building): number {
   if (b.type !== 'repair_shop' || !isBuilt(b) || b.hp <= 0) return 0;
   return Math.max(1, Math.floor(REPAIR.stations * hpFrac(b)));
 }
-
-/** How fast a Repair facility works: it needs no staff, and works slower when damaged (×50–100% by HP). */
-export const repairRate = (b: Building) => 0.5 + 0.5 * hpFrac(b);
 
 /** Robots heading to or inside a building for a given purpose. */
 export function reservedAt(s: GameState, uid: string, kind: 'shelter' | 'repair') {
@@ -149,8 +146,8 @@ function dispatchRescues(s: GameState) {
     if (!s.buildings.some((b) => freeSpares(s, b) > 0)) return; // no spare anywhere: wait for one to recharge
     const job = (p: Person) => (p.job ? s.buildings.find((b) => b.uid === p.job) : undefined);
     const helper = s.people
-      .filter((p) => p !== dead && canWork(p) && p.rescue === null && !p.service && p.battery >= BATTERY.helperMin && !mustCover(s, p)
-        && p.dest.kind !== 'swap' && !emergencyRepair(job(p)))
+      .filter((p) => p !== dead && canWork(p) && p.rescue === null && p.battery >= BATTERY.helperMin && !mustCover(s, p)
+        && p.dest.kind !== 'swap' && p.dest.kind !== 'repair' && !emergencyRepair(job(p)))
       .sort((a, c) => Number(!!a.job) - Number(!!c.job) || dist(a.x, a.y, dead.x, dead.y) - dist(c.x, c.y, dead.x, dead.y))[0];
     if (!helper) return;
     helper.rescue = dead.id;
@@ -273,33 +270,59 @@ export function mustCover(s: GameState, p: Person): boolean {
   return s.cover && coverSectors(s).has(dutySector(s, p));
 }
 
+/** Robots holding or heading to a repair station, by Repair facility (one pass over the robots). */
+function stationHolders(s: GameState): Map<string, Person[]> {
+  const m = new Map<string, Person[]>();
+  for (const q of s.people) {
+    if (q.dest.kind !== 'repair' || !q.dest.uid) continue;
+    const list = m.get(q.dest.uid);
+    if (list) list.push(q); else m.set(q.dest.uid, [q]);
+  }
+  return m;
+}
+
 /**
- * The nearest Repair facility with a station for this robot. Damaged robots come first: a station held by a robot
- * in maintenance still counts as free for them, and that robot is bumped (it waits for another station).
+ * The nearest working Repair facility with a station for this robot. Damaged robots come first: for them a station
+ * held for maintenance counts as free (allocateStations then sends that robot to wait for another).
  */
 function findRepairShop(s: GameState, p: Person): Building | null {
+  const held = stationHolders(s);
   let best: Building | null = null;
   let bestD = Infinity;
-  for (const b of standing(s, 'repair_shop')) {
-    const holders = s.people.filter((q) => q.dest.kind === 'repair' && q.dest.uid === b.uid);
-    const taken = p.injured ? holders.filter((q) => q.injured).length : holders.length;
-    if (taken >= repairStations(b)) continue;
+  for (const b of operational(s, 'repair_shop')) {
+    const list = held.get(b.uid) ?? [];
+    if ((p.injured ? list.filter((q) => q.injured).length : list.length) >= repairStations(b)) continue;
     const pl = plotOf(b);
     const d = dist(p.x, p.y, pl.x, pl.y);
     if (d < bestD) { bestD = d; best = b; }
   }
-  if (best && p.injured && reservedAt(s, best.uid, 'repair') >= repairStations(best)) {
-    // bump one robot in maintenance (one still on its way first); it keeps its order and waits for a station
-    const held = s.people.filter((q) => !q.injured && q.dest.kind === 'repair' && q.dest.uid === best!.uid);
-    const bump = held.find((q) => q.inside !== 'repair') ?? held[0];
-    if (bump) { setDest(bump, 'loiter', null); bump.heal = 0; }
-  }
   return best;
 }
 
-/** Repair stations no robot holds or is heading to, across every Repair facility. */
+/**
+ * Hand out repair stations, once per tick: damaged robots first, then maintenance, and robots already inside before
+ * those on their way. Robots beyond a facility's stations (fewer when it is damaged, none when it stops working)
+ * give theirs up and look again.
+ */
+function allocateStations(s: GameState) {
+  for (const [uid, list] of stationHolders(s)) {
+    const b = s.buildings.find((x) => x.uid === uid);
+    const cap = b && isActive(b) ? repairStations(b) : 0;
+    if (list.length <= cap) continue;
+    list.sort((a, c) => Number(c.injured) - Number(a.injured) || Number(c.inside === 'repair') - Number(a.inside === 'repair'));
+    for (const q of list.slice(cap)) { setDest(q, 'loiter', null); q.heal = 0; }
+  }
+}
+
+/** Repair stations no robot holds or is heading to, across every working Repair facility. */
 export function freeStations(s: GameState): number {
-  return standing(s, 'repair_shop').reduce((a, b) => a + Math.max(0, repairStations(b) - reservedAt(s, b.uid, 'repair')), 0);
+  const held = stationHolders(s);
+  return operational(s, 'repair_shop').reduce((a, b) => a + Math.max(0, repairStations(b) - (held.get(b.uid)?.length ?? 0)), 0);
+}
+
+/** Working robots worn past `minWear` with no maintenance order yet, most worn first. */
+export function serviceCandidates(s: GameState, minWear: number = WEAR.safeH): Person[] {
+  return s.people.filter((q) => canWork(q) && !q.service && q.wear >= minWear).sort((a, b) => b.wear - a.wear);
 }
 
 function setDest(p: Person, kind: Person['dest']['kind'], uid: string | null) {
@@ -337,13 +360,18 @@ function chooseDest(s: GameState, p: Person) {
     setDest(p, 'shelter', sh ? sh.uid : null); // null: no room anywhere, huddle in place, exposed
   };
 
-  if (p.injured) {
-    if (p.rescue !== null) dropRescue(s, p);
-    const cur = p.dest.kind === 'repair' ? byUid(p.dest.uid) : undefined;
-    if (cur && repairStations(cur) > 0) return;
+  // A station once held is kept: allocateStations keeps every holder within the stations.
+  const seekRepair = () => {
+    if (p.dest.kind === 'repair' && byUid(p.dest.uid)) return true;
     const c = findRepairShop(s, p);
     if (c) setDest(p, 'repair', c.uid);
-    else if (mustCover(s, p)) seekShelter();
+    return !!c;
+  };
+
+  if (p.injured) {
+    if (p.rescue !== null) dropRescue(s, p);
+    if (seekRepair()) return;
+    if (mustCover(s, p)) seekShelter();
     else setDest(p, 'loiter', null); // unrepaired: waits by the Main Shelter
     return;
   }
@@ -366,13 +394,8 @@ function chooseDest(s: GameState, p: Person) {
     const b = nearestSpare(s, p);
     if (b) { setDest(p, 'swap', b.uid); return; }
   }
-  if (p.service) {
-    // maintenance: to a Repair facility with a free station; while all are busy it keeps working and waits
-    const cur = p.dest.kind === 'repair' ? byUid(p.dest.uid) : undefined;
-    if (cur && repairStations(cur) > 0) return;
-    const c = findRepairShop(s, p);
-    if (c) { setDest(p, 'repair', c.uid); return; }
-  }
+  // maintenance: to a Repair facility with a free station; while all are busy it keeps working and waits
+  if (p.service && seekRepair()) return;
   if (job) { setDest(p, 'job', job.uid); return; }
   setDest(p, 'loiter', null); // idle: parks by the Main Shelter
 }
@@ -381,6 +404,7 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
   const main = s.buildings.find((b) => b.type === 'main_shelter')!;
   const hrs = dt / CLOCK.hourSec;
   dispatchRescues(s);
+  allocateStations(s);
   for (const p of [...s.people]) {
     if (flat(p)) continue; // stands still until a helper brings a spare
     chooseDest(s, p);
@@ -461,32 +485,29 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
       }
     }
 
-    // Damage: fixed at a Repair facility (it runs on its own); left alone it may short-circuit, or is patched up in the end.
-    if (p.injured) {
-      const shop = p.inside === 'repair' ? s.buildings.find((x) => x.uid === p.at) : undefined;
-      if (shop && isActive(shop)) {
-        p.heal += dt * repairRate(shop);
-        if (p.heal >= REPAIR.fixSec) fix(s, p, report, true);
-      } else {
-        p.injuredFor += dt;
-        if (!p.bleedChecked && p.injuredFor >= REPAIR.shortSec) {
-          p.bleedChecked = true;
-          if (Math.random() < REPAIR.shortChance) { kill(s, p, report); continue; }
-        }
-        if (p.injuredFor >= REPAIR.fieldFixSec) fix(s, p, report, false);
+    // At a repair station (the facility runs on its own, slower when damaged): a repair, or maintenance.
+    // Left unrepaired, damage may short-circuit the robot, or is patched up in the end.
+    const station = p.inside === 'repair' ? s.buildings.find((x) => x.uid === p.at) : undefined;
+    if (station && isActive(station) && (p.injured || p.service)) {
+      p.heal += dt * hpEfficiency(station);
+      if (p.injured && p.heal >= REPAIR.fixSec) fix(s, p, report, true);
+      else if (!p.injured && p.heal >= REPAIR.serviceSec) finishService(s, p);
+    } else if (p.injured) {
+      p.injuredFor += dt;
+      if (!p.bleedChecked && p.injuredFor >= REPAIR.shortSec) {
+        p.bleedChecked = true;
+        if (Math.random() < REPAIR.shortChance) { kill(s, p, report); continue; }
       }
-    } else if (p.service && p.inside === 'repair') {
-      const shop = s.buildings.find((x) => x.uid === p.at);
-      if (shop && isActive(shop)) {
-        p.heal += dt * repairRate(shop);
-        if (p.heal >= REPAIR.serviceSec) {
-          p.wear = 0; p.heal = 0; p.service = false;
-          p.inside = null; p.at = null;
-          log(s, t('serviced'), 'good');
-        }
-      }
+      if (p.injuredFor >= REPAIR.fieldFixSec) fix(s, p, report, false);
     }
   }
+}
+
+/** Maintenance done: wear back to 0, and the robot returns to its job. */
+function finishService(s: GameState, p: Person) {
+  p.wear = 0; p.heal = 0; p.service = false;
+  p.inside = null; p.at = null;
+  log(s, t('serviced'), 'good');
 }
 
 /** Order (or cancel) maintenance for a working robot. Needs a standing Repair facility. */
@@ -499,13 +520,8 @@ export function sendForService(s: GameState, p: Person, on: boolean): boolean {
 
 /** Send the most worn robots for maintenance, as many as there are free repair stations. Returns how many went. */
 export function serviceWorn(s: GameState): number {
-  let free = freeStations(s);
-  let n = 0;
-  for (const p of [...s.people].filter((q) => canWork(q) && !q.service && q.wear >= WEAR.safeH).sort((a, b) => b.wear - a.wear)) {
-    if (free-- <= 0) break;
-    if (sendForService(s, p, true)) n++;
-  }
-  return n;
+  const go = serviceCandidates(s).slice(0, freeStations(s));
+  return go.filter((p) => sendForService(s, p, true)).length;
 }
 
 /** Worn out: the robot breaks down on the job and needs the Repair facility. It never short-circuits (only events destroy robots). */

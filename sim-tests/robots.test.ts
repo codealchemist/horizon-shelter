@@ -159,9 +159,10 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   sim.advanceClock(s, 0.5, true);
   const victim = s.people.find((q) => !q.service)!;
   victim.injured = true; victim.injuredFor = 0;
-  sim.advanceClock(s, 0.5, true);
-  const held = s.people.filter((q) => q.dest.kind === 'repair' && q.dest.uid === shop.uid);
-  ok(`the damaged robot gets a station (${victim.dest.kind}), stations still ${held.length} ≤ ${ppl.repairStations(shop)}`,
-    victim.dest.kind === 'repair' && held.length <= ppl.repairStations(shop));
+  sim.advanceClock(s, 0.5, true); // it claims a station…
+  sim.advanceClock(s, 0.1, true); // …and on the next tick a robot in maintenance gives its station up
+  const held = ppl.reservedAt(s, shop.uid, 'repair');
+  ok(`the damaged robot gets a station (${victim.dest.kind}), stations still ${held} ≤ ${ppl.repairStations(shop)}`,
+    victim.dest.kind === 'repair' && held <= ppl.repairStations(shop));
   ok(`a robot in maintenance is never sent on a rescue`, s.people.every((q) => !(q.service && q.rescue !== null)));
 }

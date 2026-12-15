@@ -9,7 +9,7 @@ import {
 import { finalizeReport, startReport } from './report';
 import {
   activeEvents, addPerson, Building, buildCost, canWork, Person, buildingAtPlot, coopSpeed, emergencyRepair, eventsForWave, GameState, hasTech,
-  hpFrac, isActive, isBuilt, log, materialCap, newBuilding, sewerGuard, operational, phaseAt, plotOf, protection, sectorAt, sheltered, standing,
+  hpEfficiency, hpFrac, isActive, isBuilt, log, materialCap, newBuilding, sewerGuard, operational, phaseAt, plotOf, protection, sectorAt, sheltered, standing,
   robotCost, startPopulation, struckSectors, threat, totalPlaces,
 } from './state';
 
@@ -39,7 +39,7 @@ export function energy(s: GameState): EnergyInfo {
       let out = def.energy;
       if (b.sector === 'north_ridge') out *= 1 + PRODUCTION.northRidgeGenDetBonus;
       if (hasTech(s, 'pwr_1')) out *= 1 + TECH_EFFECTS.pwr1GeneratorBonus;
-      out *= 0.5 + 0.5 * hpFrac(b);
+      out *= hpEfficiency(b);
       out *= 1 - penalty;
       sources.push({ label: b.uid, value: out });
     } else if (isActive(b)) {

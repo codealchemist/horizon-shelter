@@ -319,6 +319,8 @@ export const robotCost = (s: GameState) => Math.round(FACTORY.cost * costMult(s)
 
 export const isBuilt = (b: Building) => b.progress >= 1;
 export const hpFrac = (b: Building) => Math.max(0, b.hp / b.maxHp);
+/** How well a damaged building still works: ×50% at no HP up to ×100% at full HP (generators, the Repair facility). */
+export const hpEfficiency = (b: Building) => 0.5 + 0.5 * hpFrac(b);
 /** Built and standing. */
 export const standing = (s: GameState, type: BuildingType) =>
   s.buildings.filter((b) => b.type === type && isBuilt(b) && b.hp > 0);

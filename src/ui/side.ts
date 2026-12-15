@@ -5,7 +5,7 @@ import { eventNames } from '../report';
 import { canBuild, energy, repairCost, techAvailable, underStrike } from '../sim';
 import {
   batteryStock, Building, buildCost, buildingAtPlot, flat, GameState, hasTech, lacksCrew, idleWorkers, isBuilt, lowBattery, occupants,
-  operational, padOf, padOpen, Person, places, protection, robotCost, totalPlaces,
+  operational, padOf, padOpen, Person, places, protection, robotCost, standing, totalPlaces,
 } from '../state';
 import { Theme } from '../theme';
 import { bLabel, energyBar, esc, fmt, hrs, r0 } from './helpers';
@@ -56,7 +56,7 @@ function wearLine(p: Person): string {
 export function personPanel(s: GameState, p: Person): string {
   const job = p.job ? s.buildings.find((b) => b.uid === p.job) : undefined;
   const link = (b: Building) => `<button class="link" data-act="pick:${b.uid}">${bLabel(s, b.uid)}</button>`;
-  const shop = s.buildings.some((b) => b.type === 'repair_shop' && isBuilt(b) && b.hp > 0);
+  const shop = standing(s, 'repair_shop').length > 0;
   const service = p.injured ? ''
     : p.service ? `<button class="on" data-act="pservice:${p.id}">🔧 ${t('ps.serviceCancel')}</button>`
     : `<button data-act="pservice:${p.id}" ${shop ? '' : `disabled title="${t('ps.serviceNeeds')}"`}>🔧 ${t('ps.service')}</button>`;

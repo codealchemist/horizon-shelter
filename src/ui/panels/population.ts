@@ -1,6 +1,6 @@
 import { BATTERY, WEAR } from '../../config';
 import { t } from '../../i18n';
-import { freeStations, nextDroneIn } from '../../people';
+import { freeStations, nextDroneIn, serviceCandidates } from '../../people';
 import { batteryStock, flat, lowBattery, operational, padOf, Person, totalPlaces } from '../../state';
 import {
   chip, energyBar, filterRow, hrs, InfoCtx, insight, meter, mxFrame, PStatus, pStatus, ruleCards, sparkline, stackBar, STATUS_COLOR,
@@ -33,7 +33,7 @@ export function populationHtml(c: InfoCtx): string {
   // One thing to do now, most urgent first
   const shopUp = operational(s, 'repair_shop').length > 0;
   const unrepaired = ppl.filter((p) => p.injured && p.inside !== 'repair').length;
-  const wornIdle = ppl.filter((p) => p.wear >= WEAR.safeH && !p.injured && !p.service && !flat(p)).length;
+  const wornIdle = serviceCandidates(s).length;
   const stranded = ppl.filter((p) => flat(p) && !ppl.some((q) => q.rescue === p.id)).length;
   let ins = '';
   if (unrepaired && !shopUp) ins = insight('✚', t('ins.injuredNoClinic').replace('{n}', String(unrepaired)), 'bad');
