@@ -1,0 +1,120 @@
+import { CLOCK } from '../config';
+import { t } from '../i18n';
+import { energyOf, GameState, isExhausted, isTired, Person, Report } from '../state';
+import { Theme } from '../theme';
+
+/** What an info panel needs from the UI: the state, the open tab and filter, and the theme colours. */
+export type InfoCtx = { s: GameState; tab: string; filter: string; theme: Theme };
+
+export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const fmt = (sec: number) => {
+  const v = Math.max(0, Math.round(sec));
+  return `${String(Math.floor(v / 60)).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}`;
+};
+export const r0 = (n: number) => Math.round(n);
+/** Game seconds as hours, e.g. "3.5 h". */
+export const hrs = (sec: number) => `${Math.max(0, sec / CLOCK.hourSec).toFixed(sec / CLOCK.hourSec < 10 ? 1 : 0)} ${t('h')}`;
+/** Small energy bar (green → amber → red). */
+export const energyBar = (p: Person) => {
+  const e = energyOf(p);
+  const cls = isExhausted(p) ? 'bad' : isTired(p) ? 'warn' : 'good';
+  return `<span class="ebar ${cls}" title="${t('energyLvl')} ${Math.round(e * 100)}%"><i style="width:${(e * 100).toFixed(0)}%"></i></span>`;
+};
+
+// ── Shared modal building blocks ────────────────────────────────────────────
+
+export type Part = { label: string; value: number; color: string };
+/** One stacked bar for a composition, with a legend that always lists every part (zeros dimmed). */
+export const stackBar = (parts: Part[]) => {
+  const sum = parts.reduce((a, p) => a + p.value, 0);
+  return `<div class="sbar">${sum ? parts.filter((p) => p.value > 0).map((p) =>
+    `<div style="flex:${p.value};background:${p.color}" title="${p.label}: ${p.value}"></div>`).join('') : ''}</div>
+    <div class="legend">${parts.map((p) => `<span class="${p.value ? '' : 'dim'}"><i style="background:${p.color}"></i>${p.label} <b>${p.value}</b></span>`).join('')}</div>`;
+};
+/** A labelled used-of-total meter. */
+export const meter = (label: string, used: number, total: number, color: string, warn = false) =>
+  `<div class="meter"><div class="meter-head"><span>${label}</span><b class="${warn ? 'bad' : ''}">${used} / ${total}</b></div>
+    <div class="sbar thin"><div style="width:${total ? Math.min(100, (used / total) * 100) : 0}%;background:${warn ? 'var(--bad)' : color}"></div></div></div>`;
+/** Tiny trend line for a header. */
+export const sparkline = (vals: number[], color: string) => {
+  if (vals.length < 2) return '';
+  const W = 76, H = 22, min = Math.min(...vals), max = Math.max(...vals);
+  const x = (i: number) => 2 + (i / (vals.length - 1)) * (W - 4);
+  const y = (v: number) => H - 3 - ((v - min) / Math.max(1, max - min)) * (H - 6);
+  const d = vals.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  return `<svg class="spark" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><path d="${d}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="${x(vals.length - 1)}" cy="${y(vals[vals.length - 1])}" r="2.5" fill="${color}"/></svg>`;
+};
+export const chip = (text: string, cls: 'ok' | 'warn' | 'bad' | '' = '') => `<span class="schip ${cls}">${text}</span>`;
+/** Tabs row; the active tab is kept in UI.modalTab. */
+export const tabsRow = (tabs: [string, string][], active: string) =>
+  `<nav class="mtabs" role="tablist">${tabs.map(([id, label]) =>
+    `<button role="tab" aria-selected="${id === active}" class="${id === active ? 'on' : ''}" data-act="mtab:${id}">${label}</button>`).join('')}</nav>`;
+/** Filter chips; the active filter is kept in UI.modalFilter. */
+export const filterRow = (items: [string, string, number][], active: string) =>
+  `<div class="mfilters">${items.map(([id, label, n]) =>
+    `<button class="fchip ${id === active ? 'on' : ''}" data-act="mfilter:${id}">${label} <span>${n}</span></button>`).join('')}</div>`;
+/** Single "what to do now" line, with an optional action button. */
+export const insight = (icon: string, text: string, cls: 'warn' | 'bad' | 'ok', act?: [string, string]) =>
+  `<div class="insight ${cls}"><span class="insight-icon">${icon}</span><span>${text}</span>${act ? `<button data-act="${act[0]}">${act[1]}</button>` : ''}</div>`;
+/** Short rule cards for "How it works". */
+export const ruleCards = (rules: [string, string, string][]) => `<div class="rules">${rules.map(([icon, title, body]) =>
+  `<div class="rule"><span class="rule-icon">${icon}</span><div><b>${title}</b><p>${body}</p></div></div>`).join('')}</div>`;
+
+/** Small vertical bars per wave (latest highlighted). */
+export const miniBars = (items: { label: string; value: number; title: string; cur?: boolean }[], color: string) => {
+  const max = Math.max(1, ...items.map((i) => i.value));
+  return `<div class="mbars">${items.map((i) => `<div class="mbar ${i.cur ? 'cur' : ''}" title="${i.title}">
+    <b>${i.value ? Math.round(i.value) : ''}</b><i style="height:${i.value ? Math.max(4, (i.value / max) * 100) : 0}%;background:${color}"></i><span>${i.label}</span></div>`).join('')}</div>`;
+};
+/** "+3 since wave 4" next to a headline, from the value at an earlier report. */
+export const trendDelta = (now: number, past: number | undefined, wave: number | undefined, unit = '', digits = 0) => {
+  if (past === undefined || wave === undefined) return '';
+  const d = now - past;
+  if (Math.abs(d) < 0.5 * 10 ** -digits) return '';
+  return `<span class="${d > 0 ? 'good' : 'bad'} small">${d > 0 ? '+' : ''}${d.toFixed(digits)}${unit} ${t('m.since').replace('{n}', String(wave))}</span>`;
+};
+
+/** Mutually exclusive activity of a person, for grouping and filtering. */
+export type PStatus = 'working' | 'resting' | 'walking' | 'sheltered' | 'clinic' | 'idle' | 'leaving' | 'injured';
+export const pStatus = (p: Person): PStatus =>
+  p.leaving ? 'leaving'
+  : p.inside === 'clinic' ? 'clinic'
+  : p.injured ? 'injured'
+  : p.inside === 'shelter' ? 'sheltered'
+  : p.resting || p.inside === 'home' || p.offShift ? 'resting'
+  : p.inside === 'work' ? 'working'
+  : !p.job ? 'idle'
+  : 'walking';
+export const STATUS_ICON: Record<PStatus, string> = {
+  working: '⛏', resting: '💤', walking: '🚶', sheltered: '🛡', clinic: '✚', idle: '⏸', leaving: '✈', injured: '🩹',
+};
+export const STATUS_COLOR: Record<PStatus, string> = {
+  working: '#4ee1c1', resting: '#9b8cff', walking: '#8b95a5', sheltered: '#4ea8de', clinic: '#ff8a7a', idle: '#ffd93d', leaving: '#c9a227', injured: '#ff5d5d',
+};
+
+/** Shared modal frame: icon, headline, status chips, one action line, tabs, body, pinned Resume. */
+export function mxFrame(o: { icon: string; hue: string; eyebrow: string; headline: string; chips?: string; insight?: string; tabs: [string, string][]; tab: string; body: string }): string {
+  return `<div class="card info mx">
+    <header class="mx-head">
+      <span class="modal-icon hue-${o.hue}">${o.icon}</span>
+      <div class="mx-title"><span class="eyebrow">${o.eyebrow}</span><div class="mx-headline">${o.headline}</div></div>
+      <button class="x" data-act="close" aria-label="✕">✕</button>
+    </header>
+    <div class="mx-chips">${o.chips ?? ''}</div>
+    ${o.insight ?? ''}
+    ${tabsRow(o.tabs, o.tab)}
+    <div class="mx-body">${o.body}</div>
+    <footer class="modal-foot"><button class="big resume" data-act="close">▶ ${t('resume')}</button></footer>
+  </div>`;
+}
+
+export function bLabel(s: GameState, uid: string): string {
+  const b = s.buildings.find((x) => x.uid === uid);
+  return b ? `${t('b.' + b.type)} <span class="muted">· ${t('s.' + b.sector)}</span>` : uid === 'base' ? t('info.baseGrid') : uid;
+}
+
+/** Reports from about three waves ago, for "since wave N" deltas. */
+export function pastReport(s: GameState): Report | undefined {
+  return s.reports.length >= 3 ? s.reports[s.reports.length - 3] : s.reports[0];
+}

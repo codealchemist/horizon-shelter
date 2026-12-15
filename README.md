@@ -33,7 +33,11 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/bots.ts` | Co-op bot allies |
 | `src/render.ts` | Canvas 2D map of one area at a time (areas, camera lock, pan/zoom/pinch), buildings, disaster FX |
 | `src/theme.ts` | Graphics / Dev theme (asset modes, colors, layers), persisted to localStorage |
-| `src/ui.ts` | HUD + info panels, forecast, menu (saves), report modal, Build / Research / Reports / Log / Debug / Graphics panels |
+| `src/ui.ts` | `UI` class: HUD, forecast, view bar, menu (saves), modal state, click dispatch (`data-act` switch), theme editing |
+| `src/ui/helpers.ts` | Shared HTML helpers (`mxFrame`, `stackBar`, `meter`, `sparkline`, `miniBars`, `chip`, `tabsRow`, `filterRow`, `insight`, `ruleCards`, `trendDelta`, `pStatus`…) and the `InfoCtx` panels receive |
+| `src/ui/panels/*.ts` | One info panel per file: `materials`, `energy`, `stability`, `wave`, `population` |
+| `src/ui/report.ts` | Event report modal, casualties, history list and trend charts |
+| `src/ui/side.ts` | Side panels: Build (with crew list), Research, Reports, Log, Debug, Graphics |
 | `src/i18n.ts` | English + Spanish strings |
 | `src/icons.ts` | One icon set (Tabler outline): emoji in UI text become inline SVG icons; cached icon images for the canvas |
 | `src/three/world.ts` | 3D overview (Three.js, display-only): syncs buildings, people, drones, coverage domes, scan beams, risk holograms; tap a sector to open the map |

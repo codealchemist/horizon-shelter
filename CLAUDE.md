@@ -25,8 +25,12 @@ Design doc: `horizon-shelter-game-design-prototype-specs-gdd.md`. Update it when
 ## Conventions
 - **Strings:** every user-facing string is an i18n key with both EN and ES in `src/i18n.ts`, with new keys grouped by panel. Plain words: no jargon, no abbreviations a player wouldn't know. Use singular forms (`…1` keys) for counts of 1.
 - **Numbers:** balance numbers live in `src/config.ts`, never inline. Rule texts read their values from config (`{n}` placeholders).
-- **UI:** `src/ui.ts` builds HTML strings. Clicks go through `data-act="act:arg"`, handled by the switch in `onClick`.
-  - Info panels use `mxFrame` (headline, chips, one `insight` line, tabs) with the shared helpers: `stackBar`, `meter`, `sparkline`, `miniBars`, `chip`, `tabsRow`, `filterRow`, `ruleCards`.
+- **UI:** the UI builds HTML strings. Read only the file for the panel you change:
+  - `src/ui.ts`: the `UI` class (HUD, menu, modal state). Clicks go through `data-act="act:arg"`, handled by the switch in `onClick`.
+  - `src/ui/panels/<name>.ts`: one info panel each (`materials`, `energy`, `stability`, `wave`, `population`), a function taking `InfoCtx` (state, tab, filter, theme).
+  - `src/ui/report.ts`: event report modal and history. `src/ui/side.ts`: Build / Research / Reports / Log / Debug / Graphics panels.
+  - Info panels use `mxFrame` (headline, chips, one `insight` line, tabs) with the shared helpers in `src/ui/helpers.ts`: `stackBar`, `meter`, `sparkline`, `miniBars`, `chip`, `tabsRow`, `filterRow`, `ruleCards`.
+  - Panel files return HTML only; `iconize` runs where `UI` writes it (`set`, `renderModal`). New UI state lives on `UI` and is passed in.
   - Colour meanings: green, yellow and red only for status. Each resource has its own hue: materials amber, energy yellow, people blue, stability teal.
 - **Icons:** write emoji in strings. `iconize` swaps them for Tabler SVG icons when the HTML is written.
   - A new emoji needs an entry in `EMOJI_ICON` in `src/icons.ts`.

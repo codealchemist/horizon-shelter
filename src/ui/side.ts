@@ -1,0 +1,227 @@
+import { BUILDING_TYPES, BUILDINGS, BuildingType, CLOCK, FATIGUE, DISASTERS, DisasterId, PEOPLE, SECTORS, SectorId, TECHS, TechId } from '../config';
+import { t } from '../i18n';
+import {
+  canRotate, clinicBeds, defenseRadius, insideAt, nextFlightIn, reservedAt, residents, shelterCapacity, totalShelterCapacity, workerCap,
+} from '../people';
+import { eventNames } from '../report';
+import { canBuild, energy, repairCost, techAvailable } from '../sim';
+import {
+  airportOf, airportOpen, Building, buildCost, buildingAtPlot, flightsLeft, GameState, hasTech, homeBeds, homeless, lacksCrew, idleWorkers, isBuilt,
+  isExhausted, isTired, operational, Person, totalBeds,
+} from '../state';
+import { AssetMode, Theme } from '../theme';
+import { energyBar, esc, fmt, hrs, r0 } from './helpers';
+import { trendCharts } from './report';
+import type { Renderer } from '../render';
+type Selection = Renderer['selected'];
+
+const SECTOR_BONUS: Partial<Record<BuildingType, SectorId>> = {
+  extractor: 'lowlands', generator: 'north_ridge', detection: 'north_ridge', defense: 'perimeter',
+};
+
+export function buildPanel(s: GameState, sel: Selection, theme: Theme): string {
+  if (!sel) {
+    const en = energy(s);
+    return `<p class="muted">${t('selectPlot')}</p>
+      <div class="stats">
+        <div>${t('energy')}: ${r0(en.generated)} / ${r0(en.consumed)} ${en.ratio < 1 ? `<span class="bad">· ${t('powerLow')} (${Math.round(en.ratio * 100)}%)</span>` : ''}</div>
+        <div>${t('population')}: ${s.people.length} (${idleWorkers(s)} ${t('idleWorkers')})</div>
+        <div>🛏 ${t('info.beds')}: ${totalBeds(s)}${homeless(s) ? ` · <span class="bad">${homeless(s)} ${t('info.homeless')}</span>` : ''}</div>
+        <div>🛡 ${t('shelterCap')}: ${totalShelterCapacity(s)}</div>
+        <div>✈ ${flightLine(s)}</div>
+        <div>${t('maxWave')}: ${s.metrics.maxWave} · ${t('collapses')}: ${s.metrics.collapses} · ${t('mitigated')}: ${r0(s.metrics.damageMitigated)}</div>
+      </div>
+      ${(() => {
+        const n = s.people.filter((p) => p.job && !p.resting && !p.injured && isTired(p)).length;
+        return n ? `<button data-act="resttired">💤 ${t('restTired')} (${n})</button>` : '';
+      })()}
+      <p class="muted small">${t('fatigueHint')}</p>`;
+  }
+  const b = buildingAtPlot(s, sel.sector, sel.slot);
+  const head = `<div class="row between"><b>${t('s.' + sel.sector)} · #${sel.slot + 1}</b><button class="x" data-act="deselect">✕</button></div>`;
+  if (!b) {
+    // cheapest first
+    const items = BUILDING_TYPES.filter((ty) => BUILDINGS[ty].buildable)
+      .sort((a, b) => BUILDINGS[a].cost - BUILDINGS[b].cost).map((ty) => {
+      const def = BUILDINGS[ty];
+      const bonus = SECTOR_BONUS[ty] === sel.sector ? '<span class="good">★</span>' : '';
+      return `<button class="bitem" data-act="build:${ty}" ${canBuild(s, ty) ? '' : 'disabled'}>
+        <span class="dot" style="background:${theme.buildings[ty].color}"></span>
+        <span class="name">${t('b.' + ty)} ${bonus}<small>${t('bd.' + ty)}</small></span>
+        <span class="meta">🧱${buildCost(s, ty)} · ⚡${def.energy > 0 ? '+' : ''}${def.energy} · ${def.buildTime}s${def.unique && s.buildings.some((x) => x.type === ty) ? ` · ${t('onlyOne')}` : ''}</span>
+      </button>`;
+    }).join('');
+    return `${head}<div class="muted">${t('emptyPlot')}</div><div class="blist">${items}</div>`;
+  }
+  const def = BUILDINGS[b.type];
+  const built = isBuilt(b);
+  const rc = repairCost(b);
+  const cap = workerCap(b);
+  const crewMode = !built || b.repairing;
+  const status = !built ? `${t('underConstruction')} ${Math.round(b.progress * 100)}%` : b.repairing ? t('repairing') : '';
+  const shelterCap = shelterCapacity(s, b);
+  const extra: string[] = [];
+  if (shelterCap > 0) {
+    const inside = insideAt(s, b.uid, 'shelter');
+    const coming = reservedAt(s, b.uid, 'shelter') - inside;
+    extra.push(`🛡 ${t('sheltered')}: <b>${inside}/${shelterCap}</b>${coming > 0 ? ` · ${coming} ${t('incoming')}` : ''}`);
+  }
+  if (b.type === 'clinic' && built) extra.push(`✚ ${t('beds')}: <b>${insideAt(s, b.uid, 'clinic')}/${clinicBeds(b)}</b>`);
+  if (b.type === 'defense') extra.push(`◎ ${t('coverage')}: ${r0(defenseRadius(b))}`);
+  const beds = homeBeds(s, b);
+  if (beds > 0) extra.push(`🛏 ${t('residents')}: <b>${residents(s, b)}/${beds}</b>`);
+  if (b.type === 'airport' && built) extra.push(`✈ ${flightLine(s)}`);
+  if (built && b.present > 0 && b.output < b.present - 0.05) extra.push(`<span class="warn">💤 ${t('output')} ${Math.round((b.output / b.present) * 100)}%</span>`);
+  const needsCrew = lacksCrew(b);
+  if (b.defect) extra.unshift(`<span class="bad">🔧 ${t('defectNeedsRepair')}</span>`);
+  return `${head}
+    <h3><span class="dot" style="background:${theme.buildings[b.type].color}"></span> ${t('b.' + b.type)}</h3>
+    <p class="muted">${t('bd.' + b.type)}</p>
+    <div class="stats">
+      <div>${t('hp')}: ${r0(b.hp)}/${b.maxHp} ${status ? `· <i>${status}</i>` : ''}</div>
+      <div>⚡ ${def.energy > 0 ? '+' : ''}${def.energy}</div>
+      ${extra.map((x) => `<div>${x}</div>`).join('')}
+    </div>
+    ${cap === 0 && b.workers === 0 ? `<div class="muted small">${t('noStaffNeeded')}</div>` : `<div class="row">${crewMode ? t('crew') : t('workers')}:
+      <button data-act="workers:-" ${b.workers <= 0 ? 'disabled' : ''}>−</button>
+      <b>${b.workers}/${cap}</b>
+      <button data-act="workers:+" ${b.workers >= cap || idleWorkers(s) <= 0 ? 'disabled' : ''}>+</button>
+      <span class="muted">${b.present} ${t('onSite')} · ${idleWorkers(s)} ${t('idleWorkers')}</span>
+    </div>`}
+    ${needsCrew ? `<div class="warn small">⚠ ${t('noCrew')}</div>` : ''}
+    ${crewMode ? `<div class="muted small">+${Math.round(PEOPLE.crewSpeedPerExtraWorker * 100)}% / 👷</div>` : ''}
+    ${crewList(s, b, crewMode)}
+    <div class="row">
+      ${built && b.hp < b.maxHp && !b.repairing ? `<button data-act="repair" ${s.resources.materials < rc ? 'disabled' : ''}>🔧 ${t('repair')} (🧱${rc})</button>` : ''}
+      ${b.type !== 'main_shelter' ? `<button class="danger-btn" data-act="demolish">${t('demolish')}</button>` : ''}
+    </div>`;
+}
+
+/** "Next flight in 3.2 h" and friends. */
+export function flightLine(s: GameState): string {
+  if (!airportOf(s)) return t('info.noAirport');
+  const next = nextFlightIn(s);
+  const left = `${t('flightsLeft')}: ${flightsLeft(s)}`;
+  if (next === null) return `${t('info.noMoreFlights')}`;
+  if (!airportOpen(s)) return `<span class="warn">${t('airportClosed')}</span> · ${left}`;
+  return `${t('info.nextArrival')} ${next > 0 ? hrs(next) : t('info.flightHolding')} · ${left}`;
+}
+
+/** Crew with energy, status and a rest toggle; shift rotation and rest-all controls. */
+export function crewList(s: GameState, b: Building, crewMode: boolean): string {
+  const crew = s.people.filter((p) => p.job === b.uid);
+  const max = BUILDINGS[b.type].maxWorkers;
+  const rot = !crewMode && canRotate(b)
+    ? `<div class="row wrap"><button class="chip ${b.rotate ? 'on' : ''}" data-act="rotate">🔁 ${t('rotate')}</button>
+        <span class="muted small">${b.rotate
+          ? (crew.length > max ? `${t('rotateOn')} ${hrs(FATIGUE.shiftH * CLOCK.hourSec - b.shiftT)}` : t('rotateNeeds').replace('{n}', String(max + 1)))
+          : t('rotateHint').replace('{n}', String(max * 2))}</span></div>`
+    : '';
+  if (!crew.length) return rot;
+  const status = (p: Person) => p.injured ? `✚ ${t('st.injured')}`
+    : p.resting ? (p.inside === 'home' ? `💤 ${t('st.resting')}` : `🚶 ${t('st.goingHome')}`)
+    : p.offShift ? `🔁 ${t('st.offShift')}`
+    : p.at === b.uid && p.inside === 'work' ? `⛏ ${t('st.working')}`
+    : p.inside === 'shelter' ? `🛡 ${t('st.sheltered')}` : `🚶 ${t('st.onTheWay')}`;
+  const rows = crew.map((p) => `<div class="crew-row">
+      <span class="muted">#${p.id}</span>${energyBar(p)}<span class="small">${status(p)}${isExhausted(p) && !p.resting ? ' <span class="bad">⚠</span>' : ''}</span>
+      <span class="small muted">${p.home ? '' : `⚠🏠`}</span>
+      ${p.injured ? '' : `<button class="chip ${p.resting ? 'on' : ''}" data-act="prest:${p.id}" title="${t(p.resting ? 'callBack' : 'sendRest')}">${p.resting ? '↩' : '💤'}</button>`}
+    </div>`).join('');
+  const anyResting = crew.some((p) => p.resting);
+  return `${rot}<div class="crew">${rows}</div>
+    <div class="row wrap"><button class="chip" data-act="restcrew:on">💤 ${t('restCrew')}</button>${anyResting ? `<button class="chip" data-act="restcrew:off">↩ ${t('callBackCrew')}</button>` : ''}</div>`;
+}
+
+export function researchPanel(s: GameState): string {
+  // one list, cheapest first; each tech shows its branch
+  const ids = (Object.keys(TECHS) as TechId[]).sort((a, b) => TECHS[a].cost - TECHS[b].cost || a.localeCompare(b));
+  const active = s.activeResearch;
+  const top = active
+    ? `<div class="research-active">${t('researching')}: <b>${t('t.' + active.id)}</b>
+        ${operational(s, TECHS[active.id].station).length === 0 ? `<div class="warn small">⚠ ${t('noCrew')}</div>` : ''}
+        <div class="bar"><div style="width:${(active.progress * 100).toFixed(1)}%"></div></div></div>`
+    : '';
+  return top + `
+    ${ids.map((id) => {
+      const def = TECHS[id];
+      const done = hasTech(s, id);
+      const avail = techAvailable(s, id);
+      const prereqOk = !def.requires || hasTech(s, def.requires);
+      let note = '';
+      if (!done && !prereqOk) note = `${t('needs')}: ${t('t.' + def.requires)}`;
+      else if (!done && !avail) note = `${t('needsStation')} ${t('b.' + def.station)}`;
+      const btn = done ? `<span class="good">✓ ${t('unlocked')}</span>`
+        : `<button data-act="research:${id}" ${!avail || !!active || s.resources.materials < def.cost ? 'disabled' : ''}>🧱${def.cost} · ${def.time}s</button>`;
+      return `<div class="tech ${done ? 'done' : ''}"><div><b>${t('t.' + id)}</b> <small class="muted">${t('branch.' + id.split('_')[0])}</small>
+        <div class="muted">${t('td.' + id)}</div>${note ? `<div class="warn">${note}</div>` : ''}</div>${btn}</div>`;
+    }).join('')}`;
+}
+
+export function reportsPanel(s: GameState): string {
+  if (!s.reports.length) return `<p class="muted">${t('noReports')}</p>`;
+  const list = [...s.reports].reverse().map((r) => `
+    <button class="ritem" data-act="report:${r.id}">
+      <span class="grade-s g-${r.grade}">${r.grade}</span>
+      <span class="name">${t('wave')} ${r.wave} · ${eventNames(r)}<small>✚ ${r.people.injured} · ✝ ${r.people.killed} · 🏚 ${r.structures.destroyed.length} · ${t('report.prosperity')} ${(r.after ?? r.before).index}</small></span>
+    </button>`).join('');
+  return `${s.reports.length > 1 ? `<div class="charts side">${trendCharts(s.reports, s.reports[s.reports.length - 1].id)}</div>` : ''}<div class="blist">${list}</div>`;
+}
+
+export function logPanel(s: GameState): string {
+  return `<div class="log">${s.log.map((l) => `<div class="log-${l.kind}"><span class="muted">W${l.wave} ${fmt(l.t)}</span> ${esc(l.msg)}</div>`).join('')}</div>`;
+}
+
+export function debugPanel(s: GameState): string {
+  const chip = (act: string, label: string, on = false) => `<button class="chip ${on ? 'on' : ''}" data-act="${act}">${label}</button>`;
+  return `
+    <h4>${t('speed')}</h4>
+    <div class="row wrap">${[0, 1, 2, 5, 10].map((v) => chip(`speed:${v}`, v === 0 ? '⏸ 0x' : `${v}x`, s.speed === v)).join('')}</div>
+    <div class="row wrap">${chip('skip', t('skipPhase'))}${chip('nextwave', t('nextWave'))}${chip('wave7', t('jumpWave7'))}</div>
+    <h4>${t('trigger')}</h4>
+    <div class="row wrap">${DISASTERS.map((d) => chip(`trigger:${d}`, t('d.' + d))).join('')}${chip('trigger:combo', t('combined'))}</div>
+    <h4>${t('forceWarning')}</h4>
+    <div class="row wrap">${chip('warn:auto', t('auto'), s.forcedWarning === null)}${[0, 1, 2, 3].map((l) => chip(`warn:${l}`, String(l), s.forcedWarning === l)).join('')}</div>
+    <h4>${t('playersLive')}</h4>
+    <div class="row wrap">${[1, 2, 3, 4].map((n) => chip(`players:${n}`, String(n), s.playersCount === n)).join('')}${chip('bots', t('botAllies'), s.botAllies)}</div>
+    <h4>${t('add')}</h4>
+    <div class="row wrap">${chip('addmat', '+100 🧱')}${chip('addenergy', '+25 ⚡')}${chip('addpop', '+3 👷')}${chip('fullstab', t('fullStability'))}</div>
+    <div class="row wrap">${chip('instant', t('instantBuild'), s.instantBuild)}${chip('collapse', t('forceCollapse'))}</div>
+    <h4>${t('snapshot')} ${chip('copy', t('copy'))}</h4>
+    <pre id="snapshot"></pre>`;
+}
+
+export function graphicsPanel(th: Theme, has3d: boolean, prev: DisasterId[]): string {
+  const chip = (act: string, label: string, on = false) => `<button class="chip ${on ? 'on' : ''}" data-act="${act}">${label}</button>`;
+  const modes: AssetMode[] = ['vector', 'emoji', 'image', 'upload'];
+  return `
+    ${has3d ? `<h4>${t('view.section')}</h4>
+    <div class="row wrap">${t('view.quality')}: ${chip('quality:high', t('view.high'), th.view.quality === 'high')}${chip('quality:low', t('view.low'), th.view.quality === 'low')}</div>
+    <div class="row wrap">${chip('autooverview', t('view.auto'), th.view.autoOverview)}</div>` : ''}
+    <h4>${t('layers')}</h4>
+    <div class="row wrap">${chip('layer:grid', t('grid'), th.layers.grid)}${chip('layer:labels', t('labels'), th.layers.labels)}${chip('layer:workers', t('showWorkers'), th.layers.workers)}${chip('layer:coverage', t('coverage'), th.layers.coverage)}</div>
+    <label class="row">${t('fxIntensity')} <input type="range" min="0" max="2" step="0.1" value="${th.fxIntensity}" data-theme="fx"></label>
+    <h4>${t('previewFx')}</h4>
+    <div class="row wrap">${DISASTERS.map((d) => chip(`fx:${d}`, t('d.' + d), prev.length === 1 && prev[0] === d)).join('')}
+      ${chip('fx:combo', t('combined'), prev.length > 1)}${prev.length ? chip('fx:stop', '■ ' + t('stopPreview')) : ''}</div>
+    <h4>${t('buildingAssets')}</h4>
+    ${BUILDING_TYPES.map((b) => {
+      const st = th.buildings[b];
+      return `<div class="asset">
+        <div class="row between"><b>${t('b.' + b)}</b>
+          <select data-theme="b.${b}.mode">${modes.map((m) => `<option value="${m}" ${st.mode === m ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
+        <div class="row wrap">
+          ${st.mode === 'emoji' ? `<input class="emoji-in" value="${esc(st.emoji)}" data-theme="b.${b}.emoji">` : ''}
+          ${st.mode === 'image' ? `<input placeholder="${t('imageUrl')}" value="${esc(st.url)}" data-theme="b.${b}.url">` : ''}
+          ${st.mode === 'upload' ? `<input type="file" accept="image/*" data-theme="b.${b}.upload">${st.dataUrl ? '✓' : ''}` : ''}
+          <label>${t('accent')} <input type="color" value="${st.color}" data-theme="b.${b}.color"></label>
+          <label>${t('scale')} <input type="range" min="0.5" max="1.6" step="0.05" value="${st.scale}" data-theme="b.${b}.scale"></label>
+        </div></div>`;
+    }).join('')}
+    <h4>${t('sectorColors')}</h4>
+    <div class="row wrap">${SECTORS.map((sec) => `<label>${t('s.' + sec)} <input type="color" value="${th.sectors[sec]}" data-theme="sector.${sec}"></label>`).join('')}</div>
+    <div class="row wrap" style="margin-top:12px">
+      ${chip('theme-export', '⬇ ' + t('exportTheme'))}${chip('theme-import', '⬆ ' + t('importTheme'))}${chip('theme-reset', t('resetTheme'))}
+      <input type="file" id="theme-file" accept="application/json" data-theme="import" hidden>
+    </div>`;
+}
