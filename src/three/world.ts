@@ -19,6 +19,7 @@ import { DisasterFX, glowSprite, glowTexture } from './fx';
 import { glow, LIGHT_OFF, makeDrone, makeModel, makePlane, makeRubble, makeScaffold, Model } from './models';
 import { buildClouds, buildMountains, buildSky, buildTerrain, heightAt, OX, OZ, padHeight } from './terrain';
 import { loadScenery } from './scenery';
+import { Crowd } from './crowd';
 import { loadBuildingModels } from './buildingModels';
 
 export type Quality = 'high' | 'low';
@@ -32,6 +33,8 @@ const MAX_PEOPLE = 220;
 const MODEL_SCALE = 1.3;
 /** People are exaggerated so you can still tell who is outside from far away. */
 const PERSON_SCALE = 1.8;
+/** Walk cycle radians per world unit walked: one step about every 12 units. */
+const WALK_CYCLE = 0.26;
 const PAD_GEO = new THREE.CylinderGeometry(PLOT_SIZE * 0.47, PLOT_SIZE * 0.5, 6, 8);
 const PAD_MAT = new THREE.MeshLambertMaterial({ color: '#7d786c' });
 
@@ -63,7 +66,9 @@ export class World3D {
   private resolution = new THREE.Vector2(1, 1);
   private entries = new Map<string, Entry>();
   private ruins = new Map<string, { g: THREE.Group; wave: number }>();
-  private people: THREE.InstancedMesh;
+  private people: Crowd;
+  /** Per person: facing (radians) and walk cycle phase, for turning and swinging the legs. */
+  private gait = new Map<number, { heading: number; phase: number }>();
   private rings: THREE.InstancedMesh;
   private disp = new Map<number, THREE.Vector3>();
   private drones: THREE.Group[] = [];
@@ -119,17 +124,10 @@ export class World3D {
     this.fx = new DisasterFX(this.resolution);
     sc.add(this.fx.group);
 
-    // people: small capsule figures
-    const body = new THREE.CylinderGeometry(2.6, 3.4, 10, 6).translate(0, 5, 0);
-    const head = new THREE.SphereGeometry(2.8, 6, 4).translate(0, 12.5, 0);
-    const personGeo = mergeGeos(body, head);
-    const pm = new THREE.MeshLambertMaterial({ color: '#ffffff' });
-    pm.userData.outlineParameters = { visible: false };
-    this.people = new THREE.InstancedMesh(personGeo, pm, MAX_PEOPLE);
-    this.people.castShadow = true;
-    this.people.frustumCulled = false;
-    this.people.setColorAt(0, new THREE.Color('#fff'));
-    sc.add(this.people);
+    // people: the Blender survivor once loaded, capsules until then
+    this.people = new Crowd(MAX_PEOPLE);
+    this.people.load();
+    sc.add(this.people.group);
     const rm = new THREE.MeshBasicMaterial({ color: '#ff4646', transparent: true, opacity: 0.8, depthWrite: false });
     rm.userData.outlineParameters = { visible: false };
     this.rings = new THREE.InstancedMesh(new THREE.TorusGeometry(9, 1.4, 4, 16).rotateX(Math.PI / 2), rm, MAX_PEOPLE);
@@ -608,6 +606,7 @@ export class World3D {
     const col = new THREE.Color();
     const seen = new Set<number>();
     let i = 0, r = 0;
+    this.people.begin();
     for (const p of s.people) {
       if (i >= MAX_PEOPLE) break;
       seen.add(p.id);
@@ -629,17 +628,27 @@ export class World3D {
       let d = this.disp.get(p.id);
       if (!d) { d = new THREE.Vector3(tx, 0, ty); this.disp.set(p.id, d); }
       const k = Math.min(1, dt * 6);
-      d.x += (tx - d.x) * k; d.z += (ty - d.z) * k;
+      const mx = (tx - d.x) * k, mz = (ty - d.z) * k;
+      d.x += mx; d.z += mz;
       const h = heightAt(d.x, d.z);
-      const still = p.injured || p.offShift;
-      const bob = !still && dt > 0 ? Math.abs(Math.sin(time * 9 + p.id)) * 1.5 : 0;
+      // face the way they walk; the legs swing with the distance covered
+      let g = this.gait.get(p.id);
+      if (!g) { g = { heading: (p.id * 2.4) % (Math.PI * 2), phase: p.id }; this.gait.set(p.id, g); }
+      const moved = Math.hypot(mx, mz);
+      const walking = !p.injured && dt > 0 && moved / dt > 4;
+      if (walking) {
+        const turn = Math.atan2(mx, mz) - g.heading;
+        g.heading += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 10);
+        g.phase += moved * WALK_CYCLE;
+      }
+      const stride = walking ? Math.sin(g.phase) : 0;
+      const bob = walking ? Math.abs(Math.cos(g.phase)) * 0.9 : 0;
       this.dummy.position.set(d.x - OX, h + bob, d.z - OZ);
-      this.dummy.rotation.set(p.injured ? Math.PI / 2.4 : 0, 0, 0);
+      this.dummy.rotation.set(p.injured ? Math.PI / 2.4 : walking ? 0.08 : 0, g.heading, 0);
       this.dummy.scale.setScalar(PERSON_SCALE);
       this.dummy.updateMatrix();
-      this.people.setMatrixAt(i, this.dummy.matrix);
       col.set(personColor(p));
-      this.people.setColorAt(i, col);
+      this.people.add(this.dummy.matrix, col, p.id, stride);
       i++;
       const work = p.inside === 'work' && p.at ? s.buildings.find((x) => x.uid === p.at) : undefined;
       if ((!p.inside || emergencyRepair(work)) && danger.has(sectorAt(d.x, d.z))) {
@@ -651,10 +660,9 @@ export class World3D {
       }
     }
     for (const id of this.disp.keys()) if (!seen.has(id)) this.disp.delete(id);
-    this.people.count = i;
+    for (const id of this.gait.keys()) if (!seen.has(id)) this.gait.delete(id);
+    this.people.end();
     this.rings.count = r;
-    this.people.instanceMatrix.needsUpdate = true;
-    if (this.people.instanceColor) this.people.instanceColor.needsUpdate = true;
     this.rings.instanceMatrix.needsUpdate = true;
   }
 
@@ -790,14 +798,3 @@ function hash(s: string) {
   return ((h >>> 0) % 1000) / 1000;
 }
 
-function mergeGeos(a: THREE.BufferGeometry, b: THREE.BufferGeometry): THREE.BufferGeometry {
-  const ga = a.toNonIndexed(), gb = b.toNonIndexed();
-  const out = new THREE.BufferGeometry();
-  for (const name of ['position', 'normal'] as const) {
-    const x = ga.getAttribute(name).array as Float32Array, y = gb.getAttribute(name).array as Float32Array;
-    const arr = new Float32Array(x.length + y.length);
-    arr.set(x); arr.set(y, x.length);
-    out.setAttribute(name, new THREE.BufferAttribute(arr, 3));
-  }
-  return out;
-}

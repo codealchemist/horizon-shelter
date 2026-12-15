@@ -50,6 +50,8 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/three/fx.ts` | Disaster effects (meteors, lightning, flood water, cracks, rain/snow/embers/dust) and lighting mood |
 | `src/scatter.ts` | Where scenery props go (seeded; clear of plots, river and cliffs; junk near the town, plants by the river); plain math, tested in `sim-tests/scenery.test.ts` |
 | `src/three/scenery.ts` | Loads the scenery kit (`public/models/scenery.glb`) and draws the scattered props, one instanced batch per part |
+| `src/three/crowd.ts` | People in the 3D overview as instanced batches: the Blender survivor (`public/models/person.glb`; body, two swinging legs, head with skin tones, helmet colours; suit = status colour), capsules until it loads |
+| `art/person.py` | Blender script for the survivor figure; tint-able parts are white in its vertex colours |
 | `art/main_shelter.py` | Blender script for the Main Shelter (panelled dome, blast door, mast, radar), with ambient occlusion computed by ray casting into its vertex colours |
 | `art/scenery_kit.py` | Blender script that builds the scenery kit; run it in the sandboxed Blender MCP, then copy the export with `pull-glb` into `public/models/` |
 
