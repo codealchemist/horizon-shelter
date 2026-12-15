@@ -1,10 +1,10 @@
 import { BUILDINGS, BuildingType, COOP, SectorId, TECHS, TechId } from './config';
 import { t } from './i18n';
-import { assignJob, coverageAt, defenseRadius, sendToRest, unassignJob, totalShelterCapacity, workerCap } from './people';
+import { assignJob, coverageAt, defenseRadius, sendToRest, unassignJob, workerCap } from './people';
 import { build, energy, forecast, repair, repairCost, setCover, startResearch, techAvailable } from './sim';
 import {
   buildCost, buildingAtPlot, GameState, homeless, idleWorkers, isBuilt, isExhausted, log, materialCap, plotOf, PLOTS,
-  standing,
+  standing, totalPlaces,
 } from './state';
 
 /** Preferred sectors per building type (first free plot wins). */
@@ -97,17 +97,28 @@ function uncovered(s: GameState) {
     && coverageAt(s, plotOf(b).x, plotOf(b).y, 1) <= 0).length;
 }
 
+/**
+ * What a player does in balance runs (the live game leaves it to the person): order cover shortly before a
+ * known strike, or as soon as one hits. Returns true if it ordered it.
+ */
+export function playerCover(s: GameState): boolean {
+  if (s.cover) return false;
+  const fc = forecast(s);
+  const soon = fc.revealed && !s.wave.impactTriggered && fc.secondsToImpact <= 25;
+  const hit = s.wave.impactTriggered && !s.wave.impactEnded;
+  if (!soon && !hit) return false;
+  setCover(s, true);
+  return true;
+}
+
 /** One decision for the given bot (or the solo autopilot). Returns true if it acted. */
 export function decide(s: GameState, bot: number, tasks: Task[] = ALL_TASKS): boolean {
   const has = (k: Task) => tasks.includes(k);
   const who = bot > 0 ? `${t('bot')} ${bot}: ` : '';
   const mark = (x: number, y: number) => { if (bot > 0) droneTargets[bot - 1] = { x, y }; };
-  // 0. Call for cover shortly before a known strike (anyone).
-  const fc = forecast(s);
-  if (!s.cover && fc.revealed && !s.wave.impactTriggered && fc.secondsToImpact <= 25) {
-    setCover(s, true, who);
-    return true;
-  }
+  // 0. Taking cover is the player's call: allies never order it. Only the solo autopilot (balance runs,
+  // standing in for the player) does.
+  if (bot === 0 && playerCover(s)) return true;
 
   // 1. Repairs: broken-down buildings first, then the most damaged (outside impact so it's not wasted).
   if ((has('defense') || has('economy')) && (!s.wave.impactTriggered || s.wave.impactEnded)) {
@@ -177,7 +188,7 @@ export function decide(s: GameState, bot: number, tasks: Task[] = ALL_TASKS): bo
   if (has('defense') && !short && count(s, 'extractor') >= 1) {
     if (count(s, 'sewer') < (s.wave.number >= 4 ? 2 : 1)) { if (go('sewer')) return true; }
     if (uncovered(s) > 0 && count(s, 'defense') < 8 && surplus >= 4) { if (go('defense')) return true; }
-    if (totalShelterCapacity(s) < s.people.length + 2) { if (go('defense')) return true; }
+    if (totalPlaces(s) < s.people.length + 2) { if (go('defense')) return true; }
   }
   if (has('science') && !short) {
     if (s.people.some((p) => p.injured) && count(s, 'clinic') < 1) { if (go('clinic')) return true; }

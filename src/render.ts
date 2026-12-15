@@ -4,8 +4,11 @@ import { BuildingType, DISASTER_DEFS, DisasterId, PLOT_SIZE, SECTOR_RECTS, SECTO
 import { droneTargets } from './bots';
 import { t } from './i18n';
 import { activeEvents, energy, forecast } from './sim';
-import { clinicBeds, defenseRadius, insideAt, reservedAt, residents, shelterCapacity } from './people';
-import { Building, buildingAtPlot, GameState, homeBeds, isBuilt, lacksCrew, personColor, planePose, Plot, plotAt, PLOTS, sectorAt } from './state';
+import { clinicBeds, defenseRadius, insideAt, reservedAt } from './people';
+import {
+  Building, buildingAtPlot, emergencyRepair, GameState, isActive, isBuilt, lacksCrew, occupants, personColor, places, planePose, Plot, plotAt, PLOTS,
+  protection, sectorAt, struckSectors,
+} from './state';
 import { imageFor, Theme } from './theme';
 
 interface Particle { x: number; y: number; vx: number; vy: number; life: number; max: number; kind: string; size: number }
@@ -510,7 +513,7 @@ export class Renderer {
       if (d.type !== 'defense' || !isBuilt(d)) continue;
       const p = this.plotOf(d);
       if (!p) continue;
-      const active = d.present > 0;
+      const active = isActive(d); // defenses need no crew: built, standing and not broken down
       const focus = sel === d;
       ctx.fillStyle = active ? `rgba(123,211,137,${focus ? 0.14 : 0.06})` : 'rgba(160,160,160,0.05)';
       ctx.strokeStyle = active ? `rgba(123,211,137,${focus ? 0.9 : 0.45})` : 'rgba(180,180,180,0.35)';
@@ -523,10 +526,11 @@ export class Renderer {
 
   private drawPeople(s: GameState, dt: number, time: number, events: DisasterId[]) {
     const { ctx } = this;
-    const danger = new Set(events.flatMap((e) => DISASTER_DEFS[e].sectors));
+    const danger = struckSectors(events);
     const seen = new Set<number>();
     for (const p of s.people) {
       seen.add(p.id);
+      const work = p.inside === 'work' && p.at ? s.buildings.find((x) => x.uid === p.at) : undefined;
       if (p.inside === 'shelter' || p.inside === 'clinic' || p.inside === 'home') { this.disp.delete(p.id); continue; }
       let tx = p.x, ty = p.y;
       if (p.inside === 'work' && p.at) {
@@ -547,7 +551,8 @@ export class Renderer {
       const k = Math.min(1, dt * 8);
       d.x += (tx - d.x) * k; d.y += (ty - d.y) * k;
 
-      const exposed = !p.inside && danger.has(sectorAt(d.x, d.y));
+      // In the open, or on an emergency repair crew, inside a struck area.
+      const exposed = (!p.inside || emergencyRepair(work)) && danger.has(sectorAt(d.x, d.y));
       if (exposed) {
         ctx.strokeStyle = `rgba(255,70,70,${0.5 + 0.5 * Math.sin(time * 10)})`;
         ctx.lineWidth = 3;
@@ -588,25 +593,27 @@ export class Renderer {
     }
   }
 
-  /** Occupancy for shelters/clinics, and a warning on buildings nobody is working. */
+  /**
+   * One places badge per building (beds and shelter are the same places): people inside now out of its places,
+   * "+n" on the way; its colour shows how well it protects. Clinic beds, and warnings on buildings nobody is working.
+   */
   private drawBadges(s: GameState) {
     for (const b of s.buildings) {
       const p = this.plotOf(b);
       if (!p) continue;
-      const y = p.y + PLOT_SIZE * 0.52;
-      const cap = shelterCapacity(s, b);
+      let y = p.y + PLOT_SIZE * 0.52;
+      const cap = places(s, b);
       if (cap > 0) {
-        const inside = insideAt(s, b.uid, 'shelter');
-        const coming = reservedAt(s, b.uid, 'shelter') - inside;
-        this.pill(p.x, y, 'shield', `${inside}/${cap}${coming > 0 ? ` +${coming}` : ''}`, inside >= cap ? '#ffd93d' : '#4ee1c1');
-      } else if (b.type === 'clinic' && isBuilt(b)) {
-        this.pill(p.x, y, 'first-aid-kit', `${insideAt(s, b.uid, 'clinic')}/${clinicBeds(b)}`, '#f4f4f4');
+        const inside = occupants(s, b);
+        const coming = reservedAt(s, b.uid, 'shelter') - insideAt(s, b.uid, 'shelter');
+        const pr = protection(b);
+        const bg = inside >= cap ? '#ffd93d' : pr >= 0.75 ? '#4ee1c1' : pr >= 0.45 ? '#9fe6d6' : '#d8e1ea';
+        this.pill(p.x, y, 'home-shield', `${inside}/${cap}${coming > 0 ? ` +${coming}` : ''}`, bg);
+        y += 24;
       }
-      const beds = homeBeds(s, b);
-      if (beds > 0) {
-        const n = residents(s, b);
-        this.pill(p.x, y + (cap > 0 ? 24 : 0), 'bed', `${n}/${beds}`, n >= beds ? '#ffb4c6' : '#ffe0e8');
-      }
+      if (b.type === 'clinic' && isBuilt(b)) this.pill(p.x, y, 'first-aid-kit', `${insideAt(s, b.uid, 'clinic')}/${clinicBeds(b)}`, '#f4f4f4');
+      // top centre: the corners hold the broken-down and nobody-working badges
+      if (emergencyRepair(b)) this.pill(p.x, p.y - PLOT_SIZE * 0.42, 'alert-triangle', '', '#ff5d5d', '#fff');
       if (b.defect) this.pill(p.x - PLOT_SIZE * 0.3, p.y - PLOT_SIZE * 0.42, 'tool', '', '#ff5d5d', '#fff');
       if (lacksCrew(b)) {
         this.pill(p.x + PLOT_SIZE * 0.36, p.y - PLOT_SIZE * 0.42, 'user', '0', '#ff5d5d', '#fff');

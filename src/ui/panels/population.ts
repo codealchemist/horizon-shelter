@@ -1,8 +1,8 @@
 import { AIRPORT } from '../../config';
 import { t } from '../../i18n';
-import { nextFlightIn, totalShelterCapacity } from '../../people';
+import { nextFlightIn } from '../../people';
 import { forecast } from '../../sim';
-import { airportOf, flightsLeft, homeless, isExhausted, isTired, operational, Person, totalBeds } from '../../state';
+import { airportOf, flightsLeft, homeless, isExhausted, isTired, operational, Person, totalPlaces } from '../../state';
 import {
   chip, energyBar, filterRow, fmt, hrs, InfoCtx, insight, meter, mxFrame, PStatus, pStatus, ruleCards, sparkline, stackBar, STATUS_COLOR,
   STATUS_ICON,
@@ -17,8 +17,7 @@ export function populationHtml(c: InfoCtx): string {
   const exhausted = ppl.filter(isExhausted).length;
   const injured = ppl.filter((p) => p.injured).length;
   const noBed = homeless(s);
-  const beds = totalBeds(s);
-  const shelter = totalShelterCapacity(s);
+  const beds = totalPlaces(s); // every place is a bed and a spot to shelter in
 
   // Header: headline, trend across waves, status chips
   const hist = [...s.reports.map((r) => r.before.pop), ppl.length];
@@ -60,8 +59,7 @@ export function populationHtml(c: InfoCtx): string {
         { label: t('pop.exhausted'), value: exhausted, color: '#ff6b5a' },
       ])}</section>
       <section class="group"><h4>🛏 ${t('pop.homes')}</h4>
-        ${meter(t('pop.beds'), Math.min(ppl.length, beds), beds, '#4ea8de', noBed > 0)}
-        ${meter(t('pop.shelterFit'), ppl.length, shelter, '#4ea8de', ppl.length > shelter)}</section>
+        ${meter(t('places'), Math.min(ppl.length, beds), beds, '#4ea8de', noBed > 0)}</section>
       <section class="group"><h4>✈ ${t('pop.arrivals')}</h4>
         <div class="flight-dots" title="${done}/${AIRPORT.maxFlights}">${dots}</div>
         <div class="legend"><span>${!ap ? t('info.noAirport') : next === null ? t('info.noMoreFlights') : `${t('info.nextArrival')} <b>${next > 0 ? hrs(next) : t('info.flightHolding')}</b>`}</span>

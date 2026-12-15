@@ -1,5 +1,5 @@
 import {
-  AIRPORT, BUILDINGS, BuildingType, CAPS, CLOCK, COOP, DisasterId, FATIGUE, HOMES, HOMES_DEFAULT, SEWER, PHASES, PhaseId, PLOT_GRID, SECTOR_RECTS, SECTORS, SectorId,
+  AIRPORT, BUILDINGS, BuildingType, CAPS, CLOCK, COOP, DISASTER_DEFS, DisasterId, FATIGUE, SEWER, SHELTER, SHELTER_DEFAULT, PHASES, PhaseId, PLOT_GRID, SECTOR_RECTS, SECTORS, SectorId,
   START, TechId, THREAT_PER_WAVE, waveDuration, WAVE_INTRO,
 } from './config';
 
@@ -27,6 +27,8 @@ export interface Building {
   shiftT: number;
   /** Broken down: stops working until a crew repairs it (self-running buildings only). */
   defect: boolean;
+  /** Emergency repair ordered during a strike: the crew works through it, exposed (cleared when the strike ends). */
+  emergency: boolean;
 }
 
 export type Inside = 'work' | 'shelter' | 'clinic' | 'home' | null;
@@ -88,7 +90,8 @@ export interface Report {
   /** Seconds between the take-cover order and the strike (null = no order before the strike). */
   coverLeadSec: number | null;
   people: {
-    total: number; sheltered: number; inBuildings: number; moving: number; open: number; noShelter: number;
+    /** `sheltered`: inside a building's places (home or shelter). `away`: outside, but not in a struck area. */
+    total: number; sheltered: number; inBuildings: number; moving: number; open: number; away?: number; noShelter: number;
     injured: number; killed: number; healed: number;
   };
   structures: { count: number; damaged: number; destroyed: BuildingType[]; hpRaw: number; hpDealt: number };
@@ -251,7 +254,7 @@ export function createState(playersCount: number, botAllies = true): GameState {
   s.buildings.push({
     uid: 'b_shelter', type: 'main_shelter', sector: 'center', slotIndex: 1,
     hp: 100, maxHp: 100, progress: 1, workers: 0, present: 0, repairing: false, builtBy: 0,
-    output: 0, rotate: false, shiftT: 0, defect: false,
+    output: 0, rotate: false, shiftT: 0, defect: false, emergency: false,
   });
   for (let i = 0; i < startPopulation(playersCount); i++) addPerson(s);
   s.people[0].job = 'b_shelter';
@@ -324,13 +327,55 @@ export function materialCap(s: GameState): number {
     + CAPS.materialsPerWarehouse * standing(s, 'warehouse').length;
 }
 
-/** Beds in a finished, standing building: lots in the bunker, some in housing, a couple anywhere else. */
-export function homeBeds(s: GameState, b: Building): number {
-  const base = HOMES[b.type] ?? HOMES_DEFAULT;
+/**
+ * Places in a finished, standing building (see SHELTER): each is a bed for someone who lives there and a spot
+ * to shelter in during a strike. Lots in the bunker, some in housing and defenses, a couple anywhere else.
+ */
+export function places(s: GameState, b: Building): number {
+  const base = (SHELTER[b.type] ?? SHELTER_DEFAULT).places;
   if (!isBuilt(b) || b.hp <= 0) return 0;
   return b.type === 'main_shelter' ? Math.max(base, startPopulation(s.playersCount)) : base;
 }
-export const totalBeds = (s: GameState) => s.buildings.reduce((a, b) => a + homeBeds(s, b), 0);
+export const totalPlaces = (s: GameState) => s.buildings.reduce((a, b) => a + places(s, b), 0);
+
+/** Share of the strike's injury risk a building takes away from the people sheltering or living in it (0..1). */
+export function protection(b: Building): number {
+  if (!isBuilt(b) || b.hp <= 0) return 0;
+  const base = (SHELTER[b.type] ?? SHELTER_DEFAULT).protection;
+  return b.type === 'main_shelter' ? 1 : base * hpFrac(b);
+}
+
+/** People inside a building's places right now (living there or sheltering). */
+export const sheltered = (p: Person) => p.inside === 'home' || p.inside === 'shelter';
+export const occupants = (s: GameState, b: Building) => s.people.filter((p) => p.at === b.uid && sheltered(p)).length;
+
+// ── Strikes ────────────────────────────────────────────────────────────────
+
+/** Disasters striking right now (a wave's impact, or one triggered from the Dev tab). */
+export function activeEvents(s: GameState): DisasterId[] {
+  if (s.manualImpact) return s.manualImpact.events;
+  if (s.wave.impactTriggered && !s.wave.impactEnded) return s.wave.events;
+  return [];
+}
+
+/** Sectors these disasters hit in full (a flood never reaches the raised Center). */
+export function struckSectors(events: DisasterId[]): Set<SectorId> {
+  return new Set(events.flatMap((e) => DISASTER_DEFS[e].sectors.filter((sec) => !(e === 'flood' && sec === 'center'))));
+}
+
+/**
+ * Areas a take-cover order applies to: the struck areas during a strike; before it, the risk areas once the
+ * sensors know them, otherwise every area. Everywhere else keeps working.
+ */
+export function coverSectors(s: GameState): Set<SectorId> {
+  const now = activeEvents(s);
+  if (now.length) return struckSectors(now);
+  if (s.wave.riskKnown) return struckSectors(s.wave.events);
+  return new Set(SECTORS);
+}
+
+/** A crew repairing a building in a struck area during the strike, ignoring the take-cover order. */
+export const emergencyRepair = (b: Building | undefined) => !!b && b.emergency && b.repairing;
 export const homeless = (s: GameState) => s.people.filter((p) => !p.home).length;
 
 /** People free to take a job: no job, not injured, not on their way out. */
@@ -398,7 +443,7 @@ export function planePose(s: GameState): { x: number; y: number; alt: number; he
     const k = (s.time - A.landedAt) / T;
     return { x: rx + 10 - Math.min(1, k * 2) * 40, y: ry, alt: 0, heading: Math.PI };
   }
-  if (A.nextAt !== null && airportOpen(s) && !s.cover && A.nextAt - s.time <= T && A.nextAt - s.time > 0) {
+  if (A.nextAt !== null && airportOpen(s) && !(s.cover && coverSectors(s).has(ap.sector)) && A.nextAt - s.time <= T && A.nextAt - s.time > 0) {
     const k = 1 - (A.nextAt - s.time) / T;
     return { x: rx + 10 + (1 - k) * 900, y: ry - (1 - k) * 80, alt: (1 - k) ** 1.4 * 300, heading: Math.PI };
   }
@@ -439,6 +484,7 @@ export function snapshot(s: GameState) {
     },
     people: {
       sheltered: people.filter((p) => p.inside === 'shelter').length,
+      emergencyRepairs: s.buildings.filter((b) => b.emergency && b.repairing).length,
       working: people.filter((p) => p.inside === 'work').length,
       moving: people.filter((p) => !p.inside && p.dest.kind !== 'loiter').length,
       injured: people.filter((p) => p.injured).length,

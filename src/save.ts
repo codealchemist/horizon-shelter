@@ -37,7 +37,7 @@ export function fromSaveFile(data: unknown): GameState {
   // v3: fatigue, homes, shift rotation, airport
   merged.airport = { ...base.airport, ...(st.airport ?? {}) };
   for (const b of merged.buildings) {
-    b.output ??= b.present; b.rotate ??= false; b.shiftT ??= 0; b.defect ??= false;
+    b.output ??= b.present; b.rotate ??= false; b.shiftT ??= 0; b.defect ??= false; b.emergency ??= false;
   }
   // v4: power plants, defenses and warehouses run without staff: free their old crews.
   merged.defects = { ...base.defects, ...(st.defects ?? {}) };

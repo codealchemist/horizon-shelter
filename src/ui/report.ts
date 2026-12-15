@@ -4,7 +4,7 @@ import { eventNames, tipText } from '../report';
 import { Report } from '../state';
 import { esc, filterRow, InfoCtx, r0, stackBar, tabsRow } from './helpers';
 
-const PEOPLE_COLORS = { sheltered: '#4ee1c1', inBuildings: '#4ea8de', moving: '#ffd93d', open: '#ff5d5d' };
+const PEOPLE_COLORS = { sheltered: '#4ee1c1', inBuildings: '#4ea8de', away: '#8b95a5', moving: '#ffd93d', open: '#ff5d5d' };
 
 export function reportHtml(c: InfoCtx, id: number): string {
   const s = c.s;
@@ -21,7 +21,7 @@ export function reportHtml(c: InfoCtx, id: number): string {
 
   // People at the moment of the strike
   const parts: [keyof typeof PEOPLE_COLORS, number][] = [
-    ['sheltered', ppl.sheltered], ['inBuildings', ppl.inBuildings], ['moving', ppl.moving], ['open', ppl.open],
+    ['sheltered', ppl.sheltered], ['inBuildings', ppl.inBuildings], ['away', ppl.away ?? 0], ['moving', ppl.moving], ['open', ppl.open],
   ];
   const total = Math.max(1, ppl.total);
   const stack = `<div class="stack">${parts.filter(([, n]) => n > 0).map(([k, n]) =>

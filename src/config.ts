@@ -249,17 +249,29 @@ export const PLOT_GRID: Record<SectorId, [number, number][]> = {
 
 // ── People, shelters, clinics, defenses ─────────────────────────────────────
 
-/** People every finished building can shelter (× HP fraction); unlisted types use SHELTER_DEFAULT. */
-export const SHELTER_CAPACITY: Partial<Record<BuildingType, number>> = {
-  main_shelter: 20,
-  defense: 4,
-  housing: 4,
+/**
+ * Places in each finished building: people live there (their bed) and shelter there during a strike.
+ * `protection`: share of the injury risk it takes away from the people inside during a strike, × the building's
+ * HP fraction (the Main Shelter, a nuclear bunker, always protects fully). Unlisted types use SHELTER_DEFAULT.
+ * The Main Shelter has at least as many places as the starting population.
+ */
+export const SHELTER: Partial<Record<BuildingType, { places: number; protection: number }>> = {
+  main_shelter: { places: 20, protection: 1 },
+  defense: { places: 4, protection: 0.8 },
+  sewer: { places: 2, protection: 0.7 },
+  housing: { places: 4, protection: 0.6 },
+  warehouse: { places: 2, protection: 0.5 },
 };
-export const SHELTER_DEFAULT = 2;
+/** Any other finished building: a couple of cots in the back room, light protection. */
+export const SHELTER_DEFAULT = { places: 2, protection: 0.3 };
 
 export const PEOPLE = {
   walkSpeed: 55,          // world units / game second
   shelterEntrySec: 4,     // time to get inside a shelter or clinic once at the door
+  /** Taking cover: walking this far is worth going from no protection to full protection. */
+  shelterDetour: 600,
+  /** …and people walk this much further to shelter in their own home. */
+  homeBias: 60,
   jobEntrySec: 1,
   /** The Main Shelter cannot fall below this HP fraction (it is indestructible). */
   mainShelterMinHp: 0.3,
@@ -274,6 +286,8 @@ export const INJURY = {
   /** Expected injuries per person over one full impact in a target sector, before modifiers. */
   openRisk: 0.7,
   buildingRisk: 0.15,
+  /** Emergency repair crews work on a damaged building in the struck area: worse than the open (falling debris). */
+  emergencyRisk: 0.9,
   /** Disaster severity = hpDamage / this. Above heavyThreshold the event counts as heavy. */
   severityDivisor: 75,
   heavyThreshold: 1.05,
@@ -331,13 +345,6 @@ export const FATIGUE = {
   shiftH: 4,
 };
 
-/** Beds per standing building. People without a bed sleep rough. */
-export const HOMES: Partial<Record<BuildingType, number>> = {
-  main_shelter: 20,
-  housing: 4,
-};
-/** Beds in any other finished building (a cot in the back room). */
-export const HOMES_DEFAULT = 2;
 
 export const AIRPORT = {
   /** Hours from the airport opening to the first flight, then between flights. */

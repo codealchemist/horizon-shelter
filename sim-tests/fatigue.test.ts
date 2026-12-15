@@ -13,7 +13,7 @@ const quiet = (s: any) => { s.wave.durationSec = 1e9; }; // no disasters during 
   sim.build(s, 'housing', 'center', 0); sim.build(s, 'housing', 'center', 2);
   sim.advanceClock(s, 20 * H, true);
   ok(`housing creates nobody (${s.people.length})`, s.people.length === 6);
-  ok(`6 start people all have beds, beds=${st.totalBeds(s)}`, st.homeless(s) === 0 && st.totalBeds(s) === 28);
+  ok(`6 start people all have places, places=${st.totalPlaces(s)}`, st.homeless(s) === 0 && st.totalPlaces(s) === 28);
 }
 // 2. Fatigue rises with work, output drops after 8h, rest at home recovers in 8h
 {

@@ -3,7 +3,8 @@
  *   npm run balance                                   1–4 players, 3 games each, 12 waves
  *   npm run balance -- --players 1,3 --runs 5 --waves 18
  *   npm run balance -- --trace --players 1           one game, wave-by-wave details (pre-strike city, strike report)
- * Co-op games use the real bot allies (runBots). Solo has no bot in the game, so one bot does every task every 9 s:
+ * Co-op games use the real bot allies (runBots), plus the player's take-cover order (playerCover), which allies never give.
+ * Solo has no bot in the game, so one bot does every task every 9 s:
  * it never pauses, so it plays solo better than a person would. Disasters and flights are random: compare several runs.
  */
 import './setup.ts';
@@ -28,7 +29,7 @@ function playSecond(s: any, solo: { t: number }) {
     if (s.playersCount === 1) {
       solo.t += 0.5;
       if (solo.t >= COOP.botActionIntervalSec) { solo.t -= COOP.botActionIntervalSec; bots.decide(s, 0); }
-    } else bots.runBots(s, 0.5);
+    } else { bots.playerCover(s); bots.runBots(s, 0.5); } // the person's part: the cover order
     sim.advanceClock(s, 0.5, true);
   }
 }

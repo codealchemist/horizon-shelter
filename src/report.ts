@@ -1,8 +1,7 @@
 import { DisasterId, PHASES } from './config';
 import { t } from './i18n';
-import { totalShelterCapacity } from './people';
 import { incomeCapacity } from './sim';
-import { GameState, isBuilt, operational, Prosperity, Report, standing, Tip } from './state';
+import { GameState, isBuilt, operational, Prosperity, Report, sectorAt, sheltered, standing, struckSectors, Tip, totalPlaces } from './state';
 
 export function prosperity(s: GameState): Prosperity {
   const pop = s.people.length;
@@ -16,10 +15,12 @@ export function prosperity(s: GameState): Prosperity {
 
 export function startReport(s: GameState, events: DisasterId[], manual: boolean, warningLevel: number): Report {
   const impactAt = PHASES[2].start * s.wave.durationSec;
-  const people = { total: s.people.length, sheltered: 0, inBuildings: 0, moving: 0, open: 0, noShelter: 0, injured: 0, killed: 0, healed: 0 };
+  const people = { total: s.people.length, sheltered: 0, inBuildings: 0, moving: 0, open: 0, away: 0, noShelter: 0, injured: 0, killed: 0, healed: 0 };
+  const struck = struckSectors(events);
   for (const p of s.people) {
-    if (p.inside === 'shelter') people.sheltered++;
+    if (sheltered(p)) people.sheltered++;
     else if (p.inside) people.inBuildings++;
+    else if (!struck.has(sectorAt(p.x, p.y))) people.away++;
     else if (p.dest.kind === 'shelter' && !p.dest.uid) { people.open++; people.noShelter++; }
     else if (p.dest.kind === 'loiter' || !p.dest.uid) people.open++;
     else people.moving++;
@@ -72,7 +73,7 @@ function buildTips(s: GameState, r: Report): Tip[] {
     if (r.leadTimeSec !== null && (r.coverLeadSec === null || r.coverLeadSec < 15)) tips.push({ key: 'tip.useWarning', n: Math.round(r.leadTimeSec) });
     else tips.push({ key: 'tip.coverEarlier', n: exposed });
   }
-  if (ppl.noShelter > 0 || totalShelterCapacity(s) < s.people.length) tips.push({ key: 'tip.moreShelter', n: ppl.noShelter });
+  if (ppl.noShelter > 0 || totalPlaces(s) < s.people.length) tips.push({ key: 'tip.moreShelter', n: ppl.noShelter });
   const dealtRatio = r.structures.hpRaw > 0 ? r.structures.hpDealt / r.structures.hpRaw : 0;
   if (dealtRatio > 0.6 && r.mitigation.defense < r.structures.hpRaw * 0.1) tips.push({ key: 'tip.defenses' });
   if ((ppl.injured > 0 || s.people.some((p) => p.injured)) && standing(s, 'clinic').length === 0) tips.push({ key: 'tip.clinic' });

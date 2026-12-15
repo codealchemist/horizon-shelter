@@ -52,18 +52,18 @@ Each wave lasts **10 to 15 minutes** of continuous game time (with no forced pau
 
 ### The 11 Prototype Buildings
 
-Buildings marked **self-running** work without staff once built (crews still build and repair them) and occasionally break down (see §16). Every finished building can shelter `2` people and sleep `2` unless stated otherwise.
+Buildings marked **self-running** work without staff once built (crews still build and repair them) and occasionally break down (see §16). Every finished building has **places** (beds and shelter in one): `2` unless stated otherwise, each with a **protection** level (§12).
 
 | \# | Building ID | Name | Role | Base Cost / Energy / Build Time | Max Workers | Key Mechanics |
 | :---- | :---- | :---- | :---- | :---- | :---- | :---- |
-| 1 | `main_shelter` | **Main Shelter** | Nuclear Bunker | `0` Mat · `+10` Energy · Pre-placed | `2` | Guarantees minimum survivors on collapse and anchors city reconstruction. **Takes no disaster damage.** Shelters and sleeps `20`. Its vault keeps the first `100` Materials safe from disaster losses. Exhausted workers' accidents can still damage it, never below `30%` HP. |
+| 1 | `main_shelter` | **Main Shelter** | Nuclear Bunker | `0` Mat · `+10` Energy · Pre-placed | `2` | Guarantees minimum survivors on collapse and anchors city reconstruction. **Takes no disaster damage.** `20` places with full protection. Its vault keeps the first `100` Materials safe from disaster losses. Exhausted workers' accidents can still damage it, never below `30%` HP. |
 | 2 | `extractor` | **Material Extractor** | Production | `50` Mat · `-5` Energy · `16s` | `2` | Continuously produces Materials; scales with assigned workers, power, and Lowlands bonus. |
 | 3 | `generator` | **Power Plant** | Infrastructure | `70` Mat · `+25` Energy · `20s` | self-running | Supplies Energy to the grid; boosted in North Ridge and by power research. |
 | 4 | `warehouse` | **Fortified Warehouse** | Logistics | `60` Mat · `-2` Energy · `18s` | self-running | Adds `+150` Material storage capacity and protects `50%` of stored Materials during disasters. |
 | 5 | `engineering` | **Engineering Hub** | Support & Works | `80` Mat · `-10` Energy · `22s` | `2` | Speeds up construction and repairs by `+35%` per hub plus worker bonuses. |
-| 6 | `defense` | **Modular Defense** | Mitigation | `65` Mat · `-8` Energy · `18s` | self-running | Its **dome** (radius `300`, `+20%` in the Perimeter) cuts damage and injuries for everything under it, and softens the stability hit when it covers a target sector — **except against floods**. Shelters `4` people. |
+| 6 | `defense` | **Modular Defense** | Mitigation | `65` Mat · `-8` Energy · `18s` | self-running | Its **dome** (radius `300`, `+20%` in the Perimeter) cuts damage and injuries for everything under it, and softens the stability hit when it covers a target sector — **except against floods**. `4` places, `80%` protection. The dome works whenever the defense is built, standing and not broken down; it needs no crew. |
 | 7 | `detection` | **Detection Station** | Early Warning | `90` Mat · `-15` Energy · `24s` | `2` | Enables early warning radar/telemetry research to forecast disasters and risk zones. |
-| 8 | `housing` | **Housing** | Homes | `75` Mat · `-6` Energy · `20s` | self-running (never breaks down) | `4` beds where people rest. Does **not** create people. Lived-in housing speeds up stability regen. Shelters `4` people. |
+| 8 | `housing` | **Housing** | Homes | `75` Mat · `-6` Energy · `20s` | self-running (never breaks down) | `4` places (beds and shelter), `60%` protection. Does **not** create people. Lived-in housing speeds up stability regen. |
 | 9 | `clinic` | **Medical Post** | Health | `85` Mat · `-6` Energy · `20s` | `2` | Injured people go here to be treated (`3` beds at full HP). Needs medics on site. |
 | 10 | `airport` | **Airport** | Arrivals | `95` Mat · `-6` Energy · `24s` | `1` | The only source of newcomers: flights bring `1–2` people a few times per game. Idle people leave from here. Needs a controller; can be destroyed. Only one. |
 | 11 | `sewer` | **Sewer System** | Flood Defense | `70` Mat · `-4` Energy · `20s` | self-running | Each working sewer cuts flood damage, injuries, stability loss and stock loss by `30%` city-wide (up to `75%`). The 3D flood water rises less. |
@@ -112,7 +112,7 @@ When Stability reaches `0%` or all non-shelter structures are lost, **only the d
 * In a struck district, every building outside a working defense dome is lost. Domes save the buildings under them, except from floods, where each building survives only with the sewer flood-guard chance (`30%` per sewer, max `75%`).
 * Other districts are untouched. The Main Shelter never falls.
 * `25%` of each lost building's cost is salvaged as Materials. Stored Materials, unlocked techs and research in progress are kept.
-* People outside a shelter in a struck district survive with a `40%` chance; everyone else is safe.
+* People outside a building's places (not at home or sheltering) in a struck district survive with a `40%` chance; everyone else is safe.
 * At most one collapse per strike. Outside a strike (stability lost to accidents and unrest) no buildings fall; the city only enters recovery mode.
 * **Recovery mode:** construction and repairs `+50%` faster, stability regen ×2, survivors trickle back from the ruins.
 
@@ -141,7 +141,7 @@ Cooperative mode is explicitly tuned so **progressing and reaching higher waves 
 The game has two views, switched with **🌍 Overview / 🗺 Map** at the top right of the play area:
 
 * **Phones play in landscape.** Held upright, a phone shows a "turn your phone sideways" screen and the game pauses. Where the browser allows it (Android), starting or resuming a game goes fullscreen and locks landscape; iPhones rely on the turn-sideways screen. Sideways, the header is one row, the overview or map takes the full height, the forecast is a compact card (tap for details), and the side panels slide in from the right (the panel button, or tapping a plot).
-* **Overview** is a low, wide-angle 3D view of the whole city (Three.js, loaded on demand): the city's front edge sits at the bottom of the screen, distant mesas and mountains behind it, and sky across the top fifth. It only *shows* the game state: what was built (rising out of scaffolding while under construction), people walking, working and running for cover, bot drones, damage (leaning, smoke, fire, rubble where a building was destroyed), staffed defenses' coverage domes, Detection Station scan beams, and every disaster with its own lighting mood (meteors, lightning, flood water rising over the Lowlands and Perimeter, earthquake cracks, heat haze, snow).
+* **Overview** is a low, wide-angle 3D view of the whole city (Three.js, loaded on demand): the city's front edge sits at the bottom of the screen, distant mesas and mountains behind it, and sky across the top fifth. It only *shows* the game state: what was built (rising out of scaffolding while under construction), people walking, working and running for cover, bot drones, damage (leaning, smoke, fire, rubble where a building was destroyed), working defenses' coverage domes, Detection Station scan beams, and every disaster with its own lighting mood (meteors, lightning, flood water rising over the Lowlands and Perimeter, earthquake cracks, heat haze, snow).
 * Once a forecast is revealed, threatened sectors are marked with red hologram fences and their labels show ⚠. Meteors streak across the distant sky as a warning before a meteor shower.
 * The terrain follows the sectors: North Ridge is a mesa, the Protected Center a raised plateau, the Perimeter open ground and the Lowlands a basin with a river.
 * **The only interaction is navigation:** tapping a sector (or its floating label) opens the **Map** on that area. Everything you configure (building, staffing, repairs) happens on the Map.
@@ -273,7 +273,7 @@ Damage is resolved in pulses every `2.5s` across the Impact phase. Totals per bu
 
 * All values × threat (wave × co-op factor). Buildings under construction take `×1.3`.
 * **Combined events** (waves `7–10`: 2 events, `11+`: 3 events, randomly drawn) deal `×0.7` each.
-* **Mitigation stack (applied in this order, each step's reduction attributed in the event report):** `pwr_2` `−35%` on heatwave/blizzard (climate) → staffed Modular Defenses whose **coverage area** contains the building `−20%` each × their HP fraction × power ratio (cap `−65%`) → `eng_1` `−25%` → staffed Engineering Hubs `−5%` each (cap `−20%`) → known forecast `−10% / −18% / −28%` at warning levels 1/2/3.
+* **Mitigation stack (applied in this order, each step's reduction attributed in the event report):** `pwr_2` `−35%` on heatwave/blizzard (climate) → working Modular Defenses (built, standing, not broken down) whose **coverage area** contains the building `−20%` each × their HP fraction × power ratio (cap `−65%`) → `eng_1` `−25%` → staffed Engineering Hubs `−5%` each (cap `−20%`) → known forecast `−10% / −18% / −28%` at warning levels 1/2/3.
 * Staffed defenses whose area touches a target sector reduce stability loss by `4%` each (cap `30%`).
 * Floods never damage the `center` (high ground).
 * People are covered in §12.
@@ -281,7 +281,7 @@ Damage is resolved in pulses every `2.5s` across the Impact phase. Totals per bu
 ### Collapse & Recovery
 
 * Collapse when Stability hits `0%`, or when an impact destroys the last non-shelter building (outside recovery mode).
-* On collapse, only struck districts fall and domed buildings survive (see §7). People outside a shelter in a struck district survive with a `40%` chance; at least `minSurvivors` always survive. Materials: kept, plus `25%` salvage of lost buildings, at least `65`. Stability is raised to at least `35%`. Research and techs are kept.
+* On collapse, only struck districts fall and domed buildings survive (see §7). People outside a building's places in a struck district survive with a `40%` chance; at least `minSurvivors` always survive. Materials: kept, plus `25%` salvage of lost buildings, at least `65`. Stability is raised to at least `35%`. Research and techs are kept.
 * Stability loss per strike: `25%` of it always applies; the other `75%` scales with how much building damage the strike actually did (so domes, sewers and tech lower it too). It grows with √threat, slower than physical damage.
 * After a collapse there is a `90s` grace period in which stability cannot trigger another collapse.
 * **Regroup** (`+15%` Stability) is available in recovery mode with a `30s` cooldown.
@@ -295,7 +295,7 @@ Damage is resolved in pulses every `2.5s` across the Impact phase. Totals per bu
   * 2 bots: economy + people · defense + science.
   * 3 bots: economy · defense · people + science.
   * *Economy:* extractors, power, airport, housing, warehouses and their repairs. *Defense:* domes over unprotected buildings, sewers, all other repairs. *People:* rest exhausted workers, staffing, moving a worker off scavenging or a full extractor to a site with no crew. *Science:* research, detection, engineering, clinic.
-* Within its tasks a bot follows this priority order: order Take cover when a revealed strike is `≤ 25s` away → repair the worst-damaged building (outside impact) → send the most exhausted worker home (outside a crisis) → staff idle workers (construction and repairs first) → research → build (extractors/power → airport once there is an extractor and spare power → clinic when someone is injured → defenses when shelter space is short → housing when someone has no bed (one at a time) → warehouse → detection → engineering → defenses placed to cover the most unprotected buildings → more extractors). Bots do not start buildings nobody can staff.
+* Within its tasks a bot follows this priority order: (never orders Take cover: that is the player's call; only the solo autopilot in balance runs does, when a revealed strike is `≤ 25s` away or one hits) → repair the worst-damaged building (outside impact) → send the most exhausted worker home (outside a crisis) → staff idle workers (construction and repairs first) → research → build (extractors/power → airport once there is an extractor and spare power → clinic when someone is injured → defenses when shelter space is short → housing when someone has no bed (one at a time) → warehouse → detection → engineering → defenses placed to cover the most unprotected buildings → more extractors). Bots do not start buildings nobody can staff.
 * Bots appear on the map as numbered drones and their actions appear in the log.
 
 ## 12\. People, Sheltering & Health
@@ -307,26 +307,41 @@ Every operative is an individual on the map, not just a number.
 * Each person has at most one **job** (a building). Nothing is **built, repaired or operated** without workers physically on site: an unstaffed building shows a red `👷 0` badge and produces, protects, researches and consumes nothing.
 * Workers walk to their job (`55` world units/s, about 10 s across the city) and take `1s` to get started.
 * While a building is under construction or being repaired its crew cap rises to `4`; every extra crew member adds `+60%` speed. On completion, the crew drops back to the building's operating maximum.
-* Damaged buildings work less efficiently (output × `40%–100%` by HP) and shelters hold fewer people.
+* Damaged buildings work less efficiently (output × `40%–100%` by HP) and protect the people inside less.
+
+### Places & Protection
+
+* Beds and shelter are the same thing: every finished building has **places**. Each person gets one as their home (nearest to their job); during a strike the same places shelter people.
+* Places: Main Shelter `20` (at least the starting population), Modular Defense `4`, Housing `4`, every other finished building `2`. Damage doesn't remove places.
+* **Protection** is the share of a strike's injury risk a building takes off the people inside: Main Shelter `100%` (always), Modular Defense `80%`, Sewer `70%`, Housing `60%`, Warehouse `50%`, any other building `30%`, all × the building's HP fraction.
+* The map shows one badge per building, `inside/places (+on the way)`, coloured by protection.
 
 ### Taking Cover
 
-* The **Take cover** button orders everyone to the nearest shelter with free room. Reaching it and getting inside (`4s` at the door) takes time, so the order has to go out before the strike.
-* Shelters: Main Shelter `20`, Modular Defense `4`, Housing `4`, every other finished building `2` (all × HP fraction, rounded down). Each shows an `inside/capacity (+on the way)` badge on the map.
-* People already inside stay inside when their shelter is damaged; damage only limits new arrivals. If a shelter is **destroyed**, its occupants are thrown out and have a `50%` chance of injury.
-* If nobody gave the order, everyone panics and runs for cover the moment the disaster strikes, and is exposed on the way.
+* **Nobody takes cover on their own.** When a strike begins without an order, people keep doing what they were doing; during a strike the Take cover button pulses red.
+* The order only applies to the **threatened areas**: the struck districts during a strike; before it, the risk districts once the sensors know them, otherwise every district. It covers the people whose job (or home, when off duty) is there. **Every other district keeps working normally**, and flights keep landing unless the airport's own district is covered.
+* Covered people go home or to the building with guest room that is best for them: the walk is weighed against how much safer the place is (`600` units of walking ≈ going from no protection to full; `60` units of preference for their own home), and a building outside the threatened districts counts as fully safe. Getting inside takes `4s` at the door, so the order has to go out before the strike.
+* People already inside stay when their building is damaged. If it is **destroyed**, its occupants are thrown out and have a `50%` chance of injury.
 * When the impact ends, everyone automatically goes **back to work**.
-* While under cover, nobody works: production, research and construction stop. This is the core trade-off between speed and safety.
+* While under cover, the covered districts don't work: production, research and construction there stop. This is the core trade-off between speed and safety.
+
+### Emergency Repairs
+
+* During a strike, a damaged building in a struck district can get an **emergency repair** (same cost as a repair). Its crew, called in even if they were resting, ignores the take-cover order and works through the strike.
+* Emergency crews are the most exposed people in the city: base risk `0.9` over a full impact, and injuries count as in the open.
+* The building shows a red ⚠ badge on the map. When the strike ends, the repair carries on as a normal one.
 
 ### Injuries & Deaths
 
-Each impact pulse, every person **not inside a shelter** in an affected sector rolls for injury:
+Each impact pulse, every person in an affected sector rolls for injury, unless they are inside the Main Shelter:
 
-`risk = base × pulse share × severity × heavy × √threat × sector factor × (1 − defense coverage)`
+`risk = base × pulse share × severity × heavy × √threat × sector factor × (1 − protection) × (1 − defense coverage)`
+
+`protection` is the building's, for people inside its places (at home or sheltering); `0` otherwise.
 
 | Parameter | Value |
 | :---- | :---- |
-| Base risk over a full impact | `0.7` in the open, `0.15` inside a non-shelter building |
+| Base risk over a full impact | `0.7` in the open, `0.9` on an emergency repair crew, `0.15` inside a building (at work, or in its places before protection) |
 | Severity | Disaster HP damage ÷ `75` (meteors `1.25`, floods `1.08`, earthquakes `0.99`, … heatwaves `0.36`) |
 | Heavy events | Severity ≥ `1.05` → risk and death chance ×`1.6` |
 | Death on injury | `15%` × severity × heavy in the open; `5%` inside a building |
@@ -346,7 +361,7 @@ When an impact ends, the game pauses and shows a report for that event. Debug-tr
 
 * **Header:** wave, event(s), a response grade `A–F` and a score out of 100.
 * **Score:** `55%` people protected (`1 − (killed + 0.4 × injured) / population`) + `30%` structural damage blocked + `15%` stability shielded − `4%` per destroyed building (max `−20%`). Grades: `A ≥ 80`, `B ≥ 65`, `C ≥ 50`, `D ≥ 35`.
-* **People at the strike:** sheltered / in buildings / heading to cover / in the open, plus injured, killed and recovered; the warning lead time and how long before the strike cover was ordered.
+* **People at the strike:** in shelters or homes / in buildings / outside the strike / heading to cover / in the open, plus injured, killed and recovered; the warning lead time and how long before the strike cover was ordered.
 * **What absorbed the damage:** potential vs taken HP, broken down by defenses, early warning, reinforced foundations, engineering hubs and climate tech.
 * **Resources:** materials lost/protected, stability lost/shielded.
 * **Community prosperity:** an index (`5 × people + 4 × buildings + 8 × techs + 0.6 × income/min + 0.4 × stability`, income = what the current crews would produce at work, counting building damage, power and injured workers but not sheltering or resting, since both snapshots fall around the strike when nobody works), compared before → after the event, with trend charts across events (prosperity line, casualty bars).

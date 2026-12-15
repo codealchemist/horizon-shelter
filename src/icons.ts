@@ -7,6 +7,7 @@ import arrowBackUp from '@tabler/icons/outline/arrow-back-up.svg?raw';
 import bandage from '@tabler/icons/outline/bandage.svg?raw';
 import battery2 from '@tabler/icons/outline/battery-2.svg?raw';
 import bed from '@tabler/icons/outline/bed.svg?raw';
+import homeShield from '@tabler/icons/outline/home-shield.svg?raw';
 import bolt from '@tabler/icons/outline/bolt.svg?raw';
 import buildingFactory from '@tabler/icons/outline/building-factory.svg?raw';
 import buildingSkyscraper from '@tabler/icons/outline/building-skyscraper.svg?raw';
@@ -112,6 +113,7 @@ const RAW = {
   'device-mobile-rotated': deviceMobileRotated,
   'layout-sidebar-right': layoutSidebarRight,
   'device-floppy': deviceFloppy,
+  'home-shield': homeShield,
 } as const;
 export type IconName = keyof typeof RAW;
 
@@ -125,7 +127,7 @@ export const EMOJI_ICON: Record<string, IconName> = {
   '🧱': 'wall',
   '👷': 'user',
   '⚡': 'bolt',
-  '🛏': 'bed',
+  '🛏': 'home-shield', // places: a bed and a spot to shelter in (see SHELTER)
   '📡': 'radar',
   '🔧': 'tool',
   '✈': 'plane',

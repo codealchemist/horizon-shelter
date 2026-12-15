@@ -21,14 +21,17 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
 {
   const s = fresh(); strike(s, 'earthquake');
   ok(`bunker undamaged by earthquake (${s.buildings[0].hp})`, s.buildings[0].hp === 100);
-  ok(`bunker shelters/sleeps 20`, ppl.shelterCapacity(s, s.buildings[0]) === 20 && st.homeBeds(s, s.buildings[0]) === 20);
+  ok(`bunker has 20 places`, st.places(s, s.buildings[0]) === 20);
 }
-// 3. Every building shelters 2 and sleeps 2; housing 4/4; defense shelters 4
+// 3. Places (beds and shelter in one): any building 2, housing and defense 4; protection varies and drops with damage
 {
   const s = fresh();
   const e = sim.build(s, 'extractor', 'lowlands', 0)!, h = sim.build(s, 'housing', 'center', 0)!, d = sim.build(s, 'defense', 'center', 2)!;
   sim.advanceClock(s, 60, true);
-  ok(`extractor 2/2, housing 4/4, defense shelter 4`, ppl.shelterCapacity(s, e) === 2 && st.homeBeds(s, e) === 2 && ppl.shelterCapacity(s, h) === 4 && st.homeBeds(s, h) === 4 && ppl.shelterCapacity(s, d) === 4);
+  ok(`places: extractor 2, housing 4, defense 4`, st.places(s, e) === 2 && st.places(s, h) === 4 && st.places(s, d) === 4);
+  ok(`protection: defense > housing > extractor`, st.protection(d) > st.protection(h) && st.protection(h) > st.protection(e));
+  h.hp = h.maxHp / 2;
+  ok(`a half-wrecked house protects half as well (${st.protection(h)})`, Math.abs(st.protection(h) - 0.3) < 1e-9);
 }
 // 4. Domes cut earthquake damage but not flood damage; sewers cut floods
 {

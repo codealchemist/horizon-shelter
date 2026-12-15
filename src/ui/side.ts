@@ -1,13 +1,13 @@
 import { BUILDING_TYPES, BUILDINGS, BuildingType, CLOCK, FATIGUE, DISASTERS, DisasterId, PEOPLE, SECTORS, SectorId, TECHS, TechId } from '../config';
 import { t } from '../i18n';
 import {
-  canRotate, clinicBeds, defenseRadius, insideAt, nextFlightIn, reservedAt, residents, shelterCapacity, totalShelterCapacity, workerCap,
+  canRotate, clinicBeds, defenseRadius, insideAt, nextFlightIn, reservedAt, residents, workerCap,
 } from '../people';
 import { eventNames } from '../report';
-import { canBuild, energy, repairCost, techAvailable } from '../sim';
+import { canBuild, energy, repairCost, techAvailable, underStrike } from '../sim';
 import {
-  airportOf, airportOpen, Building, buildCost, buildingAtPlot, flightsLeft, GameState, hasTech, homeBeds, homeless, lacksCrew, idleWorkers, isBuilt,
-  isExhausted, isTired, operational, Person, totalBeds,
+  airportOf, airportOpen, Building, buildCost, buildingAtPlot, flightsLeft, GameState, hasTech, homeless, lacksCrew, idleWorkers, isBuilt,
+  isExhausted, isTired, occupants, operational, Person, places, protection, totalPlaces,
 } from '../state';
 import { AssetMode, Theme } from '../theme';
 import { energyBar, esc, fmt, hrs, r0 } from './helpers';
@@ -26,8 +26,7 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme): string {
       <div class="stats">
         <div>${t('energy')}: ${r0(en.generated)} / ${r0(en.consumed)} ${en.ratio < 1 ? `<span class="bad">· ${t('powerLow')} (${Math.round(en.ratio * 100)}%)</span>` : ''}</div>
         <div>${t('population')}: ${s.people.length} (${idleWorkers(s)} ${t('idleWorkers')})</div>
-        <div>🛏 ${t('info.beds')}: ${totalBeds(s)}${homeless(s) ? ` · <span class="bad">${homeless(s)} ${t('info.homeless')}</span>` : ''}</div>
-        <div>🛡 ${t('shelterCap')}: ${totalShelterCapacity(s)}</div>
+        <div>🛏 ${t('places')}: ${totalPlaces(s)}${homeless(s) ? ` · <span class="bad">${homeless(s)} ${t('info.homeless')}</span>` : ''}</div>
         <div>✈ ${flightLine(s)}</div>
         <div>${t('maxWave')}: ${s.metrics.maxWave} · ${t('collapses')}: ${s.metrics.collapses} · ${t('mitigated')}: ${r0(s.metrics.damageMitigated)}</div>
       </div>
@@ -58,18 +57,18 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme): string {
   const rc = repairCost(b);
   const cap = workerCap(b);
   const crewMode = !built || b.repairing;
-  const status = !built ? `${t('underConstruction')} ${Math.round(b.progress * 100)}%` : b.repairing ? t('repairing') : '';
-  const shelterCap = shelterCapacity(s, b);
+  const status = !built ? `${t('underConstruction')} ${Math.round(b.progress * 100)}%`
+    : b.repairing ? (b.emergency ? `<span class="bad">🚨 ${t('emergencyRepairing')}</span>` : t('repairing')) : '';
   const extra: string[] = [];
-  if (shelterCap > 0) {
-    const inside = insideAt(s, b.uid, 'shelter');
-    const coming = reservedAt(s, b.uid, 'shelter') - inside;
-    extra.push(`🛡 ${t('sheltered')}: <b>${inside}/${shelterCap}</b>${coming > 0 ? ` · ${coming} ${t('incoming')}` : ''}`);
+  const pl = places(s, b);
+  if (pl > 0) {
+    // One count for beds and shelter: who is inside now, out of the places; who lives here; how well it protects.
+    const coming = reservedAt(s, b.uid, 'shelter') - insideAt(s, b.uid, 'shelter');
+    extra.push(`🛏 ${t('places')}: <b>${occupants(s, b)}/${pl}</b> ${t('inside')} · ${residents(s, b)} ${t('liveHere')}${coming > 0 ? ` · ${coming} ${t('incoming')}` : ''}`);
+    extra.push(`🛡 ${t('protection')}: <b>${Math.round(protection(b) * 100)}%</b>`);
   }
   if (b.type === 'clinic' && built) extra.push(`✚ ${t('beds')}: <b>${insideAt(s, b.uid, 'clinic')}/${clinicBeds(b)}</b>`);
   if (b.type === 'defense') extra.push(`◎ ${t('coverage')}: ${r0(defenseRadius(b))}`);
-  const beds = homeBeds(s, b);
-  if (beds > 0) extra.push(`🛏 ${t('residents')}: <b>${residents(s, b)}/${beds}</b>`);
   if (b.type === 'airport' && built) extra.push(`✈ ${flightLine(s)}`);
   if (built && b.present > 0 && b.output < b.present - 0.05) extra.push(`<span class="warn">💤 ${t('output')} ${Math.round((b.output / b.present) * 100)}%</span>`);
   const needsCrew = lacksCrew(b);
@@ -91,8 +90,10 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme): string {
     ${needsCrew ? `<div class="warn small">⚠ ${t('noCrew')}</div>` : ''}
     ${crewMode ? `<div class="muted small">+${Math.round(PEOPLE.crewSpeedPerExtraWorker * 100)}% / 👷</div>` : ''}
     ${crewList(s, b, crewMode)}
+    ${b.emergency && b.repairing ? `<div class="bad small">🚨 ${t('emergencyRisk')}</div>` : ''}
+    ${built && b.hp < b.maxHp && !b.repairing && underStrike(s, b) ? `<div class="warn small">🚨 ${t('emergencyHint')}</div>` : ''}
     <div class="row">
-      ${built && b.hp < b.maxHp && !b.repairing ? `<button data-act="repair" ${s.resources.materials < rc ? 'disabled' : ''}>🔧 ${t('repair')} (🧱${rc})</button>` : ''}
+      ${built && b.hp < b.maxHp && !b.repairing ? `<button data-act="repair" ${underStrike(s, b) ? 'class="danger-btn"' : ''} ${s.resources.materials < rc ? 'disabled' : ''}>${underStrike(s, b) ? `🚨 ${t('emergencyRepair')}` : `🔧 ${t('repair')}`} (🧱${rc})</button>` : ''}
       ${b.type !== 'main_shelter' ? `<button class="danger-btn" data-act="demolish">${t('demolish')}</button>` : ''}
     </div>`;
 }

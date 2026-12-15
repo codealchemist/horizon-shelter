@@ -4,13 +4,16 @@ import {
 } from './config';
 import { t } from './i18n';
 import {
-  assignJob, coverageAt, evacuate, injure, syncBuildings, trimCrew, updateAirport, updatePeople,
+  assignJob, coverageAt, evacuate, injure, sendToRest, syncBuildings, trimCrew, updateAirport, updatePeople,
 } from './people';
 import { finalizeReport, startReport } from './report';
 import {
-  addPerson, Building, buildCost, Person, buildingAtPlot, coopSpeed, eventsForWave, GameState, hasTech, hpFrac,
-  isActive, isBuilt, log, materialCap, sewerGuard, operational, phaseAt, plotOf, sectorAt, standing, startPopulation, threat,
+  activeEvents, addPerson, Building, buildCost, Person, buildingAtPlot, coopSpeed, emergencyRepair, eventsForWave, GameState, hasTech, hpFrac,
+  isActive, isBuilt, log, materialCap, sewerGuard, operational, phaseAt, plotOf, protection, sectorAt, sheltered, standing, startPopulation,
+  struckSectors, threat,
 } from './state';
+
+export { activeEvents };
 
 // ── Energy ──────────────────────────────────────────────────────────────────
 
@@ -20,12 +23,6 @@ export interface EnergyInfo {
   ratio: number;
   sources: { label: string; value: number }[];
   consumers: { label: string; value: number }[];
-}
-
-export function activeEvents(s: GameState): DisasterId[] {
-  if (s.manualImpact) return s.manualImpact.events;
-  if (s.wave.impactTriggered && !s.wave.impactEnded) return s.wave.events;
-  return [];
 }
 
 export function energy(s: GameState): EnergyInfo {
@@ -91,7 +88,7 @@ export function forecast(s: GameState): Forecast {
   const raw = sensorForecast(s);
   const revealed = s.wave.impactTriggered || s.wave.revealedAt !== null || raw.revealed;
   const risk = s.wave.riskKnown || raw.risk;
-  const riskSectors = risk ? [...new Set(s.wave.events.flatMap((e) => DISASTER_DEFS[e].sectors))] : [];
+  const riskSectors = risk ? [...struckSectors(s.wave.events)] : [];
   return { revealed, riskSectors, secondsToImpact: raw.secondsToImpact };
 }
 
@@ -123,7 +120,7 @@ export function build(s: GameState, type: BuildingType, sector: SectorId, slot: 
   const def = BUILDINGS[type];
   const b: Building = {
     uid: `b_${++s.uidSeq}`, type, sector, slotIndex: slot, hp: def.maxHp, maxHp: def.maxHp,
-    progress: 0, workers: 0, present: 0, repairing: false, builtBy: by, output: 0, rotate: false, shiftT: 0, defect: false,
+    progress: 0, workers: 0, present: 0, repairing: false, builtBy: by, output: 0, rotate: false, shiftT: 0, defect: false, emergency: false,
   };
   s.buildings.push(b);
   for (let i = 0; i < PEOPLE.autoAssignOnBuild; i++) assignJob(s, b);
@@ -134,13 +131,23 @@ export function repairCost(b: Building): number {
   return Math.ceil((b.maxHp - b.hp) * PRODUCTION.repairCostPerHp);
 }
 
+/** Repairing this building now would be an emergency repair: a strike is hitting its area. */
+export const underStrike = (s: GameState, b: Building) => struckSectors(activeEvents(s)).has(b.sector);
+
+/**
+ * Start repairs. During a strike, a building in a struck area gets an emergency repair: its crew ignores the
+ * take-cover order and works through the strike, exposed (see INJURY.emergencyRisk).
+ */
 export function repair(s: GameState, b: Building): boolean {
   if (b.repairing || b.hp >= b.maxHp || !isBuilt(b)) return false;
   const c = repairCost(b);
   if (s.resources.materials < c) return false;
   s.resources.materials -= c;
   b.repairing = true;
+  b.emergency = underStrike(s, b);
+  if (b.emergency) for (const p of s.people) if (p.job === b.uid && !p.injured) sendToRest(p, false); // called in, rested or not
   if (b.workers === 0) assignJob(s, b); // repairs always need a crew
+  if (b.emergency) log(s, `🚨 ${t('emergencyRepairLog')}: ${t('b.' + b.type)} (${t('s.' + b.sector)})`, 'bad');
   return true;
 }
 
@@ -208,17 +215,15 @@ export function triggerManual(s: GameState, events: DisasterId[]) {
   beginImpact(s, events, true);
 }
 
+/** The strike begins. Nobody runs for shelter on their own: taking cover is the player's order. */
 function beginImpact(s: GameState, events: DisasterId[], manual: boolean) {
   if (!s.activeReport) s.activeReport = startReport(s, events, manual, warningLevel(s));
   log(s, `${t('impactStart')}: ${events.map((e) => t('d.' + e)).join(' + ')}`, 'bad');
-  if (!s.cover) {
-    s.cover = true; // panic: everyone runs for the nearest shelter
-    log(s, t('autoCover'), 'bad');
-  }
 }
 
 function endImpact(s: GameState) {
   s.shelter.collapsedThisImpact = false;
+  for (const b of s.buildings) b.emergency = false; // repairs still running carry on as normal repairs
   log(s, t('impactEnd'), 'good');
   if (s.activeReport) {
     finalizeReport(s, s.activeReport);
@@ -306,16 +311,20 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
       if (report) { report.resources.materialsLost += lost; report.resources.materialsProtected += (exposed * prot + vault) * k; }
     }
 
-    // People outside a shelter in the affected area
+    // People in the affected area: the open is the most dangerous, emergency repair crews work exposed,
+    // and a building's places protect the people inside them by its protection (the bunker fully).
     const severity = def.hpDamage / INJURY.severityDivisor;
     const heavy = severity >= INJURY.heavyThreshold ? INJURY.heavyMultiplier : 1;
     for (const p of [...s.people]) {
-      if (p.inside === 'shelter') continue;
+      const at = p.at ? s.buildings.find((x) => x.uid === p.at) : undefined;
+      const shield = sheltered(p) && at ? protection(at) : 0;
+      if (shield >= 1) continue;
       const factor = factorAt(sectorAt(p.x, p.y));
       if (factor <= 0) continue;
-      const exposure = p.inside ? 'building' : 'open';
-      const base = exposure === 'open' ? INJURY.openRisk : INJURY.buildingRisk;
-      const risk = base * pulse * severity * heavy * Math.sqrt(th) * factor * (1 - domes(p.x, p.y)) * (1 - guard);
+      const emergency = p.inside === 'work' && emergencyRepair(at);
+      const exposure = !p.inside || emergency ? 'open' : 'building';
+      const base = emergency ? INJURY.emergencyRisk : exposure === 'open' ? INJURY.openRisk : INJURY.buildingRisk;
+      const risk = base * pulse * severity * heavy * Math.sqrt(th) * factor * (1 - shield) * (1 - domes(p.x, p.y)) * (1 - guard);
       if (Math.random() < risk) injure(s, p, exposure, severity * heavy, report);
     }
   }
@@ -358,9 +367,7 @@ export function collapse(s: GameState, everywhere = false) {
   const ratio = energy(s).ratio;
   const guard = sewerGuard(s);
   // Outside a strike (stability lost to accidents and unrest) nothing physical falls, unless forced from Debug.
-  const hitSectors = new Set<SectorId>(everywhere
-    ? s.buildings.map((b) => b.sector)
-    : events.flatMap((e) => DISASTER_DEFS[e].sectors.filter((sec) => !(e === 'flood' && sec === 'center'))));
+  const hitSectors = everywhere ? new Set<SectorId>(s.buildings.map((b) => b.sector)) : struckSectors(events);
   const falls = (b: Building) => {
     if (b.type === 'main_shelter' || !hitSectors.has(b.sector)) return false;
     const pl = plotOf(b);
@@ -379,8 +386,8 @@ export function collapse(s: GameState, everywhere = false) {
   }
   s.buildings = s.buildings.filter((b) => !lostB.includes(b));
 
-  // People caught outside a shelter in a struck sector may not make it. The survivor core is guaranteed.
-  const exposed = (p: Person) => p.inside !== 'shelter' && hitSectors.has(sectorAt(p.x, p.y));
+  // People caught outside a building's places in a struck sector may not make it. The survivor core is guaranteed.
+  const exposed = (p: Person) => !sheltered(p) && hitSectors.has(sectorAt(p.x, p.y));
   const ranked = [...s.people].sort((a, b) => Number(exposed(a)) - Number(exposed(b)));
   const survivors = ranked.filter((p, i) => i < s.shelter.minSurvivors || !exposed(p) || Math.random() < PRODUCTION.collapseExposedSurvival);
   const lostP = s.people.length - survivors.length;
@@ -565,6 +572,7 @@ function economy(s: GameState, dt: number) {
       b.hp = Math.min(b.maxHp, b.hp + rate * dt);
       if (b.hp >= b.maxHp) {
         b.repairing = false;
+        b.emergency = false;
         if (b.defect) { b.defect = false; log(s, `🔧 ${t('b.' + b.type)} ${t('fixed')}`, 'good'); }
         trimCrew(s, b);
       }

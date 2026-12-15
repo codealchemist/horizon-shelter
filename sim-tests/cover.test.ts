@@ -1,0 +1,76 @@
+import { ok } from './setup.ts';
+
+const st = await import('../src/state.ts');
+const sim = await import('../src/sim.ts');
+const bots = await import('../src/bots.ts');
+const { PHASES } = await import('../src/config.ts');
+
+const fresh = () => { const s = st.createState(1); s.resources.materials = 2000; s.instantBuild = true; s.wave.durationSec = 1e9; return s; };
+
+// 1. Nobody runs for cover on their own when a strike begins: it is the player's order
+{
+  const s = fresh();
+  sim.triggerManual(s, ['earthquake']); sim.advanceClock(s, 5, false);
+  ok(`no automatic take-cover order (${s.cover})`, !s.cover);
+}
+// 2. Allies never order cover; only the solo autopilot (standing in for the player in balance runs) does
+{
+  const near = () => { const s = st.createState(3); s.forcedWarning = 3; s.wave.elapsedSec = PHASES[2].start * s.wave.durationSec - 10; return s; };
+  const a = near(); bots.decide(a, 1);
+  const b = near(); bots.decide(b, 0);
+  ok(`ally leaves cover to the player (${a.cover}), autopilot orders it (${b.cover})`, !a.cover && b.cover);
+}
+// 3. Take cover only applies to the struck areas: elsewhere people keep working
+{
+  const s = fresh();
+  const hit = sim.build(s, 'extractor', 'north_ridge', 0)!, safe = sim.build(s, 'extractor', 'lowlands', 0)!;
+  sim.advanceClock(s, 60, false);
+  const hitCrew = s.people.filter((p) => p.job === hit.uid);
+  sim.triggerManual(s, ['lightning_storm']); // North Ridge and Center
+  sim.setCover(s, true); sim.advanceClock(s, 12, false);
+  ok(`struck North Ridge crew stops (${hit.present} on site), Lowlands keeps working (${safe.present})`, s.buildings.includes(hit) && hit.present === 0 && safe.present === 2);
+  ok(`the struck crew shelters (${hitCrew.map((p) => p.dest.kind).join(',')})`, hitCrew.length === 2 && hitCrew.every((p) => p.dest.kind === 'home' || p.dest.kind === 'shelter'));
+}
+// 4. Emergency repair: the crew works through the strike under a cover order; the flag clears when it ends
+{
+  const s = fresh();
+  const w = sim.build(s, 'warehouse', 'north_ridge', 0)!;
+  sim.advanceClock(s, 60, false); s.instantBuild = false;
+  sim.triggerManual(s, ['heatwave']); // Lowlands and North Ridge, light damage
+  sim.setCover(s, true);
+  w.hp = 60;
+  ok(`repair during the strike is an emergency (${sim.repair(s, w)}, ${w.emergency})`, w.emergency);
+  const crew = s.people.filter((p) => p.job === w.uid);
+  sim.advanceClock(s, 16, false); // they walk from the bunker in the Center
+  ok(`emergency crew on site under cover (${w.present}/${crew.length})`, s.buildings.includes(w) && w.present > 0);
+  s.manualImpact!.remaining = 0.1; sim.advanceClock(s, 1, false);
+  ok(`emergency flag cleared after the strike (${w.emergency})`, s.buildings.includes(w) && !w.emergency);
+  const b = sim.build(s, 'warehouse', 'north_ridge', 2)!; s.instantBuild = true; sim.advanceClock(s, 30, false);
+  b.hp = 50; sim.repair(s, b);
+  ok(`a repair with no strike is a normal repair (${b.emergency})`, !b.emergency);
+}
+// 5. The bunker protects fully: everyone inside comes through a heavy strike unhurt
+{
+  let hurt = 0;
+  for (let i = 0; i < 10; i++) {
+    const s = st.createState(1); s.wave.number = 6;
+    sim.setCover(s, true); sim.advanceClock(s, 30, false);
+    if (!s.people.every((p) => st.sheltered(p) && p.at === 'b_shelter')) { hurt += 100; continue; }
+    sim.triggerManual(s, ['earthquake', 'lightning_storm']); sim.advanceClock(s, 21, false);
+    hurt += s.metrics.injuries + s.metrics.deaths;
+  }
+  ok(`nobody hurt inside the bunker (${hurt})`, hurt === 0);
+}
+// 6. Emergency crews really are at risk
+{
+  let crew = 0;
+  for (let i = 0; i < 30; i++) {
+    const s = fresh(); s.wave.number = 6;
+    const w = sim.build(s, 'warehouse', 'north_ridge', 0)!; sim.advanceClock(s, 60, false); s.instantBuild = false;
+    sim.triggerManual(s, ['blizzard']); w.hp = 60; sim.repair(s, w);
+    const workers = s.people.filter((p) => p.job === w.uid);
+    sim.advanceClock(s, 21, false);
+    crew += workers.filter((p) => p.injured || !s.people.includes(p)).length / Math.max(1, workers.length);
+  }
+  ok(`emergency crews get hurt (${(crew / 30).toFixed(2)} of each crew per 20 s test strike)`, crew > 0);
+}

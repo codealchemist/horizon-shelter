@@ -12,7 +12,9 @@ import { droneTargets } from '../bots';
 import { t } from '../i18n';
 import { defenseRadius } from '../people';
 import { activeEvents, forecast } from '../sim';
-import { Building, GameState, hpFrac, isActive, isBuilt, sewerGuard, personColor, planePose, plotOf, sectorAt } from '../state';
+import {
+  Building, emergencyRepair, GameState, hpFrac, isActive, isBuilt, sewerGuard, personColor, planePose, plotOf, sectorAt, struckSectors,
+} from '../state';
 import { DisasterFX, glowSprite, glowTexture } from './fx';
 import { glow, LIGHT_OFF, makeDrone, makeModel, makePlane, makeRubble, makeScaffold, Model } from './models';
 import { buildClouds, buildMountains, buildSky, buildTerrain, heightAt, OX, OZ, padHeight } from './terrain';
@@ -560,7 +562,7 @@ export class World3D {
   }
 
   private syncPeople(s: GameState, dt: number, time: number, events: DisasterId[]) {
-    const danger = new Set(events.flatMap((e) => DISASTER_DEFS[e].sectors));
+    const danger = struckSectors(events);
     const col = new THREE.Color();
     const seen = new Set<number>();
     let i = 0, r = 0;
@@ -597,7 +599,8 @@ export class World3D {
       col.set(personColor(p));
       this.people.setColorAt(i, col);
       i++;
-      if (!p.inside && danger.has(sectorAt(d.x, d.z))) {
+      const work = p.inside === 'work' && p.at ? s.buildings.find((x) => x.uid === p.at) : undefined;
+      if ((!p.inside || emergencyRepair(work)) && danger.has(sectorAt(d.x, d.z))) {
         this.dummy.position.y = h + 1;
         this.dummy.rotation.set(0, 0, 0);
         this.dummy.scale.setScalar(PERSON_SCALE * (1 + 0.25 * Math.sin(time * 10)));
@@ -653,7 +656,7 @@ export class World3D {
     this.domeMat.uniforms.time.value = time;
     const seen = new Set<string>();
     for (const b of s.buildings) {
-      if (b.type !== 'defense' || !isBuilt(b) || b.hp <= 0 || b.present <= 0) continue;
+      if (b.type !== 'defense' || !isActive(b)) continue; // defenses need no crew
       seen.add(b.uid);
       let m = this.domes.get(b.uid);
       if (!m) {

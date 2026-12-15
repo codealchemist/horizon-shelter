@@ -15,7 +15,7 @@ npm run balance    # bot-played games, collapses per wave (see below)
 
 Both commands run the real game code in Node with no browser (`setup.ts` stubs `localStorage` and `document`).
 
-* **`npm test`** runs every `*.test.ts`: it builds small cities, triggers disasters on purpose and checks the rules (collapses, self-running buildings and defects, fatigue and the airport, crews and sheltering). Exits non-zero on any FAIL. A few checks measure rates over random games, so a rare FAIL can be noise: run again first.
+* **`npm test`** runs every `*.test.ts`: it builds small cities, triggers disasters on purpose and checks the rules (collapses, self-running buildings and defects, fatigue and the airport, crews and sheltering, take-cover areas and emergency repairs). Exits non-zero on any FAIL. A few checks measure rates over random games, so a rare FAIL can be noise: run again first.
 * **`npm run balance`** plays whole games and prints collapses per wave and the city at the end. Options: `--players 1,3` `--runs 5` `--waves 18`, and `--trace` for one game wave by wave (the city before each strike, then damage, stability lost and collapses).
   * Co-op games use the real bot allies. Solo has no bot in the game, so one bot does every task every 9 s; it never pauses, so it plays better than a person alone would.
   * Disasters and flights are random, so compare several runs, and treat bot results as a comparison between rule versions, not real difficulty.
@@ -25,9 +25,9 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | File | What it holds |
 | --- | --- |
 | `src/config.ts` | **All balance numbers** (GDD values marked `[GDD]`) and map layout |
-| `src/state.ts` | Game state, plots, derived values (clock, fatigue, beds, airport, plane pose), canonical snapshot |
+| `src/state.ts` | Game state, plots, derived values (clock, fatigue, places and protection, struck and covered areas, airport, plane pose), canonical snapshot |
 | `src/sim.ts` | Simulation: energy, waves/phases, construction, research, disasters, injuries, collapse |
-| `src/people.ts` | Individual people: jobs, shifts, rest, homes, fatigue hazards, walking, taking cover, shelter/clinic capacity, defense coverage, injuries, airport arrivals and departures |
+| `src/people.ts` | Individual people: jobs, shifts, rest, homes, fatigue hazards, walking, taking cover (only in the threatened areas), emergency repair crews, clinic capacity, defense coverage, injuries, airport arrivals and departures |
 | `src/report.ts` | Event reports: scoring, prosperity, lessons, shareable PNG card |
 | `src/save.ts` | Save slots, autosave, JSON export/import |
 | `src/bots.ts` | Co-op bot allies |

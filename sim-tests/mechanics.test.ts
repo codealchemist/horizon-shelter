@@ -3,6 +3,7 @@ import { ok } from './setup.ts';
 const { createState } = await import('../src/state.ts');
 const sim = await import('../src/sim.ts');
 const ppl = await import('../src/people.ts');
+const st = await import('../src/state.ts');
 
 // 1. Construction needs workers; more crew = faster
 {
@@ -14,15 +15,15 @@ const ppl = await import('../src/people.ts');
   ok(`no crew → no progress (${a.progress.toFixed(2)})`, a.progress === 0);
   ok(`3 crew faster than 1 (${c.progress.toFixed(2)} > ${b.progress.toFixed(2)})`, c.progress > b.progress);
 }
-// 2. Take cover: people end up inside shelters and stay there while the shelter is damaged
+// 2. Take cover: people end up inside a building's places (home or shelter) and stay while it is damaged
 {
   const s = createState(1);
   sim.setCover(s, true); sim.advanceClock(s, 30, false);
-  const inside = s.people.filter((p) => p.inside === 'shelter').length;
-  ok(`all 6 sheltered after 30s (${inside})`, inside === 6);
+  const inside = () => s.people.filter((p) => st.sheltered(p)).length;
+  ok(`all 6 sheltered after 30s (${inside()})`, inside() === 6);
   s.buildings[0].hp = 40; sim.advanceClock(s, 5, false);
-  ok(`stay inside a damaged shelter (${s.people.filter((p) => p.inside === 'shelter').length})`, s.people.filter((p) => p.inside === 'shelter').length === 6);
-  ok(`damaged shelter capacity shrinks (${ppl.shelterCapacity(s, s.buildings[0])})`, ppl.shelterCapacity(s, s.buildings[0]) === 8);
+  ok(`stay inside a damaged shelter (${inside()})`, inside() === 6);
+  ok(`the bunker keeps its places and full protection when damaged`, st.places(s, s.buildings[0]) === 20 && st.protection(s.buildings[0]) === 1);
 }
 // 3. Injured go to a staffed clinic and heal
 {

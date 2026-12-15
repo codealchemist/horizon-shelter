@@ -1,10 +1,8 @@
-import {
-  AIRPORT, BUILDINGS, CLINIC, CLOCK, DEFENSE, FATIGUE, INJURY, PEOPLE, PRODUCTION, SHELTER_CAPACITY, SHELTER_DEFAULT,
-} from './config';
+import { AIRPORT, BUILDINGS, CLINIC, CLOCK, DEFENSE, FATIGUE, INJURY, PEOPLE, PRODUCTION } from './config';
 import { t } from './i18n';
 import {
-  addPerson, airportOf, airportOpen, Building, GameState, homeBeds, hpFrac, isActive, isBuilt, isTired, log, performance, Person,
-  plotOf, Report, standing,
+  addPerson, airportOf, airportOpen, Building, coverSectors, emergencyRepair, GameState, hpFrac, isActive, isBuilt, isTired, log,
+  performance, Person, places, plotOf, protection, Report, sectorAt, standing,
 } from './state';
 
 const rand = ([a, b]: [number, number]) => a + Math.random() * (b - a);
@@ -22,14 +20,6 @@ export function workerCap(b: Building): number {
 /** Shift rotation is offered once a built building could hold two people. */
 export const canRotate = (b: Building) => isBuilt(b) && b.hp > 0 && BUILDINGS[b.type].maxWorkers * 2 >= 2;
 
-/** How many people a building can shelter; damage reduces it. The Main Shelter always holds the survivor core. */
-export function shelterCapacity(s: GameState, b: Building): number {
-  const base = SHELTER_CAPACITY[b.type] ?? SHELTER_DEFAULT;
-  if (!isBuilt(b) || b.hp <= 0) return 0;
-  const cap = Math.floor(base * hpFrac(b));
-  return b.type === 'main_shelter' ? Math.max(cap, s.shelter.minSurvivors) : cap;
-}
-
 export function clinicBeds(b: Building): number {
   if (b.type !== 'clinic' || !isBuilt(b) || b.hp <= 0) return 0;
   return Math.max(1, Math.floor(CLINIC.beds * hpFrac(b)));
@@ -41,10 +31,6 @@ export function reservedAt(s: GameState, uid: string, kind: 'shelter' | 'clinic'
 }
 export function insideAt(s: GameState, uid: string, kind: 'shelter' | 'clinic' | 'work') {
   return s.people.filter((p) => p.at === uid && p.inside === kind).length;
-}
-
-export function totalShelterCapacity(s: GameState) {
-  return s.buildings.reduce((a, b) => a + shelterCapacity(s, b), 0);
 }
 
 // ── Jobs ────────────────────────────────────────────────────────────────────
@@ -174,16 +160,16 @@ export function assignHomes(s: GameState) {
   const byUid = new Map(s.buildings.map((b) => [b.uid, b]));
   for (const p of s.people) {
     const h = p.home ? byUid.get(p.home) : undefined;
-    if (!h || (used.get(h.uid) ?? 0) >= homeBeds(s, h)) { p.home = null; continue; }
+    if (!h || (used.get(h.uid) ?? 0) >= places(s, h)) { p.home = null; continue; }
     used.set(h.uid, (used.get(h.uid) ?? 0) + 1);
   }
-  const free = s.buildings.filter((b) => homeBeds(s, b) > (used.get(b.uid) ?? 0));
+  const free = s.buildings.filter((b) => places(s, b) > (used.get(b.uid) ?? 0));
   if (!free.length) return;
   for (const p of s.people) {
     if (p.home || p.leaving) continue;
     const near = (p.job ? byUid.get(p.job) : undefined) ?? null;
     const from = near ? plotOf(near) : p;
-    const h = free.filter((b) => homeBeds(s, b) > (used.get(b.uid) ?? 0))
+    const h = free.filter((b) => places(s, b) > (used.get(b.uid) ?? 0))
       .sort((a, c) => dist(plotOf(a).x, plotOf(a).y, from.x, from.y) - dist(plotOf(c).x, plotOf(c).y, from.x, from.y))[0];
     if (!h) return;
     p.home = h.uid;
@@ -207,7 +193,8 @@ export function updateAirport(s: GameState, calm: boolean) {
     A.nextAt = s.time + rand(A.flights === 0 ? AIRPORT.firstFlightH : AIRPORT.intervalH) * CLOCK.hourSec;
     return;
   }
-  if (s.time < A.nextAt || !airportOpen(s) || !calm || s.cover) return;
+  // Flights wait for a clear sky, and for the airport's own area to be out of a take-cover order.
+  if (s.time < A.nextAt || !airportOpen(s) || !calm || (s.cover && coverSectors(s).has(ap.sector))) return;
   const n = randInt(AIRPORT.pax);
   const pl = plotOf(ap);
   for (let i = 0; i < n; i++) addPerson(s, pl, 2 + Math.random() * 4); // tired from the trip
@@ -241,18 +228,40 @@ export function coverageAt(s: GameState, x: number, y: number, energyRatio: numb
 
 // ── Movement & sheltering ───────────────────────────────────────────────────
 
+/** Places left for people sheltering away from home: the places nobody lives in, minus other guests. */
+export function guestRoom(s: GameState, b: Building): number {
+  return places(s, b) - residents(s, b) - reservedAt(s, b.uid, 'shelter');
+}
+
+/**
+ * Where someone takes cover: their own home, or a building with guest room. The walk is weighed against how
+ * much safer the place is (PEOPLE.shelterDetour); a building outside the threatened areas counts as fully safe.
+ */
 function findShelter(s: GameState, p: Person): Building | null {
+  const threatened = coverSectors(s);
   let best: Building | null = null;
-  let bestD = Infinity;
+  let bestScore = Infinity;
   for (const b of s.buildings) {
-    const cap = shelterCapacity(s, b);
-    if (cap <= 0) continue;
-    if (reservedAt(s, b.uid, 'shelter') >= cap) continue;
+    const mine = p.home === b.uid;
+    if (places(s, b) <= 0 || (!mine && guestRoom(s, b) <= 0)) continue;
     const pl = plotOf(b);
-    const d = dist(p.x, p.y, pl.x, pl.y);
-    if (d < bestD) { bestD = d; best = b; }
+    const safety = threatened.has(b.sector) ? protection(b) : 1;
+    const score = dist(p.x, p.y, pl.x, pl.y) + (1 - safety) * PEOPLE.shelterDetour - (mine ? PEOPLE.homeBias : 0);
+    if (score < bestScore) { bestScore = score; best = b; }
   }
   return best;
+}
+
+/** The sector someone's duties keep them in: their job (when on duty), else their home, else where they stand. */
+function dutySector(s: GameState, p: Person) {
+  const uid = p.job && !p.resting ? p.job : p.home;
+  const b = uid ? s.buildings.find((x) => x.uid === uid) : undefined;
+  return b ? b.sector : sectorAt(p.x, p.y);
+}
+
+/** Under a take-cover order, does this person go to shelter? Only in the areas it covers (see coverSectors). */
+export function mustCover(s: GameState, p: Person): boolean {
+  return s.cover && coverSectors(s).has(dutySector(s, p));
 }
 
 function findClinic(s: GameState, p: Person): Building | null {
@@ -286,16 +295,15 @@ function chooseDest(s: GameState, p: Person) {
   const byUid = (uid: string | null) => (uid ? s.buildings.find((b) => b.uid === uid) : undefined);
 
   const seekShelter = () => {
-    const cur = p.dest.kind === 'shelter' ? byUid(p.dest.uid) : undefined;
-    // People already inside stay put (damage only limits new arrivals); walkers keep a spot that still exists.
-    if (cur && cur.hp > 0 && p.inside === 'shelter') return;
-    if (cur && reservedAt(s, cur.uid, 'shelter') <= shelterCapacity(s, cur)) return;
+    const cur = (p.dest.kind === 'shelter' || p.dest.kind === 'home') ? byUid(p.dest.uid) : undefined;
+    // Keep a place that still stands: at home, or a guest spot already taken.
+    if (cur && places(s, cur) > 0 && (p.dest.kind === 'home' ? cur.uid === p.home : guestRoom(s, cur) >= 0)) return;
     const sh = findShelter(s, p);
-    if (sh) setDest(p, 'shelter', sh.uid);
+    if (sh) setDest(p, sh.uid === p.home ? 'home' : 'shelter', sh.uid);
     else setDest(p, 'shelter', null); // no room anywhere: huddle in place, exposed
   };
 
-  if (p.leaving && !s.cover && !p.injured) {
+  if (p.leaving && !mustCover(s, p) && !p.injured) {
     const ap = airportOf(s);
     if (ap && airportOpen(s)) { setDest(p, 'airport', ap.uid); return; }
   }
@@ -304,12 +312,14 @@ function chooseDest(s: GameState, p: Person) {
     if (cur && clinicBeds(cur) > 0) return;
     const c = findClinic(s, p);
     if (c) setDest(p, 'clinic', c.uid);
-    else if (s.cover) seekShelter();
+    else if (mustCover(s, p)) seekShelter();
     else setDest(p, 'loiter', null); // untreated: rest near the Main Shelter
     return;
   }
-  if (s.cover) { seekShelter(); return; }
   const job = byUid(p.job);
+  // An emergency repair crew works through the strike; everyone else in the covered areas takes cover.
+  if (job && emergencyRepair(job) && !p.resting) { setDest(p, 'job', job.uid); return; }
+  if (mustCover(s, p)) { seekShelter(); return; }
   if (job && !p.resting) { setDest(p, 'job', job.uid); return; }
   // Off duty: home to bed, or sleep rough by the Main Shelter.
   const home = byUid(p.home);
@@ -382,7 +392,7 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
     }
 
     // Idle people get restless and leave when flights run.
-    if (!p.job && !p.injured && !p.leaving && !s.cover) {
+    if (!p.job && !p.injured && !p.leaving && !mustCover(s, p)) {
       p.idleH += hrs;
       if (p.idleH >= AIRPORT.leaveH && open && s.people.length > s.shelter.minSurvivors) {
         p.leaving = true;

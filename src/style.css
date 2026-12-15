@@ -136,6 +136,9 @@ label { font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
 #hud .hblock.warn b { color: var(--warn); }
 .cover-btn { font-weight: 700; border-color: var(--accent); color: var(--accent); }
 .cover-btn.on { background: var(--warn); color: #111; border-color: var(--warn); }
+/* a strike is hitting and nobody has been told to take cover: taking cover is the player's call */
+.cover-btn.urgent { border-color: var(--bad); color: var(--bad); animation: cover-pulse 1s ease-in-out infinite; }
+@keyframes cover-pulse { 50% { box-shadow: 0 0 0 4px rgba(255, 93, 93, 0.35); } }
 .small { font-size: 12px; }
 .flash { background: var(--panel2); border-radius: 8px; padding: 6px 10px; margin: 8px 0; }
 
