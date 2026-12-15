@@ -172,7 +172,8 @@ export function logPanel(s: GameState): string {
   return `<div class="log">${s.log.map((l) => `<div class="log-${l.kind}"><span class="muted">W${l.wave} ${fmt(l.t)}</span> ${esc(l.msg)}</div>`).join('')}</div>`;
 }
 
-export function debugPanel(s: GameState): string {
+/** The Dev tab's live part (redrawn every frame): game speed, waves, disasters, players and cheats. */
+export function devLive(s: GameState): string {
   const chip = (act: string, label: string, on = false) => `<button class="chip ${on ? 'on' : ''}" data-act="${act}">${label}</button>`;
   return `
     <h4>${t('speed')}</h4>
@@ -186,27 +187,39 @@ export function debugPanel(s: GameState): string {
     <div class="row wrap">${[1, 2, 3, 4].map((n) => chip(`players:${n}`, String(n), s.playersCount === n)).join('')}${chip('bots', t('botAllies'), s.botAllies)}</div>
     <h4>${t('add')}</h4>
     <div class="row wrap">${chip('addmat', '+100 🧱')}${chip('addenergy', '+25 ⚡')}${chip('addpop', '+3 👷')}${chip('fullstab', t('fullStability'))}</div>
-    <div class="row wrap">${chip('instant', t('instantBuild'), s.instantBuild)}${chip('collapse', t('forceCollapse'))}</div>
-    <h4>${t('snapshot')} ${chip('copy', t('copy'))}</h4>
-    <pre id="snapshot"></pre>`;
+    <div class="row wrap">${chip('instant', t('instantBuild'), s.instantBuild)}${chip('collapse', t('forceCollapse'))}</div>`;
 }
 
-export function graphicsPanel(th: Theme, has3d: boolean, prev: DisasterId[]): string {
+/** Graphics settings for players: overview quality, layers, effect strength. */
+export function graphicsPanel(th: Theme, has3d: boolean): string {
   const chip = (act: string, label: string, on = false) => `<button class="chip ${on ? 'on' : ''}" data-act="${act}">${label}</button>`;
-  const modes: AssetMode[] = ['vector', 'emoji', 'image', 'upload'];
   return `
     ${has3d ? `<h4>${t('view.section')}</h4>
     <div class="row wrap">${t('view.quality')}: ${chip('quality:high', t('view.high'), th.view.quality === 'high')}${chip('quality:low', t('view.low'), th.view.quality === 'low')}</div>
+    <div class="row wrap">${chip('autooverview', t('view.auto'), th.view.autoOverview)}</div>` : ''}
+    <h4>${t('layers')}</h4>
+    <div class="row wrap">${chip('layer:satellite', t('satellite'), th.layers.satellite)}${chip('layer:grid', t('grid'), th.layers.grid)}${chip('layer:labels', t('labels'), th.layers.labels)}${chip('layer:workers', t('showWorkers'), th.layers.workers)}${chip('layer:coverage', t('coverage'), th.layers.coverage)}</div>
+    <label class="row">${t('fxIntensity')} <input type="range" min="0" max="2" step="0.1" value="${th.fxIntensity}" data-theme="fx"></label>`;
+}
+
+/**
+ * The Dev tab (dev build only). Drawn when settings change, like Graphics, so sliders aren't rebuilt mid-drag;
+ * `#dev-live` (devLive) and `#snapshot` are refreshed every frame by UI.
+ */
+export function devPanel(th: Theme, has3d: boolean, prev: DisasterId[]): string {
+  const chip = (act: string, label: string, on = false) => `<button class="chip ${on ? 'on' : ''}" data-act="${act}">${label}</button>`;
+  const modes: AssetMode[] = ['vector', 'emoji', 'image', 'upload'];
+  return `
+    <div class="row wrap">${chip('save-defaults', '💾 ' + t('dev.saveDefaults'))} <span id="save-defaults-msg" class="small muted"></span></div>
+    <div class="small muted">${t('dev.saveDefaultsHint')}</div>
+    <div id="dev-live"></div>
+    ${has3d ? `<h4>${t('dev.camera')}</h4>
     <label class="row">${t('view.perspective')} <input type="range" min="8" max="30" step="1" value="${th.view.tilt}" data-theme="tilt"> <b id="tilt-val">${th.view.tilt}°</b></label>
     <div class="small muted">${t('view.perspectiveHint')}</div>
     <label class="row">${t('view.look')} <input type="range" min="-20" max="20" step="1" value="${th.view.look}" data-theme="look"> <b id="look-val">${th.view.look > 0 ? '+' : ''}${th.view.look}°</b></label>
     <div class="small muted">${t('view.lookHint')}</div>
     <label class="row">${t('view.angle')} <input type="range" min="-45" max="45" step="1" value="${th.view.angle}" data-theme="angle"> <b id="angle-val">${th.view.angle}°</b></label>
-    <div class="small muted">${t('view.angleHint')}</div>
-    <div class="row wrap">${chip('autooverview', t('view.auto'), th.view.autoOverview)}</div>` : ''}
-    <h4>${t('layers')}</h4>
-    <div class="row wrap">${chip('layer:satellite', t('satellite'), th.layers.satellite)}${chip('layer:grid', t('grid'), th.layers.grid)}${chip('layer:labels', t('labels'), th.layers.labels)}${chip('layer:workers', t('showWorkers'), th.layers.workers)}${chip('layer:coverage', t('coverage'), th.layers.coverage)}</div>
-    <label class="row">${t('fxIntensity')} <input type="range" min="0" max="2" step="0.1" value="${th.fxIntensity}" data-theme="fx"></label>
+    <div class="small muted">${t('view.angleHint')}</div>` : ''}
     <h4>${t('previewFx')}</h4>
     <div class="row wrap">${DISASTERS.map((d) => chip(`fx:${d}`, t('d.' + d), prev.length === 1 && prev[0] === d)).join('')}
       ${chip('fx:combo', t('combined'), prev.length > 1)}${prev.length ? chip('fx:stop', '■ ' + t('stopPreview')) : ''}</div>
@@ -229,5 +242,7 @@ export function graphicsPanel(th: Theme, has3d: boolean, prev: DisasterId[]): st
     <div class="row wrap" style="margin-top:12px">
       ${chip('theme-export', '⬇ ' + t('exportTheme'))}${chip('theme-import', '⬆ ' + t('importTheme'))}${chip('theme-reset', t('resetTheme'))}
       <input type="file" id="theme-file" accept="application/json" data-theme="import" hidden>
-    </div>`;
+    </div>
+    <h4>${t('snapshot')} ${chip('copy', t('copy'))}</h4>
+    <pre id="snapshot"></pre>`;
 }

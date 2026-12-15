@@ -10,7 +10,7 @@ import {
   warningLevel,
 } from './sim';
 import { addPerson, buildingAtPlot, clock, fmtClock, GameState, homeless, idleWorkers, isTired, materialCap, snapshot, totalBeds } from './state';
-import { AssetMode, defaultTheme, mergeTheme, saveTheme, Theme } from './theme';
+import { AssetMode, defaultTheme, defaultsDiff, mergeTheme, saveTheme, Theme } from './theme';
 import { esc, fmt, InfoCtx, r0 } from './ui/helpers';
 import { energyHtml } from './ui/panels/energy';
 import { materialsHtml } from './ui/panels/materials';
@@ -18,9 +18,11 @@ import { populationHtml } from './ui/panels/population';
 import { stabilityHtml } from './ui/panels/stability';
 import { waveHtml } from './ui/panels/wave';
 import { reportHtml } from './ui/report';
-import { buildPanel, debugPanel, graphicsPanel, logPanel, reportsPanel, researchPanel } from './ui/side';
+import { buildPanel, devLive, devPanel, graphicsPanel, logPanel, reportsPanel, researchPanel } from './ui/side';
 
-type Tab = 'build' | 'research' | 'reports' | 'log' | 'debug' | 'graphics';
+type Tab = 'build' | 'research' | 'reports' | 'log' | 'graphics' | 'dev';
+/** The Dev tab exists only in the dev build (`npm run dev`). */
+const TABS: Tab[] = import.meta.env.DEV ? ['build', 'research', 'reports', 'log', 'graphics', 'dev'] : ['build', 'research', 'reports', 'log', 'graphics'];
 type InfoKey = 'wave' | 'materials' | 'energy' | 'population' | 'stability';
 type Modal = { kind: 'menu' } | { kind: 'info'; key: InfoKey } | { kind: 'report'; id: number } | null;
 
@@ -166,7 +168,7 @@ export class UI {
 
   setTab(tab: Tab) {
     this.tab = tab;
-    if (tab === 'graphics') this.graphicsDirty = true;
+    if (tab === 'graphics' || tab === 'dev') this.graphicsDirty = true;
   }
 
   private set(id: string, html: string) {
@@ -356,6 +358,7 @@ export class UI {
       case 'theme-export': this.exportTheme(); break;
       case 'theme-import': (document.getElementById('theme-file') as HTMLInputElement).click(); break;
       case 'theme-reset': this.applyTheme(defaultTheme()); break;
+      case 'save-defaults': if (import.meta.env.DEV) void this.saveDefaults(); break;
     }
     // A game action taken from inside an info panel (cover, regroup, rest…) shows its result there at once.
     if (this.modal?.kind === 'info' && ['cover', 'regroup'].includes(act)) this.renderModal();
@@ -377,6 +380,22 @@ export class UI {
     a.download = 'horizon-shelter-theme.json';
     a.click();
     URL.revokeObjectURL(a.href);
+  }
+
+  /** Dev build only: write the current Graphics settings to src/theme.defaults.json as the game's defaults. */
+  private async saveDefaults() {
+    if (!import.meta.env.DEV) return;
+    const msg = (text: string) => { const el = document.getElementById('save-defaults-msg'); if (el) el.textContent = text; };
+    msg('…');
+    try {
+      const res = await fetch('/__dev/theme-defaults', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(defaultsDiff(this.theme)) });
+      // An older dev server, started before the save endpoint existed, answers 404 with no body.
+      if (res.status === 404) { msg(t('dev.restartServer')); return; }
+      const out = await res.json();
+      msg(out.ok ? t('dev.saved') : `${t('dev.saveFailed')}: ${out.error}`);
+    } catch (err) {
+      msg(`${t('dev.saveFailed')}: ${String(err)}`);
+    }
   }
 
   private onThemeInput(e: Event, committed = false) {
@@ -440,22 +459,26 @@ export class UI {
     if (this.view === 'map') this.renderer.measureInsets();
     this.set('view-hint', t('view.hint'));
     this.els['pip-btn'].title = t('view.pip');
-    this.set('tabs', (['build', 'research', 'reports', 'log', 'debug', 'graphics'] as Tab[])
+    this.set('tabs', TABS
       .map((tb) => `<button class="tab ${tb === this.tab ? 'on' : ''}" data-act="tab:${tb}">${t('tab.' + tb)}</button>`).join(''));
     if (this.tab === 'graphics') {
-      if (this.graphicsDirty) { this.graphicsDirty = false; this.last.panel = ''; this.set('panel', graphicsPanel(this.theme, this.has3d, this.renderer.previewFx)); }
+      if (this.graphicsDirty) { this.graphicsDirty = false; this.last.panel = ''; this.set('panel', graphicsPanel(this.theme, this.has3d)); }
+      return;
+    }
+    if (this.tab === 'dev' && import.meta.env.DEV) {
+      if (this.graphicsDirty) { this.graphicsDirty = false; this.last.panel = ''; this.last['dev-live'] = ''; this.set('panel', devPanel(this.theme, this.has3d, this.renderer.previewFx)); }
+      const live = devLive(s);
+      const box = document.getElementById('dev-live');
+      if (box && this.last['dev-live'] !== live) { this.last['dev-live'] = live; box.innerHTML = iconize(live); }
+      const pre = document.getElementById('snapshot');
+      if (pre) pre.textContent = JSON.stringify(snapshot(s), null, 2);
       return;
     }
     const html = this.tab === 'build' ? buildPanel(s, this.renderer.selected, this.theme)
       : this.tab === 'research' ? researchPanel(s)
       : this.tab === 'reports' ? reportsPanel(s)
-      : this.tab === 'log' ? logPanel(s)
-      : debugPanel(s);
+      : logPanel(s);
     this.set('panel', html);
-    if (this.tab === 'debug') {
-      const pre = document.getElementById('snapshot');
-      if (pre) pre.textContent = JSON.stringify(snapshot(s), null, 2);
-    }
   }
 
   private renderHud(s: GameState) {

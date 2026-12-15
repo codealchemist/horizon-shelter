@@ -34,12 +34,13 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/render.ts` | Canvas 2D map of one area at a time (areas, camera lock, pan/zoom/pinch), buildings, disaster FX |
 | `src/ground.ts` | Terrain shape (heights, river, mesa, plateau) shared by the 3D overview and the map; plain math, no Three.js |
 | `src/satellite.ts` | Satellite map: bakes the ground in a worker (`satellite.worker.ts`, pixels from `satelliteGround.ts`), caches it in IndexedDB, adds roads, bridges and pads; rooftop drawings with cast shadows |
-| `src/theme.ts` | Graphics / Dev theme (asset modes, colors, layers), persisted to localStorage |
+| `src/theme.ts` | Graphics and Dev theme (asset modes, colors, layers, camera), persisted to localStorage; defaults are the built-in values plus `src/theme.defaults.json` |
+| `vite.config.ts` | Dev server only: `POST /__dev/theme-defaults` writes `src/theme.defaults.json` (Dev → Save as game defaults) |
 | `src/ui.ts` | `UI` class: HUD, forecast, view bar, menu (saves), modal state, click dispatch (`data-act` switch), theme editing |
 | `src/ui/helpers.ts` | Shared HTML helpers (`mxFrame`, `stackBar`, `meter`, `sparkline`, `miniBars`, `chip`, `tabsRow`, `filterRow`, `insight`, `ruleCards`, `trendDelta`, `pStatus`…) and the `InfoCtx` panels receive |
 | `src/ui/panels/*.ts` | One info panel per file: `materials`, `energy`, `stability`, `wave`, `population` |
 | `src/ui/report.ts` | Event report modal, casualties, history list and trend charts |
-| `src/ui/side.ts` | Side panels: Build (with crew list), Research, Reports, Log, Debug, Graphics |
+| `src/ui/side.ts` | Side panels: Build (with crew list), Research, Reports, Log, Graphics, and Dev (dev build only: sandbox controls, camera, effect previews, assets, save defaults) |
 | `src/i18n.ts` | English + Spanish strings |
 | `src/icons.ts` | One icon set (Tabler outline): emoji in UI text become inline SVG icons; cached icon images for the canvas |
 | `src/three/world.ts` | 3D overview (Three.js, display-only): syncs buildings, people, drones, coverage domes, scan beams, risk holograms; tap a sector to open the map |

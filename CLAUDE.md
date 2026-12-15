@@ -28,7 +28,8 @@ Design doc: `horizon-shelter-game-design-prototype-specs-gdd.md`. Update it when
 - **UI:** the UI builds HTML strings. Read only the file for the panel you change:
   - `src/ui.ts`: the `UI` class (HUD, menu, modal state). Clicks go through `data-act="act:arg"`, handled by the switch in `onClick`.
   - `src/ui/panels/<name>.ts`: one info panel each (`materials`, `energy`, `stability`, `wave`, `population`), a function taking `InfoCtx` (state, tab, filter, theme).
-  - `src/ui/report.ts`: event report modal and history. `src/ui/side.ts`: Build / Research / Reports / Log / Debug / Graphics panels.
+  - `src/ui/report.ts`: event report modal and history. `src/ui/side.ts`: Build / Research / Reports / Log / Graphics / Dev panels.
+  - **Dev features go in the Dev tab** (`devPanel`, `devLive` in `src/ui/side.ts`), which only the dev build shows (`import.meta.env.DEV`). Graphics holds only player settings.
   - Info panels use `mxFrame` (headline, chips, one `insight` line, tabs) with the shared helpers in `src/ui/helpers.ts`: `stackBar`, `meter`, `sparkline`, `miniBars`, `chip`, `tabsRow`, `filterRow`, `ruleCards`.
   - Panel files return HTML only; `iconize` runs where `UI` writes it (`set`, `renderModal`). New UI state lives on `UI` and is passed in.
   - Colour meanings: green, yellow and red only for status. Each resource has its own hue: materials amber, energy yellow, people blue, stability teal.
@@ -36,5 +37,6 @@ Design doc: `horizon-shelter-game-design-prototype-specs-gdd.md`. Update it when
   - A new emoji needs an entry in `EMOJI_ICON` in `src/icons.ts`.
   - On the canvas, use `iconImage(name, color)`.
 - **Shared formulas:** when the UI shows a number the sim computes (regen, rates, income), export the sim's function and call it. Never re-derive it in the UI.
+- **Graphics defaults:** the game's starting Graphics settings are the built-in values in `src/theme.ts` plus `src/theme.defaults.json`. In the dev build, Dev → Save as game defaults writes the user's current settings (only what differs from built-in) to that file through a dev-server endpoint in `vite.config.ts`. Commit the file like code.
 - **Satellite map:** after changing the terrain (`src/ground.ts`) or the ground colours (`src/satelliteGround.ts`), bump `VERSION` in `src/satellite.ts` so browsers rebuild their cached image.
 - **Headless code:** sim code (`sim.ts`, `people.ts`, `state.ts`, `bots.ts`) must run in Node with no DOM. Don't import `ui`, `render`, `icons` or Vite-only `?raw` imports there.

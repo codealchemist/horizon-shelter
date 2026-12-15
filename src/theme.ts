@@ -1,4 +1,6 @@
 import { BUILDING_TYPES, BuildingType, SECTORS, SectorId } from './config';
+// Graphics settings saved as the game's defaults from the dev build (Graphics → Save as game defaults).
+import savedDefaults from './theme.defaults.json';
 
 export type AssetMode = 'vector' | 'emoji' | 'image' | 'upload';
 
@@ -37,7 +39,13 @@ const DEFAULT_SECTORS: Record<SectorId, string> = {
   center: '#3a4a5c', lowlands: '#2f5a4a', north_ridge: '#5a5248', perimeter: '#4a3f52',
 };
 
+/** The game's defaults: the built-in values with the saved defaults on top. */
 export function defaultTheme(): Theme {
+  return mergeTheme(builtinTheme(), savedDefaults as Partial<Theme>);
+}
+
+/** Built-in values, before the saved defaults. */
+function builtinTheme(): Theme {
   const buildings = {} as Record<BuildingType, BuildingStyle>;
   for (const b of BUILDING_TYPES) {
     buildings[b] = { mode: 'vector', emoji: DEFAULT_EMOJI[b], url: '', dataUrl: '', color: DEFAULT_COLORS[b], scale: 1 };
@@ -58,7 +66,7 @@ export function loadTheme(): Theme {
 }
 
 export function mergeTheme(base: Theme, data: Partial<Theme>): Theme {
-  const out = defaultTheme();
+  const out = builtinTheme();
   Object.assign(out, base);
   for (const b of BUILDING_TYPES) out.buildings[b] = { ...base.buildings[b], ...(data.buildings?.[b] ?? {}) };
   for (const s of SECTORS) if (data.sectors?.[s]) out.sectors[s] = data.sectors[s];
@@ -66,6 +74,29 @@ export function mergeTheme(base: Theme, data: Partial<Theme>): Theme {
   if (typeof data.fxIntensity === 'number') out.fxIntensity = data.fxIntensity;
   out.view = { ...base.view, ...(data.view ?? {}) };
   return out;
+}
+
+/**
+ * What `theme` changes from the built-in values, for saving as the game's defaults. Left out: the quality setting
+ * (its default depends on the device) and uploaded images (too large for the repo).
+ */
+export function defaultsDiff(theme: Theme): Partial<Theme> {
+  const diff = (a: unknown, b: unknown): unknown => {
+    if (a && b && typeof a === 'object' && typeof b === 'object') {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(a)) {
+        const d = diff(v, (b as Record<string, unknown>)[k]);
+        if (d !== undefined) out[k] = d;
+      }
+      return Object.keys(out).length ? out : undefined;
+    }
+    return a === b ? undefined : a;
+  };
+  const copy: Theme = JSON.parse(JSON.stringify(theme));
+  for (const b of BUILDING_TYPES) copy.buildings[b].dataUrl = '';
+  const builtin = builtinTheme();
+  copy.view.quality = builtin.view.quality;
+  return (diff(copy, builtin) ?? {}) as Partial<Theme>;
 }
 
 export function saveTheme(theme: Theme) {
