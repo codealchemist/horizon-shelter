@@ -1,6 +1,6 @@
 import { BuildingType, DISASTER_DEFS, DisasterId, PHASES, SECTOR_RECTS, SectorId, TechId } from './config';
 import { getLang, Lang, setLang, t } from './i18n';
-import { iconize } from './icons';
+import { ic, iconize } from './icons';
 import { assignJob, restCrew, restTired, sendToRest, toggleRotate, totalShelterCapacity, unassignJob } from './people';
 import { Area, areaKey, AREAS, Renderer } from './render';
 import { shareReport } from './report';
@@ -25,6 +25,22 @@ type InfoKey = 'wave' | 'materials' | 'energy' | 'population' | 'stability';
 type Modal = { kind: 'menu' } | { kind: 'info'; key: InfoKey } | { kind: 'report'; id: number } | null;
 
 export type View = 'overview' | 'map';
+
+/** A phone held upright: the game asks to be turned sideways and pauses. */
+const portraitPhone = matchMedia('(orientation: portrait) and (max-width: 600px) and (pointer: coarse)');
+/** Phones (and small tablets) with a touch screen. */
+const isPhone = () => matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
+type OrientationLock = ScreenOrientation & { lock?: (o: string) => Promise<void> };
+/** Where the browser allows it (Android), go fullscreen and lock landscape. Needs a tap; does nothing elsewhere (iPhone). */
+function goLandscape() {
+  const so = screen.orientation as OrientationLock | undefined;
+  const root = document.documentElement;
+  if (!isPhone() || !so?.lock || !root.requestFullscreen) return;
+  const lock = () => so.lock!('landscape').catch(() => {});
+  if (document.fullscreenElement) void lock();
+  else root.requestFullscreen({ navigationUI: 'hide' }).then(lock).catch(() => {});
+}
+const canLockLandscape = () => !!(screen.orientation as OrientationLock | undefined)?.lock && !!document.documentElement.requestFullscreen;
 
 export class UI {
   tab: Tab = 'build';
@@ -68,8 +84,12 @@ export class UI {
     renderer.onTap = (plot) => {
       if (this.modal) return;
       renderer.selected = plot ? { sector: plot.sector, slot: plot.slotIndex } : null;
-      if (plot) this.setTab('build');
+      if (plot) { this.setTab('build'); this.drawer(true); }
     };
+    const drawerBtn = document.getElementById('drawer-btn')!;
+    drawerBtn.innerHTML = ic('layout-sidebar-right');
+    this.renderRotate();
+    portraitPhone.addEventListener('change', () => this.renderRotate());
     this.openModal({ kind: 'menu' });
   }
 
@@ -126,7 +146,20 @@ export class UI {
   }
 
   /** The game (clock, events, animations) is frozen while any modal is open. */
-  get paused() { return this.modal !== null; }
+  get paused() { return this.modal !== null || portraitPhone.matches; }
+
+  /** Landscape phones show the side panel as a drawer from the right (CSS); elsewhere the class does nothing. */
+  drawer(open: boolean) {
+    document.getElementById('app')!.classList.toggle('drawer-open', open);
+  }
+
+  /** The "turn your phone sideways" screen, shown by CSS on upright phones. */
+  private renderRotate() {
+    const el = document.getElementById('rotate')!;
+    el.innerHTML = `<div class="rotate-card">${ic('device-mobile-rotated', 'rotate-ic')}<h2>${t('rotate.title')}</h2><p>${t('rotate.body')}</p>`
+      + `${canLockLandscape() ? `<button class="big resume" data-act="landscape">${t('rotate.btn')}</button>` : ''}</div>`;
+    document.getElementById('drawer-btn')!.title = t('panels');
+  }
 
   setTab(tab: Tab) {
     this.tab = tab;
@@ -228,6 +261,7 @@ export class UI {
     this.gameStarted = true;
     this.flash = '';
     this.onLoadState(st);
+    goLandscape();
     this.renderer.selected = null;
     this.closeModal();
   }
@@ -248,12 +282,17 @@ export class UI {
         this.gameStarted = true;
         this.flash = '';
         this.onNewGame(+arg, bots);
+        goLandscape();
         this.closeModal();
         break;
       }
       case 'menu': this.openModal({ kind: 'menu' }); break;
-      case 'resume': case 'close': this.closeModal(); break;
-      case 'lang': setLang(arg as Lang); this.last = {}; this.graphicsDirty = true; this.renderModal(); break;
+      case 'resume': if (this.gameStarted) goLandscape(); this.closeModal(); break;
+      case 'close': this.closeModal(); break;
+      case 'landscape': goLandscape(); break;
+      case 'drawer': this.drawer(arg === 'close' ? false : !document.getElementById('app')!.classList.contains('drawer-open')); break;
+      case 'forecast': this.els.forecast.classList.toggle('open'); break;
+      case 'lang': setLang(arg as Lang); this.last = {}; this.graphicsDirty = true; this.renderRotate(); this.renderModal(); break;
       case 'info': this.openModal({ kind: 'info', key: arg as InfoKey }); break;
       case 'report': this.openModal({ kind: 'report', id: +arg }); break;
       case 'share': case 'download': {
@@ -440,6 +479,7 @@ export class UI {
         <div>${t('forecast.in')} <b>${fmt(fc.secondsToImpact)}</b></div>`;
     }
     const shelterLine = `<div class="small muted">🛡 ${t('shelterCap')}: ${totalShelterCapacity(s)} · 👷 ${s.people.length}</div>`;
+    this.els.forecast.dataset.act = 'forecast';
     this.set('forecast', `<div class="title">${t('forecast')} <span class="lvl">${t('warningLevel')} ${lvl}${s.forcedWarning !== null ? '*' : ''}</span></div>${body}${shelterLine}`);
   }
 

@@ -53,6 +53,8 @@ import wall from '@tabler/icons/outline/wall.svg?raw';
 import world from '@tabler/icons/outline/world.svg?raw';
 import x from '@tabler/icons/outline/x.svg?raw';
 import zzz from '@tabler/icons/outline/zzz.svg?raw';
+import deviceMobileRotated from '@tabler/icons/outline/device-mobile-rotated.svg?raw';
+import layoutSidebarRight from '@tabler/icons/outline/layout-sidebar-right.svg?raw';
 
 const RAW = {
   'alert-triangle': alertTriangle,
@@ -106,6 +108,8 @@ const RAW = {
   'world': world,
   'x': x,
   'zzz': zzz,
+  'device-mobile-rotated': deviceMobileRotated,
+  'layout-sidebar-right': layoutSidebarRight,
 } as const;
 export type IconName = keyof typeof RAW;
 
@@ -163,6 +167,7 @@ export const EMOJI_ICON: Record<string, IconName> = {
   '⏱': 'clock',
   '✕': 'x',
   '☰': 'menu-2',
+  '📱': 'device-mobile-rotated',
 };
 
 const SVG = {} as Record<IconName, string>;

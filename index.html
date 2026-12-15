@@ -10,6 +10,7 @@
     <header>
       <div id="hud"></div>
       <div class="hud-actions">
+        <button class="chip" id="drawer-btn" data-act="drawer"></button>
         <button class="chip" data-act="menu" aria-label="Menu"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
       </div>
       <div id="phasebar"></div>
@@ -37,6 +38,8 @@
       </aside>
     </main>
     <div id="modal" hidden></div>
+    <div id="drawer-scrim" data-act="drawer:close"></div>
+    <div id="rotate"></div>
   </div>
   <script type="module" src="/src/main.ts"></script>
 </body>

@@ -498,3 +498,56 @@ table.kv td:last-child { text-align: right; font-variant-numeric: tabular-nums; 
 h4 .ic, .schip .ic, .hstat .ic, .legend .ic, .chip .ic { width: 1.05em; height: 1.05em; }
 .mx-head .ic, .menu-logo .ic, .mode-icon .ic, .kpi .ic { stroke-width: 1.6; }
 .insight > .ic, .insight > span:first-child .ic { width: 1.35em; height: 1.35em; }
+
+/* ── Phones ─────────────────────────────────────────────────────────────── */
+#drawer-btn, #drawer-scrim, #rotate { display: none; }
+
+/* Upright phone: ask to turn it sideways (the game pauses meanwhile). */
+@media (orientation: portrait) and (max-width: 600px) and (pointer: coarse) {
+  #rotate { display: flex; position: fixed; inset: 0; z-index: 100; align-items: center; justify-content: center; padding: 24px;
+    background: radial-gradient(circle at 50% 30%, #1d2a36, #0b0e13 70%); text-align: center; }
+  .rotate-card { max-width: 320px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .rotate-card h2 { margin: 0; font-size: 22px; }
+  .rotate-card p { margin: 0; color: var(--muted); line-height: 1.45; }
+  .rotate-card button { width: 100%; margin-top: 8px; }
+  .rotate-ic { width: 72px; height: 72px; color: var(--accent); stroke-width: 1.5; animation: tilt-phone 2.4s ease-in-out infinite; }
+}
+@keyframes tilt-phone { 0%, 30% { transform: rotate(-90deg); } 60%, 100% { transform: rotate(0deg); } }
+
+/* Phone held sideways: one-row header, the view takes the full height, panels slide in from the right. */
+@media (orientation: landscape) and (max-height: 500px) {
+  header { flex-wrap: nowrap; gap: 8px; padding: 4px 8px 9px; font-size: 12px; }
+  #hud { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 4px 8px; }
+  #hud::-webkit-scrollbar { display: none; }
+  #hud > *, .res { flex-wrap: nowrap; white-space: nowrap; }
+  #hud .hblock { padding: 2px 4px; }
+  .cover-btn { padding: 3px 8px; font-size: 12px; }
+  .chip { padding: 3px 8px; }
+  #drawer-btn { display: inline-flex; }
+  #hud .wave .tod, #hud .wave .chip:not(.on) { display: none; }
+  #hud .cover-btn { position: sticky; right: 0; flex: none; box-shadow: -10px 0 10px var(--panel); }
+
+  main { flex-direction: row; }
+  aside { position: fixed; top: 0; right: 0; bottom: 0; width: min(380px, 58vw); height: auto; z-index: 30;
+    border-left: 1px solid var(--line); border-top: none; transform: translateX(105%); transition: transform 0.22s ease;
+    box-shadow: -12px 0 30px rgba(0, 0, 0, 0.45); padding-right: env(safe-area-inset-right); }
+  #app.drawer-open aside { transform: none; }
+  #app.drawer-open #drawer-scrim { display: block; position: fixed; inset: 0; z-index: 29; background: rgba(0, 0, 0, 0.35); }
+  #pip-slot.on { display: none; }
+  .tab { padding: 8px 6px; font-size: 13px; }
+
+  /* Forecast: a compact card; tap it for the details. */
+  #forecast { pointer-events: auto; cursor: pointer; font-size: 12px; min-width: 0; max-width: 46%; padding: 5px 9px; top: 6px; left: 6px; }
+  #forecast:not(.open) .muted, #forecast:not(.open) .small { display: none; }
+  #forecast .danger { font-size: 13px; }
+
+  #viewbar { top: 6px; right: 6px; bottom: auto; }
+  #viewbar button { padding: 4px 9px; font-size: 12px; }
+  .map-wrap.view-map #viewbar { top: auto; bottom: 6px; left: 6px; }
+  #view-hint { bottom: 6px; font-size: 11px; }
+  .sector-label { font-size: 10px; padding: 3px 7px; }
+  .zoom { display: none; }
+  #banner { top: auto; bottom: 40px; font-size: 12px; }
+  #ticker { display: none; }
+  .map-wrap { padding-left: env(safe-area-inset-left); }
+}
