@@ -362,6 +362,11 @@ table.kv td:last-child { text-align: right; font-variant-numeric: tabular-nums; 
 .crew { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
 .crew-row { display: grid; grid-template-columns: 34px 50px 1fr auto auto; align-items: center; gap: 6px; }
 .crew-row .chip { padding: 2px 8px; }
+/* a button that reads as a link: names a person or building you can jump to */
+button.link { background: none; border: none; padding: 0; color: var(--accent); text-decoration: underline dotted; cursor: pointer; font: inherit; text-align: left; }
+button.link.muted { color: inherit; opacity: 0.75; }
+button.link:hover { border: none; opacity: 1; }
+.crew-row .row { gap: 4px; flex-wrap: nowrap; }
 
 /* ── Shared modal layout: header, action line, tabs, groups, filters ─────── */
 .mx { max-width: 680px; }

@@ -149,7 +149,7 @@ The game has two views, switched with **🌍 Overview / 🗺 Map** at the top ri
 * **The Map looks like a satellite view** of the same terrain as the overview: relief shading with the sun from the west, the North Ridge mesa and its cliffs, the paved Protected Center, dry Perimeter scrubland, the Lowlands' patchwork of fields along the river, roads and bridges, and a concrete pad under every plot. Buildings are rooftops seen from above, each casting a shadow by its height. Graphics → Layers → Satellite view switches back to the flat style.
 * On the Map, a live preview of the overview sits at the top of the side panel with the current area outlined; tap it to return. Phones skip the preview and use the 🌍 button.
 * By default the game switches to the overview when a disaster strikes (setting in the Graphics tab). The Graphics tab also has a High/Low quality setting (Low turns off shadows and ink outlines and caps resolution; it's the default on phones). The Graphics tab also has the map layers and the disaster effect strength.
-* In the dev build, the Dev tab has three sliders that adjust the overview camera; their values are saved. **Perspective** (8–30°, default 16°) sets how steeply the camera looks down; the lens widens with it to keep the sky across the top fifth and the camera moves in to fit the city, so low is a narrow lens from far away and high a wide lens up close. **Camera angle** (−45° to 45°, default −9°) turns the camera around the city; it re-frames to keep the whole city in view. **Look up / down** (−20° to 20°, default 0°) then turns the camera in place, showing more sky or more ground.
+* In the dev build, the Dev tab has sliders that adjust the overview camera; their values are saved. **Perspective** (8–30°, default 16°) sets how steeply the camera looks down; the lens widens with it to keep the sky across the top fifth and the camera moves in to fit the city, so low is a narrow lens from far away and high a wide lens up close. **Camera angle** (−45° to 45°, default −9°) turns the camera around the city; it re-frames to keep the whole city in view. **Look up / down** (−20° to 20°, default 0°) then turns the camera in place, showing more sky or more ground. Four more sliders then move the camera from that framed spot without turning it: **Zoom** (1–4×; 2× is halfway to the middle of the city), **Move left / right** (±1200 units), **Move back / forward** (±1500) and **Move down / up** (−400 to +1200; never below the ground). **Reset position** puts those four back to the framed spot.
 * If WebGL is unavailable, the game runs on the Map only.
 
 ### Dev Graphics & Asset Override Tab (`Gráficos / Dev`)
@@ -311,7 +311,7 @@ Every operative is an individual on the map, not just a number.
 
 ### Places & Protection
 
-* Beds and shelter are the same thing: every finished building has **places**. Each person gets one as their home (nearest to their job); during a strike the same places shelter people.
+* Beds and shelter are the same thing: every finished building has **places**. Each person gets one as their home (see Homes in §15); during a strike the same places shelter people.
 * Places: Main Shelter `20` (at least the starting population), Modular Defense `4`, Housing `4`, every other finished building `2`. Damage doesn't remove places.
 * **Protection** is the share of a strike's injury risk a building takes off the people inside: Main Shelter `100%` (always), Modular Defense `80%`, Sewer `70%`, Housing `60%`, Warehouse `50%`, any other building `30%`, all × the building's HP fraction.
 * The map shows one badge per building, `inside/places (+on the way)`, coloured by protection.
@@ -394,7 +394,7 @@ Each person has **fatigue**, counted in hours. Energy shown to the player = `1 �
 | Recovery | `−2`/h at home in bed (8 h = full recovery from 16 h), `−1`/h off shift on site (rotation), `−1`/h in a clinic bed, `−0.6`/h sleeping rough (no bed) |
 | Performance | `100%` up to `8` h; down to `60%` at `12` h; then `−5%` per hour, floor `35%` |
 | Past `12` h | Each working hour: injury chance `5%` (+`3%` per extra hour), accident chance `8%` (+`4%` per extra hour). An accident deals `6–16` HP to the building (never below `5%`; under construction it loses progress) and costs `1%` Stability. |
-| Rest orders | Send one person, a whole crew, or every tired worker (`≥ 8` h) home. They keep their job and go back automatically once fully rested; call them back earlier and they return partly recovered. Idle people go home on their own. |
+| Rest orders | Send one person, a whole crew, or every tired worker (`≥ 8` h) to rest at their place (for workers, where they work). They keep their job and go back automatically once fully rested; call them back earlier and they return partly recovered. Idle people go home on their own. |
 
 ### Shift Rotation
 
@@ -403,7 +403,16 @@ Each person has **fatigue**, counted in hours. Energy shown to the player = `1 �
 
 ### Homes
 
-* Beds: Main Shelter `20`, Housing `4`, every other finished building `2`. People keep their bed; anyone without one gets the free bed nearest their job.
+* Places (beds): Main Shelter `20`, Housing and Modular Defense `4`, every other finished building `2`.
+* **Workers live where they work** while it has room, so a rest order doesn't send them across the city. Anyone else keeps their place, and people without one get the free place nearest their job.
+* **Rest in:** the player can pick any finished building with a free place for one person. That place is theirs until the player chooses **Live where they work**, or the building is destroyed. Chosen places are kept first when places are handed out.
+
+### People Controls
+
+* **Select a person** by tapping their dot on the map, or their number in a building's list. A ring marks them on the map (dashed around the building when they are inside it).
+* The **person panel** shows what they are doing and where, their energy and hours awake, their job and their place, each a link to that building.
+* Actions: **Rest now** at their place, **Call back**, **Rest in** the building they are in, **Rest somewhere else** (the `4` nearest buildings with a free place, with free places and protection), **Live where they work**, **Leave job**.
+* A building's panel lists **everyone tied to it**: its crew, the people who live there and anyone inside (shelter guests, patients), each with energy, status, and quick buttons to rest them, call them back or let a crew member rest there.
 * People without a bed can still work, but they sleep rough near the Main Shelter and recover slowly.
 
 ### Airport

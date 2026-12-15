@@ -47,6 +47,10 @@ export class World3D {
    * `look`: degrees the camera is turned up (+) or down (-) after framing, from the same spot: more sky or more ground.
    */
   camCfg = { pitch: 16, yaw: -8.8, sky: 0.2, front: WORLD.h, look: 0 };
+  /** Moves from the framed spot (see Theme.view): zoom toward the middle of the city, then sideways, forward, up. */
+  camMove = { zoom: 1, side: 0, forward: 0, height: 0 };
+  /** Where fitCamera put the camera, before camMove. */
+  private camFit = new THREE.Vector3();
   private camBase = new THREE.Vector3();
   private camTarget = new THREE.Vector3(0, 20, -40);
   private sun = new THREE.DirectionalLight('#fff0d4', 2.3);
@@ -185,6 +189,28 @@ export class World3D {
   }
 
   /** Point the camera along its framing direction, turned up or down by `look`. */
+  /** Move the camera from its framed spot (no re-framing). */
+  setCameraMove(m: Partial<World3D['camMove']>) {
+    Object.assign(this.camMove, m);
+    this.camMove.zoom = Math.min(4, Math.max(1, this.camMove.zoom));
+    this.moveCamera();
+  }
+
+  private moveCamera() {
+    const { zoom, side, forward, height } = this.camMove;
+    const y = THREE.MathUtils.degToRad(this.camCfg.yaw);
+    // `flatBack` points from the city towards the camera, along the ground
+    const flatBack = new THREE.Vector3(Math.sin(y), 0, Math.cos(y));
+    const right = new THREE.Vector3(flatBack.z, 0, -flatBack.x);
+    // zoom: move straight towards the middle of the city (zoom 2 = halfway there), keeping the view direction
+    const mid = new THREE.Vector3(0, 0, (this.camCfg.front - 2 * OZ) / 2);
+    this.camBase.copy(mid).addScaledVector(this.camFit.clone().sub(mid), 1 / zoom)
+      .addScaledVector(right, side)
+      .addScaledVector(flatBack, -forward);
+    this.camBase.y = Math.max(8, this.camBase.y + height);
+    this.aimCamera();
+  }
+
   private aimCamera() {
     const { pitch, yaw, look } = this.camCfg;
     const p = THREE.MathUtils.degToRad(pitch - look), y = THREE.MathUtils.degToRad(yaw);
@@ -274,8 +300,8 @@ export class World3D {
     while (!fits(hi) && hi < 20000) hi *= 1.5;
     while (hi - lo > 5) { const mid = (lo + hi) / 2; if (fits(mid)) hi = mid; else lo = mid; }
     place(hi);
-    this.camBase.copy(this.camera.position);
-    this.aimCamera();
+    this.camFit.copy(this.camera.position);
+    this.moveCamera();
   }
 
   private rectLoop(r: { x: number; y: number; w: number; h: number }, inset: number, lift: number) {

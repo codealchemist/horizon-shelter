@@ -154,16 +154,35 @@ export function syncBuildings(s: GameState, dt = 0) {
 
 // ── Homes ───────────────────────────────────────────────────────────────────
 
-/** Keep everyone's bed valid and give free beds to people without one (nearest to their job). */
+/**
+ * Keep everyone's place valid, in this order: places the player chose ("rest here"); workers live where they
+ * work while it has room; everyone else keeps their place; then free places go to people without one (nearest
+ * to their job).
+ */
 export function assignHomes(s: GameState) {
   const used = new Map<string, number>();
   const byUid = new Map(s.buildings.map((b) => [b.uid, b]));
+  const room = (b: Building | undefined): b is Building => !!b && places(s, b) > (used.get(b.uid) ?? 0);
+  const housed = new Set<Person>();
+  const take = (p: Person, b: Building) => { p.home = b.uid; used.set(b.uid, (used.get(b.uid) ?? 0) + 1); housed.add(p); };
   for (const p of s.people) {
+    if (!p.homePinned) continue;
     const h = p.home ? byUid.get(p.home) : undefined;
-    if (!h || (used.get(h.uid) ?? 0) >= places(s, h)) { p.home = null; continue; }
-    used.set(h.uid, (used.get(h.uid) ?? 0) + 1);
+    if (room(h)) take(p, h);
+    else { p.home = null; p.homePinned = false; } // their chosen place is gone
   }
-  const free = s.buildings.filter((b) => places(s, b) > (used.get(b.uid) ?? 0));
+  for (const p of s.people) {
+    if (housed.has(p) || p.leaving) continue;
+    const job = p.job ? byUid.get(p.job) : undefined;
+    if (room(job)) take(p, job);
+  }
+  for (const p of s.people) {
+    if (housed.has(p)) continue;
+    const h = p.home ? byUid.get(p.home) : undefined;
+    if (room(h)) take(p, h);
+    else p.home = null;
+  }
+  const free = s.buildings.filter((b) => room(b));
   if (!free.length) return;
   for (const p of s.people) {
     if (p.home || p.leaving) continue;
@@ -178,6 +197,31 @@ export function assignHomes(s: GameState) {
 }
 
 export const residents = (s: GameState, b: Building) => s.people.filter((p) => p.home === b.uid).length;
+
+/** Can `p` take a place in `b` (they live there already, or it has a free place)? */
+export const canLiveIn = (s: GameState, p: Person, b: Building) => p.home === b.uid || places(s, b) - residents(s, b) > 0;
+
+/**
+ * The player's choice: `p` rests in `b` from now on (their place there is kept even if their job is elsewhere),
+ * and a worker goes to rest there now. Returns false if `b` has no free place.
+ */
+export function restIn(s: GameState, p: Person, b: Building): boolean {
+  if (!canLiveIn(s, p, b)) return false;
+  p.home = b.uid;
+  p.homePinned = true;
+  if (p.job) sendToRest(p);
+  return true;
+}
+
+/** Drop the player's choice of place: the person lives where they work again (when it has room). */
+export function unpinHome(p: Person) { p.homePinned = false; }
+
+/** Take one person off their job. */
+export function releasePerson(s: GameState, p: Person) {
+  const b = p.job ? s.buildings.find((x) => x.uid === p.job) : undefined;
+  p.job = null; p.offShift = false; p.resting = false;
+  if (b) b.workers = Math.max(0, b.workers - 1);
+}
 
 // ── Airport ─────────────────────────────────────────────────────────────────
 

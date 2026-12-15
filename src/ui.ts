@@ -1,15 +1,15 @@
 import { BuildingType, DISASTER_DEFS, DisasterId, PHASES, SECTOR_RECTS, SectorId, TechId } from './config';
 import { getLang, Lang, setLang, t } from './i18n';
 import { ic, iconize } from './icons';
-import { assignJob, restCrew, restTired, sendToRest, toggleRotate, unassignJob } from './people';
-import { Area, areaKey, AREAS, Renderer } from './render';
+import { assignJob, releasePerson, restCrew, restIn, restTired, sendToRest, toggleRotate, unassignJob, unpinHome } from './people';
+import { Area, areaKey, areaRect, AREAS, inRect, Renderer } from './render';
 import { shareReport } from './report';
 import { AUTOSAVE, deleteSlot, exportGame, importGame, loadSlot, saveSlot, slotInfo, SLOTS } from './save';
 import {
   activeEvents, build, collapse, demolish, energy, forecast, regroup, repair, setCover, skipPhase, startResearch, startWave, triggerManual,
   warningLevel,
 } from './sim';
-import { addPerson, buildingAtPlot, clock, fmtClock, GameState, homeless, idleWorkers, isTired, materialCap, snapshot, totalPlaces, coverSectors } from './state';
+import { addPerson, buildingAtPlot, clock, fmtClock, GameState, homeless, idleWorkers, isTired, materialCap, plotOf, snapshot, totalPlaces, coverSectors } from './state';
 import { AssetMode, defaultTheme, defaultsDiff, mergeTheme, saveTheme, Theme } from './theme';
 import { esc, fmt, InfoCtx, r0 } from './ui/helpers';
 import { energyHtml } from './ui/panels/energy';
@@ -18,7 +18,7 @@ import { populationHtml } from './ui/panels/population';
 import { stabilityHtml } from './ui/panels/stability';
 import { waveHtml } from './ui/panels/wave';
 import { reportHtml } from './ui/report';
-import { buildPanel, devLive, devPanel, graphicsPanel, logPanel, reportsPanel, researchPanel } from './ui/side';
+import { buildPanel, camLabel, devLive, devPanel, graphicsPanel, logPanel, reportsPanel, researchPanel } from './ui/side';
 
 type Tab = 'build' | 'research' | 'reports' | 'log' | 'graphics' | 'dev';
 /** The Dev tab exists only in the dev build (`npm run dev`). */
@@ -53,6 +53,8 @@ export class UI {
   onQuality: (q: 'high' | 'low') => void = () => {};
   onTilt: (deg: number) => void = () => {};
   onAngle: (deg: number) => void = () => {};
+  /** Overview camera moves from its framed spot (Theme.view zoom / side / forward / height). */
+  onCameraMove: (m: { zoom: number; side: number; forward: number; height: number }) => void = () => {};
   onLook: (deg: number) => void = () => {};
   modal: Modal = null;
   /** Active tab and filter inside the open modal (reset when another modal opens). */
@@ -86,10 +88,11 @@ export class UI {
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { if (this.modal) this.closeModal(); else if (this.gameStarted) this.openModal({ kind: 'menu' }); }
     });
-    renderer.onTap = (plot) => {
+    renderer.onTap = (plot, person) => {
       if (this.modal) return;
-      renderer.selected = plot ? { sector: plot.sector, slot: plot.slotIndex } : null;
-      if (plot) { this.setTab('build'); this.drawer(true); }
+      renderer.selectedPerson = person;
+      renderer.selected = person === null && plot ? { sector: plot.sector, slot: plot.slotIndex } : null;
+      if (plot || person !== null) { this.setTab('build'); this.drawer(true); }
     };
     const drawerBtn = document.getElementById('drawer-btn')!;
     drawerBtn.innerHTML = ic('layout-sidebar-right');
@@ -330,6 +333,28 @@ export class UI {
       case 'mfilter': this.modalFilter = arg; this.renderModal(); break;
       case 'demolish': if (selB) demolish(s, selB); break;
       case 'deselect': this.renderer.selected = null; break;
+      // one person: select (from a building's list), go to a building, rest somewhere, live at work again, leave job
+      case 'person': this.renderer.selectedPerson = +arg; this.renderer.selected = null; this.setTab('build'); break;
+      case 'pdeselect': this.renderer.selectedPerson = null; break;
+      case 'pick': {
+        const b = s.buildings.find((x) => x.uid === arg);
+        if (!b) break;
+        this.renderer.selectedPerson = null;
+        if (this.view === 'map' && this.renderer.area && !inRect(areaRect(this.renderer.area), plotOf(b).x, plotOf(b).y)) {
+          const wing = SECTOR_RECTS[b.sector].findIndex((r) => inRect(r, plotOf(b).x, plotOf(b).y));
+          this.openArea({ sector: b.sector, wing: Math.max(0, wing) });
+        }
+        this.renderer.selected = { sector: b.sector, slot: b.slotIndex };
+        break;
+      }
+      case 'prestin': {
+        const [pid, uid] = arg.split(',');
+        const p = s.people.find((q) => q.id === +pid), b = s.buildings.find((x) => x.uid === uid);
+        if (p && b) restIn(s, p, b);
+        break;
+      }
+      case 'punpin': { const p = s.people.find((q) => q.id === +arg); if (p) unpinHome(p); break; }
+      case 'prelease': { const p = s.people.find((q) => q.id === +arg); if (p) releasePerson(s, p); break; }
       case 'research': startResearch(s, arg as TechId); break;
       case 'regroup': regroup(s); break;
       case 'zoom': if (arg === 'fit') this.renderer.fit(); else this.renderer.zoomBy(arg === 'in' ? 1.25 : 0.8); break;
@@ -359,6 +384,11 @@ export class UI {
       case 'theme-import': (document.getElementById('theme-file') as HTMLInputElement).click(); break;
       case 'theme-reset': this.applyTheme(defaultTheme()); break;
       case 'save-defaults': if (import.meta.env.DEV) void this.saveDefaults(); break;
+      case 'cam-reset': {
+        const v = this.theme.view; Object.assign(v, { zoom: 1, side: 0, forward: 0, height: 0 });
+        saveTheme(this.theme); this.onCameraMove({ zoom: 1, side: 0, forward: 0, height: 0 }); this.graphicsDirty = true;
+        break;
+      }
     }
     // A game action taken from inside an info panel (cover, regroup, rest…) shows its result there at once.
     if (this.modal?.kind === 'info' && ['cover', 'regroup'].includes(act)) this.renderModal();
@@ -419,6 +449,12 @@ export class UI {
       this.onAngle(this.theme.view.angle);
       const out = document.getElementById('angle-val');
       if (out) out.textContent = `${el.value}°`;
+    } else if (kind === 'cam') {
+      const v = this.theme.view, k = id as 'zoom' | 'side' | 'forward' | 'height';
+      v[k] = +el.value;
+      this.onCameraMove({ zoom: v.zoom, side: v.side, forward: v.forward, height: v.height });
+      const out = document.getElementById(`cam-${k}-val`);
+      if (out) out.textContent = camLabel(k, v[k]);
     }
     else if (kind === 'sector') { this.theme.sectors[id as SectorId] = el.value; }
     else if (kind === 'b') {
@@ -474,7 +510,7 @@ export class UI {
       if (pre) pre.textContent = JSON.stringify(snapshot(s), null, 2);
       return;
     }
-    const html = this.tab === 'build' ? buildPanel(s, this.renderer.selected, this.theme)
+    const html = this.tab === 'build' ? buildPanel(s, this.renderer.selected, this.theme, this.renderer.selectedPerson)
       : this.tab === 'research' ? researchPanel(s)
       : this.tab === 'reports' ? reportsPanel(s)
       : logPanel(s);

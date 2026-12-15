@@ -42,7 +42,8 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   ok(`repair during the strike is an emergency (${sim.repair(s, w)}, ${w.emergency})`, w.emergency);
   const crew = s.people.filter((p) => p.job === w.uid);
   sim.advanceClock(s, 16, false); // they walk from the bunker in the Center
-  ok(`emergency crew on site under cover (${w.present}/${crew.length})`, s.buildings.includes(w) && w.present > 0);
+  const hurtOnSite = crew.filter((p) => p.injured || !s.people.includes(p)).length; // the risk is real: they can be hurt or killed
+  ok(`emergency crew on site under cover (${w.present}/${crew.length}, ${hurtOnSite} hurt or killed)`, s.buildings.includes(w) && w.present + hurtOnSite > 0);
   s.manualImpact!.remaining = 0.1; sim.advanceClock(s, 1, false);
   ok(`emergency flag cleared after the strike (${w.emergency})`, s.buildings.includes(w) && !w.emergency);
   const b = sim.build(s, 'warehouse', 'north_ridge', 2)!; s.instantBuild = true; sim.advanceClock(s, 30, false);

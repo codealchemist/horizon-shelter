@@ -49,11 +49,13 @@ import('./three/world')
     world.setPerspective(theme.view.tilt);
     world.setLook(theme.view.look);
     world.setAngle(theme.view.angle);
+    world.setCameraMove({ zoom: theme.view.zoom, side: theme.view.side, forward: theme.view.forward, height: theme.view.height });
     world.onSectorTap = (sector, x, y) => ui.openSector(sector, x, y);
     ui.onQuality = (q) => world?.setQuality(q);
     ui.onTilt = (deg) => world?.setPerspective(deg);
     ui.onLook = (deg) => world?.setLook(deg);
     ui.onAngle = (deg) => world?.setAngle(deg);
+    ui.onCameraMove = (m) => world?.setCameraMove(m);
   })
   .catch((err) => {
     console.warn('3D overview unavailable, using the 2D map only.', err);

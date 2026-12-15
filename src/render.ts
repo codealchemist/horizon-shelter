@@ -23,7 +23,7 @@ export const AREAS: Area[] = [
 ];
 export const areaRect = (a: Area) => SECTOR_RECTS[a.sector][a.wing];
 export const areaKey = (a: Area) => `${a.sector}:${a.wing}`;
-const inRect = (r: { x: number; y: number; w: number; h: number }, x: number, y: number) =>
+export const inRect = (r: { x: number; y: number; w: number; h: number }, x: number, y: number) =>
   x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 
 export class Renderer {
@@ -32,8 +32,11 @@ export class Renderer {
   cam = { x: WORLD.w / 2, y: WORLD.h / 2, zoom: 0.6 };
   dpr = 1;
   selected: { sector: SectorId; slot: number } | null = null;
+  /** Id of the person selected on the map or in a panel (null: none). */
+  selectedPerson: number | null = null;
   previewFx: DisasterId[] = [];
-  onTap: (plot: Plot | null) => void = () => {};
+  /** A tap on the map: the person under it (if any, they win), else the plot. */
+  onTap: (plot: Plot | null, person: number | null) => void = () => {};
   /** When set, the map shows only this area and the camera stays inside it. */
   area: Area | null = null;
 
@@ -226,7 +229,7 @@ export class Renderer {
         const h = PLOT_SIZE / 2;
         const p = PLOTS.find((pl) => Math.abs(pl.x - w.x) <= h && Math.abs(pl.y - w.y) <= h
           && (!this.area || inRect(areaRect(this.area), pl.x, pl.y))) ?? null;
-        this.onTap(p);
+        this.onTap(p, this.personAt(w.x, w.y));
       }
       if (this.pointers.size === 0) this.drag = null;
       else if (this.pointers.size === 1) {
@@ -380,6 +383,17 @@ export class Renderer {
       }
     }
     ctx.setLineDash([]);
+  }
+
+  /** The person drawn nearest a world point, within a finger's reach (people inside buildings aren't drawn). */
+  private personAt(x: number, y: number): number | null {
+    const reach = Math.max(12, 22 / this.cam.zoom);
+    let best: number | null = null, bestD = reach;
+    for (const [id, d] of this.disp) {
+      const dd = Math.hypot(d.x - x, d.y - y);
+      if (dd < bestD) { bestD = dd; best = id; }
+    }
+    return best;
   }
 
   private drawSelection(time: number) {
@@ -570,6 +584,29 @@ export class Renderer {
       }
     }
     for (const id of this.disp.keys()) if (!seen.has(id)) this.disp.delete(id);
+    this.drawSelectedPerson(s, time);
+  }
+
+  /** A ring on the selected person, or around the building they are inside (people inside aren't drawn). */
+  private drawSelectedPerson(s: GameState, time: number) {
+    const id = this.selectedPerson;
+    if (id === null) return;
+    const p = s.people.find((q) => q.id === id);
+    if (!p) { this.selectedPerson = null; return; }
+    const { ctx } = this;
+    const pulse = Math.sin(time * 6) * 2;
+    const d = this.disp.get(id);
+    ctx.strokeStyle = '#4ee1c1'; ctx.lineWidth = 3;
+    if (d) {
+      ctx.beginPath(); ctx.arc(d.x, d.y, 14 + pulse, 0, Math.PI * 2); ctx.stroke();
+      return;
+    }
+    const b = p.at ? s.buildings.find((x) => x.uid === p.at) : undefined;
+    const pl = b && this.plotOf(b);
+    if (!pl) return;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath(); ctx.arc(pl.x, pl.y, PLOT_SIZE * 0.62 + pulse, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
   }
 
   /** A rounded badge: an icon, then a label (either may be left out). */

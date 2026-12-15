@@ -15,7 +15,7 @@ npm run balance    # bot-played games, collapses per wave (see below)
 
 Both commands run the real game code in Node with no browser (`setup.ts` stubs `localStorage` and `document`).
 
-* **`npm test`** runs every `*.test.ts`: it builds small cities, triggers disasters on purpose and checks the rules (collapses, self-running buildings and defects, fatigue and the airport, crews and sheltering, take-cover areas and emergency repairs). Exits non-zero on any FAIL. A few checks measure rates over random games, so a rare FAIL can be noise: run again first.
+* **`npm test`** runs every `*.test.ts`: it builds small cities, triggers disasters on purpose and checks the rules (collapses, self-running buildings and defects, fatigue and the airport, crews and sheltering, take-cover areas and emergency repairs, where people live and the per-person orders). Exits non-zero on any FAIL. A few checks measure rates over random games, so a rare FAIL can be noise: run again first.
 * **`npm run balance`** plays whole games and prints collapses per wave and the city at the end. Options: `--players 1,3` `--runs 5` `--waves 18`, and `--trace` for one game wave by wave (the city before each strike, then damage, stability lost and collapses).
   * Co-op games use the real bot allies. Solo has no bot in the game, so one bot does every task every 9 s; it never pauses, so it plays better than a person alone would.
   * Disasters and flights are random, so compare several runs, and treat bot results as a comparison between rule versions, not real difficulty.
@@ -27,7 +27,7 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/config.ts` | **All balance numbers** (GDD values marked `[GDD]`) and map layout |
 | `src/state.ts` | Game state, plots, derived values (clock, fatigue, places and protection, struck and covered areas, airport, plane pose), canonical snapshot |
 | `src/sim.ts` | Simulation: energy, waves/phases, construction, research, disasters, injuries, collapse |
-| `src/people.ts` | Individual people: jobs, shifts, rest, homes, fatigue hazards, walking, taking cover (only in the threatened areas), emergency repair crews, clinic capacity, defense coverage, injuries, airport arrivals and departures |
+| `src/people.ts` | Individual people: jobs, shifts, rest, homes (workers live at work; places the player picks), per-person orders, fatigue hazards, walking, taking cover (only in the threatened areas), emergency repair crews, clinic capacity, defense coverage, injuries, airport arrivals and departures |
 | `src/report.ts` | Event reports: scoring, prosperity, lessons, shareable PNG card |
 | `src/save.ts` | Save slots, autosave, JSON export/import |
 | `src/bots.ts` | Co-op bot allies |
@@ -40,7 +40,7 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/ui/helpers.ts` | Shared HTML helpers (`mxFrame`, `stackBar`, `meter`, `sparkline`, `miniBars`, `chip`, `tabsRow`, `filterRow`, `insight`, `ruleCards`, `trendDelta`, `pStatus`…) and the `InfoCtx` panels receive |
 | `src/ui/panels/*.ts` | One info panel per file: `materials`, `energy`, `stability`, `wave`, `population` |
 | `src/ui/report.ts` | Event report modal, casualties, history list and trend charts |
-| `src/ui/side.ts` | Side panels: Build (with crew list), Research, Reports, Log, Graphics, and Dev (dev build only: sandbox controls, camera, effect previews, assets, save defaults) |
+| `src/ui/side.ts` | Side panels: Build (building panel listing everyone tied to it; person panel with per-person orders), Research, Reports, Log, Graphics, and Dev (dev build only: sandbox controls, camera, effect previews, assets, save defaults) |
 | `src/i18n.ts` | English + Spanish strings |
 | `src/icons.ts` | One icon set (Tabler outline): emoji in UI text become inline SVG icons; cached icon images for the canvas |
 | `src/three/world.ts` | 3D overview (Three.js, display-only): syncs buildings, people, drones, coverage domes, scan beams, risk holograms; tap a sector to open the map |

@@ -50,8 +50,10 @@ export interface Person {
   injuredFor: number;
   bleedChecked: boolean;
   heal: number;
-  /** Building uid of their bed (Main Shelter or housing), or null: sleeps rough. */
+  /** Building uid of their place (where they sleep and rest), or null: sleeps rough. Workers live where they work. */
   home: string | null;
+  /** The player chose this person's place ("rest here"): it is kept even if their job is elsewhere. */
+  homePinned: boolean;
   /** Hours awake / worked since rest (see FATIGUE). */
   fatigue: number;
   /** Ordered home to rest; returns to their job once fully recovered or called back. */
@@ -271,7 +273,7 @@ export function addPerson(s: GameState, at?: { x: number; y: number }, fatigue =
     x: at ? at.x + (Math.random() - 0.5) * 30 : home.x + (Math.random() - 0.5) * 60,
     y: at ? at.y + 30 : home.y + 50 + Math.random() * 20,
     enterT: 0, injured: false, injuredFor: 0, bleedChecked: false, heal: 0,
-    home: null, fatigue, resting: false, offShift: false, idleH: 0, leaving: false,
+    home: null, homePinned: false, fatigue, resting: false, offShift: false, idleH: 0, leaving: false,
   };
   s.people.push(p);
   return p;

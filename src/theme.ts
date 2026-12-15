@@ -23,8 +23,13 @@ export interface Theme {
    * `tilt`: the Perspective slider, degrees the framed camera looks down (low: narrow lens from far away, high: wide lens up close).
    * `look`: degrees the camera is then turned up (+, more sky) or down (-, more ground) from the same spot.
    * `angle`: degrees the camera is turned around the city (negative: from the left, positive: from the right).
+   * Then the camera moves from the framed spot: `zoom` (1 = framed; 2 = halfway to the middle of the
+   * city), `side` (world units to the right, + / left, -), `forward` (into the city, + / back, -), `height` (up, + / down, -).
    */
-  view: { autoOverview: boolean; quality: 'high' | 'low'; tilt: number; angle: number; look: number };
+  view: {
+    autoOverview: boolean; quality: 'high' | 'low'; tilt: number; angle: number; look: number;
+    zoom: number; side: number; forward: number; height: number;
+  };
 }
 
 const DEFAULT_COLORS: Record<BuildingType, string> = {
@@ -51,7 +56,7 @@ function builtinTheme(): Theme {
     buildings[b] = { mode: 'vector', emoji: DEFAULT_EMOJI[b], url: '', dataUrl: '', color: DEFAULT_COLORS[b], scale: 1 };
   }
   return { buildings, sectors: { ...DEFAULT_SECTORS }, layers: { grid: true, labels: true, workers: true, coverage: true, satellite: true }, fxIntensity: 1,
-    view: { autoOverview: true, quality: matchMedia?.('(max-width: 760px)').matches ? 'low' : 'high', tilt: 16, angle: -9, look: 0 } };
+    view: { autoOverview: true, quality: matchMedia?.('(max-width: 760px)').matches ? 'low' : 'high', tilt: 16, angle: -9, look: 0, zoom: 1, side: 0, forward: 0, height: 0 } };
 }
 
 const KEY = 'hs.theme';

@@ -1,16 +1,16 @@
-import { BUILDING_TYPES, BUILDINGS, BuildingType, CLOCK, FATIGUE, DISASTERS, DisasterId, PEOPLE, SECTORS, SectorId, TECHS, TechId } from '../config';
+import { BUILDING_TYPES, BUILDINGS, BuildingType, CLINIC, CLOCK, FATIGUE, DISASTERS, DisasterId, PEOPLE, SECTORS, SectorId, TECHS, TechId } from '../config';
 import { t } from '../i18n';
 import {
-  canRotate, clinicBeds, defenseRadius, insideAt, nextFlightIn, reservedAt, residents, workerCap,
+  canLiveIn, canRotate, clinicBeds, defenseRadius, insideAt, nextFlightIn, reservedAt, residents, workerCap,
 } from '../people';
 import { eventNames } from '../report';
 import { canBuild, energy, repairCost, techAvailable, underStrike } from '../sim';
 import {
   airportOf, airportOpen, Building, buildCost, buildingAtPlot, flightsLeft, GameState, hasTech, homeless, lacksCrew, idleWorkers, isBuilt,
-  isExhausted, isTired, occupants, operational, Person, places, protection, totalPlaces,
+  isExhausted, isTired, occupants, operational, Person, places, plotOf, protection, totalPlaces,
 } from '../state';
 import { AssetMode, Theme } from '../theme';
-import { energyBar, esc, fmt, hrs, r0 } from './helpers';
+import { bLabel, energyBar, esc, fmt, hrs, r0 } from './helpers';
 import { trendCharts } from './report';
 import type { Renderer } from '../render';
 type Selection = Renderer['selected'];
@@ -19,7 +19,71 @@ const SECTOR_BONUS: Partial<Record<BuildingType, SectorId>> = {
   extractor: 'lowlands', generator: 'north_ridge', detection: 'north_ridge', defense: 'perimeter',
 };
 
-export function buildPanel(s: GameState, sel: Selection, theme: Theme): string {
+/** Where a person is and what they are doing, naming the building. */
+export function personStatus(s: GameState, p: Person): string {
+  const name = (uid: string | null) => {
+    const b = uid ? s.buildings.find((x) => x.uid === uid) : undefined;
+    return b ? t('b.' + b.type) : '';
+  };
+  if (p.leaving) return `✈ ${t('ps.leaving')}`;
+  if (p.inside === 'clinic') return `✚ ${t('ps.treated')} ${name(p.at)}`;
+  if (p.injured && !p.inside) return `✚ ${t('ps.injuredTo')} ${p.dest.kind === 'clinic' ? name(p.dest.uid) : t('ps.nowhere')}`;
+  if (p.inside === 'work') return p.offShift ? `🔁 ${t('ps.offShift')} ${name(p.at)}` : `⛏ ${t('ps.working')} ${name(p.at)}`;
+  if (p.inside === 'home') return p.resting || p.fatigue > 0 ? `💤 ${t('ps.resting')} ${name(p.at)}` : `🛏 ${t('ps.atHome')} ${name(p.at)}`;
+  if (p.inside === 'shelter') return `🛡 ${t('ps.sheltering')} ${name(p.at)}`;
+  const to = name(p.dest.uid);
+  switch (p.dest.kind) {
+    case 'job': return `🚶 ${t('ps.toWork')} ${to}`;
+    case 'home': return `🚶 ${t(p.resting ? 'ps.toRest' : 'ps.toHome')} ${to}`;
+    case 'shelter': return p.dest.uid ? `🚶 ${t('ps.toShelter')} ${to}` : `⚠ ${t('ps.noShelter')}`;
+    case 'clinic': return `🚶 ${t('ps.toClinic')} ${to}`;
+    case 'airport': return `✈ ${t('ps.toAirport')}`;
+    default: return p.job ? `🚶 ${t('ps.onTheWay')}` : `⏸ ${t('ps.idle')}`;
+  }
+}
+
+/** One selected person: what they are doing, their job and place, and what you can tell them to do. */
+export function personPanel(s: GameState, p: Person): string {
+  const job = p.job ? s.buildings.find((b) => b.uid === p.job) : undefined;
+  const home = p.home ? s.buildings.find((b) => b.uid === p.home) : undefined;
+  const at = p.at ? s.buildings.find((b) => b.uid === p.at) : undefined;
+  const link = (b: Building) => `<button class="link" data-act="pick:${b.uid}">${bLabel(s, b.uid)}</button>`;
+  const fat = isExhausted(p) ? `<span class="bad">⚠ ${t('ps.exhausted')}</span>` : isTired(p) ? `<span class="warn">💤 ${t('ps.tired')}</span>` : `<span class="good">${t('ps.rested')}</span>`;
+  const homeNote = !home ? '' : p.homePinned ? `📌 ${t('ps.chosen')}` : job && home === job ? t('ps.atWork') : '';
+  // Actions: rest here (the building they are in or at), rest at their place, back to work, live at work again, leave job.
+  const acts: string[] = [];
+  const here = at ?? job;
+  if (!p.injured && !p.leaving) {
+    if (here && home !== here && places(s, here) > 0) {
+      acts.push(`<button data-act="prestin:${p.id},${here.uid}" ${canLiveIn(s, p, here) ? '' : 'disabled'} title="${canLiveIn(s, p, here) ? '' : t('ps.full')}">🛏 ${t('ps.restIn')} ${t('b.' + here.type)}</button>`);
+    }
+    if (job && !p.resting) acts.push(`<button data-act="prest:${p.id}" ${home ? '' : 'disabled'}>💤 ${t('ps.restNow')}${home ? ` (${t('b.' + home.type)})` : ''}</button>`);
+    if (job && p.resting) acts.push(`<button data-act="prest:${p.id}">↩ ${t('callBack')}</button>`);
+    if (p.homePinned && job && home !== job) acts.push(`<button data-act="punpin:${p.id}">🏠 ${t('ps.liveAtWork')}</button>`);
+    if (job) acts.push(`<button class="danger-btn" data-act="prelease:${p.id}">${t('ps.leaveJob')}</button>`);
+  }
+  // rest elsewhere: the nearest finished buildings with a free place, safest first among equals
+  const elsewhere = p.injured || p.leaving ? [] : s.buildings
+    .filter((b) => isBuilt(b) && b.uid !== p.home && b !== here && canLiveIn(s, p, b))
+    .map((b) => ({ b, d: Math.hypot(plotOf(b).x - p.x, plotOf(b).y - p.y) }))
+    .sort((x, y) => x.d - y.d || protection(y.b) - protection(x.b)).slice(0, 4)
+    .map(({ b }) => `<button class="chip" data-act="prestin:${p.id},${b.uid}">🛏 ${t('b.' + b.type)} <span class="muted">· ${t('s.' + b.sector)} · ${places(s, b) - residents(s, b)} ${t('ps.free')} · 🛡${Math.round(protection(b) * 100)}%</span></button>`);
+  return `<div class="row between"><b>👤 #${p.id}</b><button class="x" data-act="pdeselect">✕</button></div>
+    <h3>${personStatus(s, p)}</h3>
+    <div class="stats">
+      <div>${energyBar(p)} ${fat} · ${t('pop.awake').replace('{h}', hrs(p.fatigue * CLOCK.hourSec))}</div>
+      <div>⛏ ${t('ps.job')}: ${job ? link(job) : `<span class="muted">${t('ps.noJob')}</span>`}</div>
+      <div>🛏 ${t('ps.place')}: ${home ? `${link(home)} <span class="muted small">${homeNote}</span>` : `<span class="bad">${t('ps.noPlace')}</span>`}</div>
+      ${p.injured ? `<div class="bad">✚ ${t('ps.injured')}${p.inside === 'clinic' ? ` · ${Math.round((p.heal / CLINIC.healSec) * 100)}%` : ''}</div>` : ''}
+    </div>
+    <div class="row wrap">${acts.join('')}</div>
+    ${elsewhere.length ? `<h4>${t('ps.restElsewhere')}</h4><div class="row wrap">${elsewhere.join('')}</div>` : ''}
+    <p class="muted small">${t('ps.hint')}</p>`;
+}
+
+export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: number | null = null): string {
+  const picked = person !== null ? s.people.find((p) => p.id === person) : undefined;
+  if (picked) return personPanel(s, picked);
   if (!sel) {
     const en = energy(s);
     return `<p class="muted">${t('selectPlot')}</p>
@@ -108,9 +172,14 @@ export function flightLine(s: GameState): string {
   return `${t('info.nextArrival')} ${next > 0 ? hrs(next) : t('info.flightHolding')} · ${left}`;
 }
 
-/** Crew with energy, status and a rest toggle; shift rotation and rest-all controls. */
+/**
+ * Everyone tied to this building (its crew, the people who live here, and anyone inside: shelter guests,
+ * patients), each with energy, what they are doing and quick actions. Tap a row to select the person.
+ * Then shift rotation and rest-all controls.
+ */
 export function crewList(s: GameState, b: Building, crewMode: boolean): string {
   const crew = s.people.filter((p) => p.job === b.uid);
+  const here = s.people.filter((p) => p.job === b.uid || p.home === b.uid || p.at === b.uid || p.dest.uid === b.uid);
   const max = BUILDINGS[b.type].maxWorkers;
   const rot = !crewMode && canRotate(b)
     ? `<div class="row wrap"><button class="chip ${b.rotate ? 'on' : ''}" data-act="rotate">🔁 ${t('rotate')}</button>
@@ -118,20 +187,25 @@ export function crewList(s: GameState, b: Building, crewMode: boolean): string {
           ? (crew.length > max ? `${t('rotateOn')} ${hrs(FATIGUE.shiftH * CLOCK.hourSec - b.shiftT)}` : t('rotateNeeds').replace('{n}', String(max + 1)))
           : t('rotateHint').replace('{n}', String(max * 2))}</span></div>`
     : '';
-  if (!crew.length) return rot;
-  const status = (p: Person) => p.injured ? `✚ ${t('st.injured')}`
-    : p.resting ? (p.inside === 'home' ? `💤 ${t('st.resting')}` : `🚶 ${t('st.goingHome')}`)
-    : p.offShift ? `🔁 ${t('st.offShift')}`
-    : p.at === b.uid && p.inside === 'work' ? `⛏ ${t('st.working')}`
-    : p.inside === 'shelter' ? `🛡 ${t('st.sheltered')}` : `🚶 ${t('st.onTheWay')}`;
-  const rows = crew.map((p) => `<div class="crew-row">
-      <span class="muted">#${p.id}</span>${energyBar(p)}<span class="small">${status(p)}${isExhausted(p) && !p.resting ? ' <span class="bad">⚠</span>' : ''}</span>
-      <span class="small muted">${p.home ? '' : `⚠🏠`}</span>
-      ${p.injured ? '' : `<button class="chip ${p.resting ? 'on' : ''}" data-act="prest:${p.id}" title="${t(p.resting ? 'callBack' : 'sendRest')}">${p.resting ? '↩' : '💤'}</button>`}
-    </div>`).join('');
+  if (!here.length) return rot;
+  // role tags: works here, lives here
+  const tags = (p: Person) => `${p.job === b.uid ? '⛏' : ''}${p.home === b.uid ? '🛏' : ''}`;
+  const rows = here.sort((a, c) => Number(c.job === b.uid) - Number(a.job === b.uid) || a.id - c.id).map((p) => {
+    const crewMember = p.job === b.uid && !p.injured && !p.leaving;
+    // "rest here": a crew member who lives elsewhere, when there is a free place
+    const restHere = crewMember && p.home !== b.uid && places(s, b) > 0 && canLiveIn(s, p, b)
+      ? `<button class="chip" data-act="prestin:${p.id},${b.uid}" title="${t('ps.restIn')} ${t('b.' + b.type)}">🛏</button>` : '';
+    const rest = crewMember ? `<button class="chip ${p.resting ? 'on' : ''}" data-act="prest:${p.id}" title="${t(p.resting ? 'callBack' : 'sendRest')}">${p.resting ? '↩' : '💤'}</button>` : '';
+    return `<div class="crew-row">
+      <button class="link muted" data-act="person:${p.id}" title="${t('ps.select')}">#${p.id}</button>${energyBar(p)}
+      <span class="small">${personStatus(s, p)}${isExhausted(p) && !p.resting ? ' <span class="bad">⚠</span>' : ''}</span>
+      <span class="small muted" title="${t('ps.tags')}">${tags(p)}${p.home ? '' : '⚠🏠'}</span>
+      <span class="row">${restHere}${rest}</span>
+    </div>`;
+  }).join('');
   const anyResting = crew.some((p) => p.resting);
-  return `${rot}<div class="crew">${rows}</div>
-    <div class="row wrap"><button class="chip" data-act="restcrew:on">💤 ${t('restCrew')}</button>${anyResting ? `<button class="chip" data-act="restcrew:off">↩ ${t('callBackCrew')}</button>` : ''}</div>`;
+  return `${rot}<h4>${t('ps.peopleHere')} (${here.length})</h4><div class="crew">${rows}</div>
+    ${crew.length ? `<div class="row wrap"><button class="chip" data-act="restcrew:on">💤 ${t('restCrew')}</button>${anyResting ? `<button class="chip" data-act="restcrew:off">↩ ${t('callBackCrew')}</button>` : ''}</div>` : ''}`;
 }
 
 export function researchPanel(s: GameState): string {
@@ -203,6 +277,12 @@ export function graphicsPanel(th: Theme, has3d: boolean): string {
     <label class="row">${t('fxIntensity')} <input type="range" min="0" max="2" step="0.1" value="${th.fxIntensity}" data-theme="fx"></label>`;
 }
 
+/** Overview camera moves, in the Dev tab: [setting, min, max, step]. World units; the city is 1500 × 1050. */
+export const CAM_SLIDERS: ['zoom' | 'side' | 'forward' | 'height', number, number, number][] = [
+  ['zoom', 1, 4, 0.05], ['side', -1200, 1200, 10], ['forward', -1500, 1500, 10], ['height', -400, 1200, 10],
+];
+export const camLabel = (k: string, v: number) => k === 'zoom' ? `${v.toFixed(2)}×` : `${v > 0 ? '+' : ''}${v}`;
+
 /**
  * The Dev tab (dev build only). Drawn when settings change, like Graphics, so sliders aren't rebuilt mid-drag;
  * `#dev-live` (devLive) and `#snapshot` are refreshed every frame by UI.
@@ -220,7 +300,9 @@ export function devPanel(th: Theme, has3d: boolean, prev: DisasterId[]): string 
     <label class="row">${t('view.look')} <input type="range" min="-20" max="20" step="1" value="${th.view.look}" data-theme="look"> <b id="look-val">${th.view.look > 0 ? '+' : ''}${th.view.look}°</b></label>
     <div class="small muted">${t('view.lookHint')}</div>
     <label class="row">${t('view.angle')} <input type="range" min="-45" max="45" step="1" value="${th.view.angle}" data-theme="angle"> <b id="angle-val">${th.view.angle}°</b></label>
-    <div class="small muted">${t('view.angleHint')}</div>` : ''}
+    <div class="small muted">${t('view.angleHint')}</div>
+    ${CAM_SLIDERS.map(([k, min, max, step]) => `<label class="row">${t('view.cam.' + k)} <input type="range" min="${min}" max="${max}" step="${step}" value="${th.view[k]}" data-theme="cam.${k}"> <b id="cam-${k}-val">${camLabel(k, th.view[k])}</b></label>`).join('')}
+    <div class="row wrap"><span class="small muted">${t('view.camHint')}</span> ${chip('cam-reset', '↺ ' + t('view.camReset'))}</div>` : ''}
     <h4>${t('previewFx')}</h4>
     <div class="row wrap">${DISASTERS.map((d) => chip(`fx:${d}`, t('d.' + d), prev.length === 1 && prev[0] === d)).join('')}
       ${chip('fx:combo', t('combined'), prev.length > 1)}${prev.length ? chip('fx:stop', '■ ' + t('stopPreview')) : ''}</div>
