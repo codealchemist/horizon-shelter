@@ -32,11 +32,12 @@ Design doc: `horizon-shelter-game-design-prototype-specs-gdd.md`. Update it when
   - **Dev features go in the Dev tab** (`devPanel`, `devLive` in `src/ui/side.ts`), which only the dev build shows (`import.meta.env.DEV`). Graphics holds only player settings.
   - Info panels use `mxFrame` (headline, chips, one `insight` line, tabs) with the shared helpers in `src/ui/helpers.ts`: `stackBar`, `meter`, `sparkline`, `miniBars`, `chip`, `tabsRow`, `filterRow`, `ruleCards`.
   - Panel files return HTML only; `iconize` runs where `UI` writes it (`set`, `renderModal`). New UI state lives on `UI` and is passed in.
-  - Colour meanings: green, yellow and red only for status. Each resource has its own hue: materials amber, energy yellow, people blue, stability teal.
+  - Colour meanings: green, yellow and red only for status. Each resource has its own hue: materials amber, energy yellow, robots blue, stability teal.
 - **Icons:** write emoji in strings. `iconize` swaps them for Tabler SVG icons when the HTML is written.
   - A new emoji needs an entry in `EMOJI_ICON` in `src/icons.ts`.
   - On the canvas, use `iconImage(name, color)`.
 - **Shared formulas:** when the UI shows a number the sim computes (regen, rates, income), export the sim's function and call it. Never re-derive it in the UI.
 - **Graphics defaults:** the game's starting Graphics settings are the built-in values in `src/theme.ts` plus `src/theme.defaults.json`. In the dev build, Dev → Save as game defaults writes the user's current settings (only what differs from built-in) to that file through a dev-server endpoint in `vite.config.ts`. Commit the file like code.
 - **Map layers:** the map is the 3D world seen straight down (orthographic, `World3D.drawMap`), so map coordinates line up with the canvas in `src/render.ts` with no projection. Art belongs in the 3D world (Blender models); the canvas draws only information (rings, bars, badges, markers) and takes the taps.
+- **Robots:** the game's workers are robots, but the code still calls them people (`Person`, `s.people`, `injured` = damaged). User-facing text always says robots.
 - **Headless code:** sim code (`sim.ts`, `people.ts`, `state.ts`, `bots.ts`) must run in Node with no DOM. Don't import `ui`, `render`, `icons` or Vite-only `?raw` imports there.

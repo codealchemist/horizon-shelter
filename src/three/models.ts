@@ -285,83 +285,73 @@ function detection(): Model {
   return m;
 }
 
-function housing(): Model {
+/** Charging bay (stand-in until the Blender model loads): a canopy over robot stalls and battery racks. */
+function chargingBay(): Model {
   const m = base();
   const g = m.group;
-  const house = (x: number, z: number, w: number, h: number, d: number, roofColor: string, ry = 0) => {
-    const hg = new THREE.Group();
-    hg.add(box(w, h, d, toon(PAL.white)));
-    hg.add(roof(w, 9, d + 2, toon(roofColor), 0, h, 0));
-    const win = box(6, 4, 1, glow(WARM), -w / 4, h * 0.45, d / 2 + 0.2);
-    m.lights.push({ mesh: win, color: WARM });
-    hg.add(win);
-    hg.position.set(x, 0, z);
-    hg.rotation.y = ry;
-    g.add(hg);
-  };
-  house(-18, -14, 30, 16, 20, PAL.roofBlue);
-  house(20, -18, 24, 14, 18, PAL.roofRed, 0.2);
-  house(-4, 20, 26, 12, 16, PAL.roofBlue, -0.15);
-  const tent = new THREE.Mesh(new THREE.ConeGeometry(12, 12, 4), toon(PAL.tent));
-  tent.position.set(28, 6, 18); tent.rotation.y = Math.PI / 4; tent.castShadow = true;
-  g.add(tent);
-  m.height = 26;
+  g.add(box(84, 1.4, 72, toon(PAL.concreteDark)));
+  for (const x of [-40, 28]) for (const z of [-24, 10]) g.add(box(2, 19, 2, toon(PAL.metal), x, 1.4, z));
+  g.add(box(74, 2, 40, toon(PAL.roofBlue), -6, 20.4, -7));
+  for (const x of [-24, 2]) {
+    g.add(box(22, 12, 8, toon(PAL.roofBlue), x, 1.4, 24));
+    light(m, box(20, 0.8, 0.4, glow('#7cf29b'), x, 6, 28.2), '#7cf29b');
+  }
+  g.add(box(12, 10, 10, toon(PAL.concrete), 34, 1.4, 22));
+  m.height = 24;
   return m;
 }
 
-function clinic(): Model {
+/** Repair facility (stand-in): a workshop hall and an open bay under a yellow gantry. */
+function repairShop(): Model {
   const m = base();
   const g = m.group;
-  g.add(box(70, 3, 60, toon(PAL.concreteDark)));
-  g.add(box(52, 22, 34, toon(PAL.white), -6, 3, -6));
-  g.add(box(54, 3, 36, toon(PAL.concrete), -6, 25, -6));
-  g.add(box(26, 3, 6, toon(PAL.red), -6, 28, -6));
-  g.add(box(6, 3, 26, toon(PAL.red), -6, 28, -6));
-  g.add(box(16, 14, 4, toon(PAL.concrete), -6, 3, 12));
-  light(m, box(40, 4, 1, glow(WARM), -6, 15, 11.2), WARM);
-  light(m, box(10, 10, 1, glow('#ffffff'), -6, 3, 14.2), '#ffffff');
-  // helipad
-  const pad = cyl(13, 13, 2, 12, toon(PAL.dark), 26, 3, 18);
-  g.add(pad);
-  light(m, cyl(9, 9, 0.6, 12, glow('#e9e46b'), 26, 5, 18, true), '#e9e46b');
+  g.add(box(84, 3, 70, toon(PAL.concreteDark)));
+  g.add(box(46, 24, 36, toon(PAL.concrete), -16, 3, -10));
+  g.add(roof(46, 6, 38, toon(PAL.roofBlue), -16, 27, -10));
+  g.add(box(20, 16, 1, toon(PAL.dark), -16, 3, 8.2));
+  for (const [x, z] of [[10, -12], [34, -12], [10, 12], [34, 12]]) g.add(box(1.8, 24, 1.8, toon(PAL.yellow), x, 4.2, z));
+  for (const z of [-12, 12]) g.add(box(26, 2, 2, toon(PAL.yellow), 22, 28, z));
+  g.add(box(8, 12, 5, toon(PAL.metal), 22, 4.2, 0));
+  light(m, box(28, 3, 1, glow(WARM), -16, 22, 8.4), WARM);
   m.height = 30;
   return m;
 }
 
-/** Airstrip with a control tower and a hangar. The strip runs east–west across the plot. */
-function airport(): Model {
+/** Drone landing area (stand-in): a round pad with a landing ring, and a control cabin. */
+function dronePad(): Model {
   const m = base();
   const g = m.group;
-  g.add(box(96, 1.5, 26, toon(PAL.dark), 0, 0, 14));
-  for (let x = -40; x <= 40; x += 12) g.add(box(6, 0.4, 1.6, toon(PAL.white), x, 1.5, 14));
-  for (const x of [-46, 46]) for (const z of [4, 24]) light(m, box(2, 2, 2, glow('#7cf29b'), x, 1.5, z), '#7cf29b');
-  // hangar (half barrel)
-  const hangar = new THREE.Mesh(new THREE.CylinderGeometry(14, 14, 30, 10, 1, false, 0, Math.PI), toon(PAL.metal));
-  hangar.rotation.z = Math.PI / 2; hangar.rotation.y = Math.PI / 2;
-  hangar.position.set(-22, 0, -18); hangar.castShadow = true; hangar.receiveShadow = true;
-  g.add(hangar);
-  g.add(box(22, 12, 1, toon(PAL.dark), -22, 0, -3.5));
-  // control tower
-  g.add(cyl(5, 6, 30, 8, toon(PAL.white), 24, 0, -16));
-  g.add(cyl(10, 8, 9, 8, toon(PAL.concreteDark), 24, 30, -16));
-  light(m, cyl(10.3, 8.3, 4, 8, glow(CYAN), 24, 32, -16, true), CYAN);
-  g.add(cyl(11, 11, 2, 8, toon(PAL.metal), 24, 39, -16));
-  const beacon = new THREE.Group();
-  beacon.position.set(24, 43, -16);
-  beacon.add(box(8, 2, 2, glow('#ff4a3d'), 2, 0, 0));
-  g.add(beacon);
-  m.spin.push({ obj: beacon, axis: 'y', speed: 2.5 });
-  m.height = 46;
+  g.add(box(88, 1.2, 80, toon(PAL.concreteDark)));
+  g.add(cyl(30, 31, 3, 20, toon(PAL.concrete), 0, 1.2, 6));
+  g.add(cyl(27, 27, 0.4, 20, toon(PAL.dark), 0, 4.2, 6));
+  light(m, cyl(23, 23, 0.4, 20, glow('#e0b13a'), 0, 4.4, 6, true), '#e0b13a');
+  g.add(box(18, 12, 14, toon(PAL.white), -30, 1.2, -28));
+  light(m, box(12, 3, 0.6, glow(CYAN), -30, 7.5, -20.8), CYAN);
+  m.height = 26;
   return m;
 }
 
-/** Other models made in Blender, once loaded: the plane and drones (art/vehicles.py), scaffolding and rubble (art/site.py). */
-export type PieceKind = 'plane' | 'drone' | 'scaffold' | 'rubble';
-export const PIECE_KINDS: PieceKind[] = ['plane', 'drone', 'scaffold', 'rubble'];
+/** Robot factory (stand-in): an assembly hall with a stack and finished robots outside. */
+function robotFactory(): Model {
+  const m = base();
+  const g = m.group;
+  g.add(box(86, 3, 72, toon(PAL.concreteDark)));
+  g.add(box(56, 18, 40, toon(PAL.concrete), -8, 3, -8));
+  g.add(roof(56, 7, 42, toon(PAL.metal), -8, 21, -8));
+  g.add(cyl(2.6, 3.2, 34, 10, toon(PAL.concreteDark), 26, 3, -22));
+  for (const x of [8, 15, 22]) g.add(box(5, 9, 4, toon(PAL.white), x, 3, 26));
+  light(m, box(36, 3, 0.6, glow(WARM), -8, 10, 12.4), WARM);
+  m.height = 34;
+  return m;
+}
+
+/** Other models made in Blender, once loaded: the cargo drone and ally drones (art/vehicles.py), scaffolding and rubble (art/site.py). */
+export type PieceKind = 'cargo' | 'drone' | 'scaffold' | 'rubble';
+export const PIECE_KINDS: PieceKind[] = ['cargo', 'drone', 'scaffold', 'rubble'];
 const pieceTemplates = new Map<PieceKind, THREE.Object3D>();
 export function setPieceTemplate(kind: PieceKind, root: THREE.Object3D) { pieceTemplates.set(kind, root); }
 
-/** Spinning parts of a vehicle (propellers, rotors), kept in the group's userData by makePlane / makeDrone. */
+/** Spinning parts of a vehicle (propellers, rotors), kept in the group's userData by makeCargo / makeDrone. */
 export type Spinner = Model['spin'][number];
 export const spinnersOf = (g: THREE.Object3D): Spinner[] => (g.userData.spinners as Spinner[] | undefined) ?? [];
 
@@ -387,24 +377,12 @@ function fromVehicle(t: THREE.Object3D, color?: string): THREE.Group {
   return g;
 }
 
-/** A small twin-prop transport plane, nose along +X. */
-export function makePlane(): THREE.Group {
-  const t = pieceTemplates.get('plane');
+/** The cargo drone that lands on the drone pad, nose along +X (code-built stand-in: a big ally drone). */
+export function makeCargo(): THREE.Group {
+  const t = pieceTemplates.get('cargo');
   if (t) return fromVehicle(t);
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 2.4, 34, 8), toon(PAL.white));
-  body.rotation.z = Math.PI / 2; body.castShadow = true;
-  g.add(body);
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(3.2, 7, 8), toon(PAL.white));
-  nose.rotation.z = -Math.PI / 2; nose.position.x = 20;
-  g.add(nose);
-  g.add(box(9, 1.2, 46, toon(PAL.roofBlue), 2, 0.5, 0));
-  g.add(box(6, 1, 16, toon(PAL.roofBlue), -15, 2, 0));
-  g.add(box(6, 9, 1.2, toon(PAL.roofBlue), -15, 2, 0));
-  for (const z of [-11, 11]) g.add(cyl(1.8, 1.8, 8, 6, toon(PAL.metal), 6, -1, z).rotateZ(Math.PI / 2));
-  const lamp = new THREE.Mesh(new THREE.SphereGeometry(1.2, 6, 4), glow('#ffffff'));
-  lamp.position.set(22, 0, 0);
-  g.add(lamp);
+  const g = makeDrone('#e8e4dc');
+  g.scale.setScalar(1.8);
   return g;
 }
 
@@ -436,7 +414,7 @@ function sewer(): Model {
 }
 
 const FACTORY: Record<BuildingType, () => Model> = {
-  main_shelter: mainShelter, extractor, generator, warehouse, engineering, defense, detection, housing, clinic, airport, sewer,
+  main_shelter: mainShelter, extractor, generator, warehouse, engineering, defense, detection, charging_bay: chargingBay, repair_shop: repairShop, drone_pad: dronePad, sewer, robot_factory: robotFactory,
 };
 
 /**

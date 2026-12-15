@@ -33,7 +33,7 @@ export function loadBuildingModels(onLoaded: (type: BuildingType) => void) {
 }
 
 /**
- * Loads the other Blender models (plane, drone, scaffolding, rubble); `onLoaded` runs for each one that is ready.
+ * Loads the other Blender models (cargo drone, ally drone, scaffolding, rubble); `onLoaded` runs for each one that is ready.
  * Meshes made with the material named "team" are marked so each drone can take its own colour.
  */
 export function loadPieceModels(onLoaded: (kind: PieceKind) => void) {

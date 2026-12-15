@@ -76,8 +76,8 @@ function buildTips(s: GameState, r: Report): Tip[] {
   if (ppl.noShelter > 0 || totalPlaces(s) < s.people.length) tips.push({ key: 'tip.moreShelter', n: ppl.noShelter });
   const dealtRatio = r.structures.hpRaw > 0 ? r.structures.hpDealt / r.structures.hpRaw : 0;
   if (dealtRatio > 0.6 && r.mitigation.defense < r.structures.hpRaw * 0.1) tips.push({ key: 'tip.defenses' });
-  if ((ppl.injured > 0 || s.people.some((p) => p.injured)) && standing(s, 'clinic').length === 0) tips.push({ key: 'tip.clinic' });
-  else if (standing(s, 'clinic').some((c) => c.present === 0) && s.people.some((p) => p.injured)) tips.push({ key: 'tip.staffClinic' });
+  if ((ppl.injured > 0 || s.people.some((p) => p.injured)) && standing(s, 'repair_shop').length === 0) tips.push({ key: 'tip.clinic' });
+  else if (standing(s, 'repair_shop').some((c) => c.present === 0) && s.people.some((p) => p.injured)) tips.push({ key: 'tip.staffClinic' });
   if (r.events.includes('flood') && r.structures.hpDealt > 20 && !s.buildings.some((b) => b.type === 'sewer')) tips.push({ key: 'tip.sewer' });
   if (r.resources.materialsLost > 25 && operational(s, 'warehouse').length === 0) tips.push({ key: 'tip.warehouse' });
   if (r.structures.destroyed.length > 0 || r.structures.damaged > 2) tips.push({ key: 'tip.repair' });

@@ -1,16 +1,16 @@
 import {
-  BUNKER, BUILDINGS, BuildingType, DEFECT_TYPES, DEFECTS, DISASTER_DEFS, DisasterId, IMPACT, INJURY, PEOPLE, PHASES, PRODUCTION,
+  BATTERY, BUNKER, BUILDINGS, BuildingType, CLOCK, DEFECT_TYPES, DEFECTS, DISASTER_DEFS, DisasterId, FACTORY, IMPACT, INJURY, PEOPLE, PHASES, PRODUCTION,
   SectorId, TECH_EFFECTS, TECHS, TechId, WARNING, waveDuration,
 } from './config';
 import { t } from './i18n';
 import {
-  assignJob, coverageAt, evacuate, injure, sendToRest, syncBuildings, trimCrew, updateAirport, updatePeople,
+  assignJob, coverageAt, evacuate, injure, rechargeBatteries, syncBuildings, trimCrew, updateDrones, updatePeople,
 } from './people';
 import { finalizeReport, startReport } from './report';
 import {
-  activeEvents, addPerson, Building, buildCost, Person, buildingAtPlot, coopSpeed, emergencyRepair, eventsForWave, GameState, hasTech, hpFrac,
-  isActive, isBuilt, log, materialCap, sewerGuard, operational, phaseAt, plotOf, protection, sectorAt, sheltered, standing, startPopulation,
-  struckSectors, threat,
+  activeEvents, addPerson, Building, buildCost, canWork, Person, buildingAtPlot, coopSpeed, emergencyRepair, eventsForWave, GameState, hasTech,
+  hpFrac, isActive, isBuilt, log, materialCap, newBuilding, sewerGuard, operational, phaseAt, plotOf, protection, sectorAt, sheltered, standing,
+  robotCost, startPopulation, struckSectors, threat, totalPlaces,
 } from './state';
 
 export { activeEvents };
@@ -117,11 +117,7 @@ export function canBuild(s: GameState, type: BuildingType): boolean {
 export function build(s: GameState, type: BuildingType, sector: SectorId, slot: number, by = 0): Building | null {
   if (!canBuild(s, type) || buildingAtPlot(s, sector, slot)) return null;
   s.resources.materials -= buildCost(s, type);
-  const def = BUILDINGS[type];
-  const b: Building = {
-    uid: `b_${++s.uidSeq}`, type, sector, slotIndex: slot, hp: def.maxHp, maxHp: def.maxHp,
-    progress: 0, workers: 0, present: 0, repairing: false, builtBy: by, output: 0, rotate: false, shiftT: 0, defect: false, emergency: false,
-  };
+  const b = newBuilding(`b_${++s.uidSeq}`, type, sector, slot, by);
   s.buildings.push(b);
   for (let i = 0; i < PEOPLE.autoAssignOnBuild; i++) assignJob(s, b);
   return b;
@@ -145,7 +141,6 @@ export function repair(s: GameState, b: Building): boolean {
   s.resources.materials -= c;
   b.repairing = true;
   b.emergency = underStrike(s, b);
-  if (b.emergency) for (const p of s.people) if (p.job === b.uid && !p.injured) sendToRest(p, false); // called in, rested or not
   if (b.workers === 0) assignJob(s, b); // repairs always need a crew
   if (b.emergency) log(s, `🚨 ${t('emergencyRepairLog')}: ${t('b.' + b.type)} (${t('s.' + b.sector)})`, 'bad');
   return true;
@@ -502,9 +497,9 @@ function stepSim(s: GameState, dt: number) {
   if (w.elapsedSec >= w.durationSec) startWave(s, w.number + 1);
 
   updatePeople(s, dt, s.activeReport);
-  updateAirport(s, activeEvents(s).length === 0);
+  updateDrones(s, activeEvents(s).length === 0);
   updateDefects(s);
-  syncBuildings(s, dt);
+  syncBuildings(s);
   economy(s, dt);
 
   if (s.resources.stability <= 0) collapse(s);
@@ -513,9 +508,9 @@ function stepSim(s: GameState, dt: number) {
 /** Stability regained per second right now: 0 during a strike, halved below 70% power. */
 export function stabilityRegen(s: GameState): number {
   if (activeEvents(s).length > 0) return 0;
-  const housing = operational(s, 'housing').filter((h) => s.people.some((p) => p.home === h.uid)).length;
+  const bays = operational(s, 'charging_bay').length;
   const eng3 = hasTech(s, 'eng_3') ? TECH_EFFECTS.eng3RecoveryMultiplier : 1;
-  return (PRODUCTION.stabilityRegenPerSec + housing * PRODUCTION.housingRegenPerSec) * eng3
+  return (PRODUCTION.stabilityRegenPerSec + bays * PRODUCTION.bayRegenPerSec) * eng3
     * (s.shelter.inRecoveryMode ? PRODUCTION.recoveryStabilityRegen : 1) * (energy(s).ratio < 0.7 ? 0.5 : 1);
 }
 
@@ -533,14 +528,14 @@ export function materialRate(b: Building, crew: number, ratio: number): number {
 
 /**
  * Materials per second the city would make with its current crews at work: building damage, power and
- * injured workers count, but not whether people happen to be in shelters or resting right now.
+ * damaged or flat robots count, but not whether robots happen to be in shelters or swapping batteries right now.
  * Used for the event report's before/after comparison, which is taken around the strike when nobody is working.
  */
 export function incomeCapacity(s: GameState): number {
   const ratio = energy(s).ratio;
   let mat = 0;
   for (const b of s.buildings) {
-    const crew = s.people.filter((p) => p.job === b.uid && !p.injured && !p.leaving).length;
+    const crew = s.people.filter((p) => p.job === b.uid && canWork(p)).length;
     mat += materialRate(b, Math.min(crew, BUILDINGS[b.type].maxWorkers), ratio);
   }
   return mat;
@@ -565,6 +560,7 @@ function economy(s: GameState, dt: number) {
       b.progress = Math.min(1, b.progress + (dt / bt) * speed * crewFactor(b.output));
       if (b.progress >= 1) {
         log(s, `${t('b.' + b.type)} ${t('built')}`, b.builtBy ? 'bot' : 'good');
+        if (b.type === 'charging_bay') b.spares += BATTERY.sparePerBay; // each bay adds a battery to the supply
         trimCrew(s, b);
       }
     } else if (b.repairing && b.present > 0) {
@@ -600,7 +596,25 @@ function economy(s: GameState, dt: number) {
   const eng3 = hasTech(s, 'eng_3') ? TECH_EFFECTS.eng3RecoveryMultiplier : 1;
   s.resources.stability = Math.min(100, s.resources.stability + stabilityRegen(s) * dt);
 
-  // Newcomers only arrive by air. After a collapse, survivors are still found in the ruins.
+  // Spare batteries recharge; robot factories build new robots (never past the city's places).
+  rechargeBatteries(s, dt, ratio);
+  for (const f of s.buildings) {
+    if (f.type !== 'robot_factory' || !isActive(f)) continue;
+    if (f.make < 0) {
+      const cost = robotCost(s);
+      if (s.people.length >= totalPlaces(s) || s.resources.materials < cost) continue;
+      s.resources.materials -= cost;
+      f.make = 0;
+    }
+    f.make += (dt / (FACTORY.robotH * CLOCK.hourSec)) * (f.output / BUILDINGS.robot_factory.maxWorkers) * ratio;
+    if (f.make >= 1) {
+      f.make = -1;
+      addPerson(s, plotOf(f));
+      log(s, `🤖 ${t('robotBuilt')}`, 'good');
+    }
+  }
+
+  // New robots come from the factory. After a collapse, working robots are still salvaged from the ruins.
   const startPop = startPopulation(s.playersCount);
   if (s.shelter.inRecoveryMode && s.people.length < startPop) {
     s.popTimer += dt * eng3;

@@ -1,8 +1,7 @@
-# The supply plane and the bot allies' drones, modelled in Blender; writes export/plane.glb and export/drone.glb.
-# Run with art/run_in_blender.py (it puts lib_blender.py in front); pass `plane` or `drone` to build only one.
-#
-# Ports of makePlane / makeDrone in src/three/models.ts, same size and facing (three.js coordinates):
-#   plane  nose along +x, ~46 wingspan; propellers turn (spin parts, axis x)
+# The cargo drone that lands on the drone pad and the bot allies' drones, modelled in Blender; writes export/cargo.glb
+# and export/drone.glb. Run with art/run_in_blender.py (it puts lib_blender.py in front); pass `cargo` or `drone`
+# to build only one. Used by makeCargo / makeDrone in src/three/models.ts (three.js coordinates):
+#   cargo  nose along +x, ~58 across, six rotors (spin parts, axis y), cargo pod underneath, feet at y = -4
 #   drone  ~28 across; rotors turn (spin parts, axis y); parts with the material named "team" take the
 #          drone's colour in the game, and its lamp (role light) glows in that colour
 import math
@@ -21,50 +20,44 @@ def strut(part, mat, p0, p1, w, h=None):
 ALONG_X = Ry(math.pi / 2)  # cylinders are built along Blender Z; this lays them along three.js +x
 
 
-def plane():
-    root = new_root("plane", 8)
-    b = Part("plane_body")
-    # fuselage: nose, cabin, tail cone sweeping up
-    b.add(cyl(3.4, 1.0, 6, 12), "white", at(17, 0, 0) @ ALONG_X)
-    b.add(cyl(3.4, 3.4, 23, 12), "white", at(-6, 0, 0) @ ALONG_X)
-    b.add(cyl(3.4, 1.2, 14, 12), "white", at(-6, 0, 0) @ Ry(-math.pi / 2 + 0.12))
-    # blue bands round the cabin
-    b.add(cyl(3.55, 3.55, 1.2, 12), "roof_blue", at(2, 0, 0) @ ALONG_X)
-    b.add(cyl(3.55, 3.55, 1.2, 12), "roof_blue", at(-4, 0, 0) @ ALONG_X)
-    # cockpit and cabin windows
-    b.add(cube, "glass", at(17.4, 1.4, 0) @ Rz(0.5) @ B(3.2, 1.6, 4.4))
-    for x in range(-2, 13, 4):
-        for z in (-3.3, 3.3):
-            b.add(cube, "glass", B(1.8, 1.4, 0.5, x, 0.6, z))
-    b.add(cube, "dark", B(4, 4.4, 0.5, -1, -2, 3.35))  # cargo door
-    # high wing with flaps
-    b.add(taper_box(9, 46, 7, 44, 1.2), "roof_blue", at(2, 2.8, 0), bevel=0.3)
-    for z in (-14, 14):
-        b.add(cube, "metal", B(2.2, 0.5, 10, -1.8, 2.9, z))
-    b.add(cube, "roof_blue", B(10, 1.6, 6, 2, 1.6, 0), bevel=0.4)  # wing root fairing
-    # engines under the wing
-    for z in (-11, 11):
-        b.add(cyl(2.2, 1.8, 11, 10), "metal", at(-1, 0.8, z) @ ALONG_X)
-        b.add(cyl(2.4, 2.4, 1.0, 10), "dark", at(9.6, 0.8, z) @ ALONG_X)
-        b.add(cube, "metal", B(5, 2, 1.4, 2, 1.6, z))
-    # tail
-    b.add(taper_box(6.5, 1.2, 3.2, 0.8, 9), "roof_blue", at(-17, 1.6, 0), bevel=0.2)
-    b.add(taper_box(5.5, 17, 3.5, 14, 0.9), "roof_blue", at(-17, 2.4, 0), bevel=0.2)
-    b.add(cube, "white", B(3, 1, 0.9, -17.5, 8, 0))
-    # landing gear
-    for (x, z) in ((14, 0), (0, -4.2), (0, 4.2)):
-        b.add(cube, "metal", B(0.8, 3, 0.8, x, -5.2, z))
-        b.add(cyl(1.3, 1.3, 1.0, 10), "dark", at(x, -5.4, z) @ Rx(math.pi / 2) @ T((0, 0, -0.5)))
+def cargo():
+    """Heavy-lift cargo drone: six rotors on arms round a long body, a cargo pod slung underneath, landing legs.
+    The game holds it 4 units over the ground when landed, so the feet reach y = -4."""
+    root = new_root("cargo", 10)
+    b = Part("cargo_body")
+    b.add(cube, "white", B(26, 5, 12, 0, 2, 0), bevel=1.2)                      # fuselage
+    b.add(sphere_cap(6, frac=0.3, useg=14, vseg=8), "white", at(0, 5.6, 0) @ S(1.9, 0.9, 0.7))
+    b.add(cube, "roof_blue", B(26.4, 1.2, 12.4, 0, 3.4, 0))                    # band
+    b.add(cube, "glass", at(12.6, 4.4, 0) @ Rz(0.4) @ B(2, 2.4, 7))             # sensor window at the nose
+    b.add(cube, "yellow", B(4, 0.4, 12.6, -8, 4.2, 0))                          # hazard stripe
+    arms = []
+    for k in range(6):                                                         # six rotor arms
+        a = k / 6 * math.tau + math.pi / 6
+        x, z = math.cos(a) * 22, math.sin(a) * 18
+        arms.append((x, z))
+        strut(b, "dark", (math.cos(a) * 6, 4.4, math.sin(a) * 5), (x, 5.4, z), 1.8, 1.2)
+        b.add(cyl(1.8, 1.8, 3.2, 10), "metal", at(x, 3.6, z))                   # motor
+        b.add(torus(7.2, 0.45, 20, 4), "dark", at(x, 6.4, z))                   # rotor guard
+        b.add(cube, "red" if z < 0 else "green", B(1.2, 0.8, 1.2, x, 2.8, z))
+    # cargo pod on a frame under the body
+    b.add(cube, "container_blue", B(18, 6, 9, 0, -3.6, 0), bevel=0.6)
+    for x in (-6, 0, 6):
+        b.add(cube, "metal", B(0.6, 6.2, 9.4, x, -3.7, 0))
+    b.add(cube, "yellow", B(18.4, 0.6, 9.4, 0, -1.2, 0))
+    for (x, z) in ((-7, -4), (7, -4), (-7, 4), (7, 4)):
+        b.add(cube, "metal", B(0.8, 3.4, 0.8, x, -1, z))
+    # landing legs: splayed struts to long skids
+    for z in (-7.5, 7.5):
+        b.add(cube, "dark", B(24, 0.8, 1.2, 0, -4, z))
+        for x in (-8, 8):
+            strut(b, "dark", (x * 0.8, 2, z * 0.6), (x, -3.6, z), 0.9)
     b.build(root)
-    light(root, "#ffffff", lambda bm: bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1.2), at(22.6, 0, 0))
-    light(root, "#ff4a3d", cube, B(1, 0.6, 1, 2, 3.3, -23))
-    light(root, "#7cf29b", cube, B(1, 0.6, 1, 2, 3.3, 23))
-    for i, z in enumerate((-11, 11)):
-        p, kw = spin(f"prop_{i}", root, V3(10.4, 0.8, z), "x", 40)
-        p.add(cyl(1.2, 0.2, 2.4, 8), "metal_light", ALONG_X)
-        for k in range(3):
-            a = k / 3 * math.tau
-            p.add(taper_box(1.4, 0.4, 0.7, 0.3, 5.5), "dark", Rx(a) @ T((0.4, 0, 0.6)))
+    light(root, "#ffffff", cube, B(1.6, 1.2, 4, 13.4, 2.6, 0))
+    light(root, "#ffb347", cube, B(2, 1, 2, -11, 7.4, 0))
+    for i, (x, z) in enumerate(arms):
+        p, kw = spin(f"rotor_{i}", root, V3(x, 5.6, z), "y", 34 if i % 2 else -34)
+        p.add(cyl(0.9, 0.6, 1.0, 8), "metal_light", Matrix())
+        p.add(cube, "metal_light", B(13, 0.35, 1.4, 0, 0.5, 0))
         p.build(**kw)
     return root
 
@@ -99,7 +92,7 @@ def drone():
     return root
 
 
-BUILDERS = dict(plane=plane, drone=drone)
+BUILDERS = dict(cargo=cargo, drone=drone)
 report = []
 for kind in ([ARG] if ARG else list(BUILDERS)):
     clear_scene()

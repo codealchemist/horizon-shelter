@@ -1,10 +1,9 @@
-import { AIRPORT } from '../../config';
+import { BATTERY, WEAR } from '../../config';
 import { t } from '../../i18n';
-import { nextFlightIn } from '../../people';
-import { forecast } from '../../sim';
-import { airportOf, flightsLeft, homeless, isExhausted, isTired, operational, Person, totalPlaces } from '../../state';
+import { nextDroneIn } from '../../people';
+import { batteryStock, flat, lowBattery, operational, padOf, Person, totalPlaces } from '../../state';
 import {
-  chip, energyBar, filterRow, fmt, hrs, InfoCtx, insight, meter, mxFrame, PStatus, pStatus, ruleCards, sparkline, stackBar, STATUS_COLOR,
+  chip, energyBar, filterRow, hrs, InfoCtx, insight, meter, mxFrame, PStatus, pStatus, ruleCards, sparkline, stackBar, STATUS_COLOR,
   STATUS_ICON,
 } from '../helpers';
 
@@ -13,11 +12,12 @@ export function populationHtml(c: InfoCtx): string {
   const ppl = s.people;
   const tab = c.tab || 'overview';
   const count = (st: PStatus) => ppl.filter((p) => pStatus(p) === st).length;
-  const tired = ppl.filter((p) => isTired(p) && !isExhausted(p)).length;
-  const exhausted = ppl.filter(isExhausted).length;
+  const low = ppl.filter((p) => lowBattery(p)).length;
+  const dead = ppl.filter(flat).length;
+  const worn = ppl.filter((p) => p.wear >= WEAR.safeH && !p.injured).length;
   const injured = ppl.filter((p) => p.injured).length;
-  const noBed = homeless(s);
-  const beds = totalPlaces(s); // every place is a bed and a spot to shelter in
+  const places = totalPlaces(s);
+  const bat = batteryStock(s);
 
   // Header: headline, trend across waves, status chips
   const hist = [...s.reports.map((r) => r.before.pop), ppl.length];
@@ -25,59 +25,51 @@ export function populationHtml(c: InfoCtx): string {
   const d = since ? ppl.length - since.before.pop : 0;
   const deltaTxt = since && d !== 0 ? `<span class="${d > 0 ? 'good' : 'bad'} small">${d > 0 ? '+' : ''}${d} ${t('m.since').replace('{n}', String(since.wave))}</span>` : '';
   const chips = [
-    noBed ? chip(`⚠ ${noBed} ${t('pop.noHome')}`, 'bad') : chip(`🛏 ${t('pop.allBed')}`, 'ok'),
-    tired + exhausted ? chip(`💤 ${tired + exhausted} ${t('pop.tired')}`, exhausted ? 'bad' : 'warn') : '',
+    dead ? chip(`🪫 ${dead} ${t('pop.st.flat')}`, 'bad') : low ? chip(`🔋 ${low} ${t('pop.low')}`, 'warn') : chip(`🔋 ${t('pop.allCharged')}`, 'ok'),
     injured ? chip(`✚ ${injured} ${t('pop.st.injured')}`, 'bad') : '',
+    worn ? chip(`⚙ ${worn} ${t('pop.worn')}`, 'warn') : '',
   ].join('');
 
   // One thing to do now, most urgent first
-  const clinicUp = operational(s, 'clinic').length > 0;
-  const untreated = ppl.filter((p) => p.injured && p.inside !== 'clinic').length;
-  const restless = ppl.filter((p) => !p.job && !p.leaving && p.idleH >= AIRPORT.restlessH).length;
-  const tiredWorkers = ppl.filter((p) => p.job && !p.resting && !p.injured && isTired(p)).length;
-  const fc = forecast(s);
+  const shopUp = operational(s, 'repair_shop').length > 0;
+  const unrepaired = ppl.filter((p) => p.injured && p.inside !== 'repair').length;
+  const stranded = ppl.filter((p) => flat(p) && !ppl.some((q) => q.rescue === p.id)).length;
   let ins = '';
-  if (untreated && !clinicUp) ins = insight('✚', t('ins.injuredNoClinic').replace('{n}', String(untreated)), 'bad');
-  else if (tiredWorkers) {
-    const strike = fc.revealed && !s.wave.impactTriggered ? t('ins.tiredStrike').replace('{t}', fmt(fc.secondsToImpact)) : '';
-    ins = insight('💤', (tiredWorkers === 1 ? t('ins.tired1') : t('ins.tired').replace('{n}', String(tiredWorkers))) + strike, exhausted ? 'bad' : 'warn', ['resttired', t('ins.sendHome')]);
-  } else if (noBed) ins = insight('🛏', t('ins.homeless').replace('{n}', String(noBed)), 'warn');
-  else if (restless) ins = insight('⏸', t('ins.restless').replace('{n}', String(restless)), 'warn');
+  if (unrepaired && !shopUp) ins = insight('✚', t('ins.injuredNoClinic').replace('{n}', String(unrepaired)), 'bad');
+  else if (stranded && bat.charged === 0) ins = insight('🪫', t('ins.noSpares').replace('{n}', String(stranded)), 'bad');
+  else if (worn && !shopUp) ins = insight('⚙', t('ins.worn').replace('{n}', String(worn)), 'warn');
+  else if (bat.cap * 3 < ppl.length) ins = insight('🔋', t('ins.fewSpares'), 'warn');
 
   let body = '';
   if (tab === 'overview') {
-    const doing: PStatus[] = ['working', 'resting', 'walking', 'sheltered', 'clinic', 'idle', 'leaving'];
-    const ap = airportOf(s);
-    const next = nextFlightIn(s);
-    const done = s.airport.flights;
-    const dots = Array.from({ length: AIRPORT.maxFlights }, (_, i) => `<i class="${i < done ? 'on' : ''}"></i>`).join('');
+    const doing: PStatus[] = ['working', 'walking', 'charging', 'rescuing', 'sheltered', 'repair', 'injured', 'idle', 'flat'];
+    const next = nextDroneIn(s);
+    const charged = ppl.length - low - dead;
     body = `<div class="groups">
       <section class="group"><h4>⛏ ${t('pop.doing')}</h4>${stackBar(doing.map((st) => ({ label: t('pop.st.' + st), value: count(st), color: STATUS_COLOR[st] })))}</section>
       <section class="group"><h4>🔋 ${t('pop.energy')}</h4>${stackBar([
-        { label: t('pop.rested'), value: ppl.length - tired - exhausted, color: '#7bd389' },
-        { label: t('pop.tired'), value: tired, color: '#ffb347' },
-        { label: t('pop.exhausted'), value: exhausted, color: '#ff6b5a' },
-      ])}</section>
-      <section class="group"><h4>🛏 ${t('pop.homes')}</h4>
-        ${meter(t('places'), Math.min(ppl.length, beds), beds, '#4ea8de', noBed > 0)}</section>
+        { label: t('pop.charged'), value: charged, color: '#7bd389' },
+        { label: t('pop.low'), value: low, color: '#ffb347' },
+        { label: t('pop.st.flat'), value: dead, color: '#ff6b5a' },
+      ])}
+        ${meter(t('spares'), bat.charged, bat.cap, '#4ea8de', bat.charged === 0)}</section>
+      <section class="group"><h4>🛏 ${t('places')}</h4>
+        ${meter(t('places'), Math.min(ppl.length, places), places, '#4ea8de', ppl.length > places)}</section>
       <section class="group"><h4>✈ ${t('pop.arrivals')}</h4>
-        <div class="flight-dots" title="${done}/${AIRPORT.maxFlights}">${dots}</div>
-        <div class="legend"><span>${!ap ? t('info.noAirport') : next === null ? t('info.noMoreFlights') : `${t('info.nextArrival')} <b>${next > 0 ? hrs(next) : t('info.flightHolding')}</b>`}</span>
-          <span>${t('pop.arrivedLeft').replace('{a}', String(s.airport.arrivals)).replace('{l}', String(s.airport.departures))}</span>
-          ${flightsLeft(s) > 0 ? `<span>${t('pop.flightsLeft').replace('{n}', String(flightsLeft(s)))}</span>` : ''}</div></section>
+        <div class="legend"><span>${!padOf(s) || next === null ? t('info.noAirport') : `${t('info.nextArrival')} <b>${next > 0 ? hrs(next) : t('info.flightHolding')}</b>`}</span>
+          <span>${t('pop.deliveries').replace('{n}', String(s.drones.deliveries))}</span></div></section>
     </div>`;
   } else if (tab === 'people') {
     const f = c.filter;
     const filters: [string, (p: Person) => boolean][] = [
-      ['all', () => true], ['working', (p) => pStatus(p) === 'working'], ['resting', (p) => pStatus(p) === 'resting'],
-      ['tired', (p) => isTired(p)], ['injured', (p) => p.injured], ['idle', (p) => !p.job], ['nobed', (p) => !p.home],
+      ['all', () => true], ['working', (p) => pStatus(p) === 'working'], ['low', (p) => lowBattery(p) || flat(p)],
+      ['worn', (p) => p.wear >= WEAR.safeH], ['injured', (p) => p.injured], ['idle', (p) => !p.job],
     ];
     const label: Record<string, string> = {
-      all: t('m.all'), working: t('pop.st.working'), resting: t('pop.st.resting'), tired: t('pop.tired'),
-      injured: t('pop.st.injured'), idle: t('pop.st.idle'), nobed: t('pop.noHome'),
+      all: t('m.all'), working: t('pop.st.working'), low: t('pop.low'), worn: t('pop.worn'), injured: t('pop.st.injured'), idle: t('pop.st.idle'),
     };
     const test = (filters.find(([id]) => id === f) ?? filters[0])[1];
-    const rows = ppl.filter(test).sort((a, b) => b.fatigue - a.fatigue);
+    const rows = ppl.filter(test).sort((a, b) => a.battery - b.battery);
     const bName = (uid: string | null) => {
       const b = uid ? s.buildings.find((x) => x.uid === uid) : undefined;
       return b ? `${t('b.' + b.type)} <span class="muted">· ${t('s.' + b.sector)}</span>` : `<span class="muted">${t('pop.noJob')}</span>`;
@@ -88,17 +80,18 @@ export function populationHtml(c: InfoCtx): string {
         const st = pStatus(p);
         return `<div class="prow">
           <span class="pdot" style="background:${STATUS_COLOR[st]}" title="${t('pop.st.' + st)}">${STATUS_ICON[st]}</span>
-          <span class="pname"><span>#${p.id} · ${bName(p.job)}</span><small>${t('pop.st.' + st)}${p.home ? '' : ` · <span class="bad">${t('pop.noHome')}</span>`}</small></span>
-          <span class="pfat">${energyBar(p)}<small>${t('pop.awake').replace('{h}', `${p.fatigue.toFixed(1)} ${t('h')}`)}</small></span>
-          ${p.injured || !p.job ? '<span></span>' : `<button class="chip ${p.resting ? 'on' : ''}" data-act="prest:${p.id}" title="${t(p.resting ? 'callBack' : 'sendRest')}">${p.resting ? '↩' : '💤'}</button>`}
+          <span class="pname"><span>#${p.id} · ${bName(p.job)}</span><small>${t('pop.st.' + st)}${p.wear >= WEAR.safeH ? ` · <span class="warn">${t('pop.worn')}</span>` : ''}</small></span>
+          <span class="pfat">${energyBar(p)}<small>${t('pop.left').replace('{h}', `${(p.battery * BATTERY.capacityH).toFixed(1)} ${t('h')}`)}</small></span>
+          <button class="chip" data-act="person:${p.id}" title="${t('ps.select')}">◎</button>
         </div>`;
       }).join('')}</div>` : `<p class="muted empty-note">${t('pop.none')}</p>`);
   } else {
-    body = ruleCards([1, 2, 3, 4, 5].map((i) => [['✈', '🛏', '💤', '⛏', '🛡'][i - 1], t(`rule.pop.${i}.t`), t(`rule.pop.${i}.b`)]));
+    body = ruleCards([1, 2, 3, 4, 5].map((i) => [['🔋', '🔌', '⚙', '🔧', '🤖'][i - 1], t(`rule.pop.${i}.t`), t(`rule.pop.${i}.b`)
+      .replace('{n}', String(BATTERY.capacityH)).replace('{d}', String(WEAR.safeH / 24))]));
   }
 
   return mxFrame({
-    icon: '👷', hue: 'people', eyebrow: t('population'),
+    icon: '🤖', hue: 'people', eyebrow: t('population'),
     headline: `<b>${ppl.length}</b>${sparkline(hist, '#4ea8de')}${deltaTxt}`,
     chips, insight: ins, tab, body,
     tabs: [['overview', t('m.overview')], ['people', `${t('m.people')} <span class="muted">${ppl.length}</span>`], ['how', t('m.how')]],

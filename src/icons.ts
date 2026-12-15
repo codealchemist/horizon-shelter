@@ -6,6 +6,11 @@ import alertTriangle from '@tabler/icons/outline/alert-triangle.svg?raw';
 import arrowBackUp from '@tabler/icons/outline/arrow-back-up.svg?raw';
 import bandage from '@tabler/icons/outline/bandage.svg?raw';
 import battery2 from '@tabler/icons/outline/battery-2.svg?raw';
+import batteryCharging from '@tabler/icons/outline/battery-charging.svg?raw';
+import batteryOff from '@tabler/icons/outline/battery-off.svg?raw';
+import drone from '@tabler/icons/outline/drone.svg?raw';
+import robotOff from '@tabler/icons/outline/robot-off.svg?raw';
+import settingsExclamation from '@tabler/icons/outline/settings-exclamation.svg?raw';
 import bed from '@tabler/icons/outline/bed.svg?raw';
 import homeShield from '@tabler/icons/outline/home-shield.svg?raw';
 import bolt from '@tabler/icons/outline/bolt.svg?raw';
@@ -63,6 +68,11 @@ const RAW = {
   'arrow-back-up': arrowBackUp,
   'bandage': bandage,
   'battery-2': battery2,
+  'battery-charging': batteryCharging,
+  'battery-off': batteryOff,
+  'drone': drone,
+  'robot-off': robotOff,
+  'settings-exclamation': settingsExclamation,
   'bed': bed,
   'bolt': bolt,
   'building-factory': buildingFactory,
@@ -122,15 +132,15 @@ export const EMOJI_ICON: Record<string, IconName> = {
   '⚠': 'alert-triangle',
   '🛡': 'shield',
   '💤': 'zzz',
-  '✚': 'first-aid-kit',
+  '✚': 'settings-exclamation', // a damaged robot
   '⛏': 'pick',
   '🧱': 'wall',
-  '👷': 'user',
+  '👷': 'robot',
   '⚡': 'bolt',
   '🛏': 'home-shield', // places: a bed and a spot to shelter in (see SHELTER)
   '📡': 'radar',
   '🔧': 'tool',
-  '✈': 'plane',
+  '✈': 'drone', // the drone landing area
   '◎': 'target',
   '🔁': 'repeat',
   '📦': 'package',
@@ -142,11 +152,10 @@ export const EMOJI_ICON: Record<string, IconName> = {
   '🌪': 'tornado',
   '🌍': 'world',
   '⬇': 'download',
-  '✝': 'skull',
+  '✝': 'robot-off', // a robot destroyed
   '▶': 'player-play',
   '⏸': 'player-pause',
   '↩': 'arrow-back-up',
-  '🔌': 'plug',
   '💡': 'bulb',
   '👥': 'users',
   '👤': 'user',
@@ -159,6 +168,8 @@ export const EMOJI_ICON: Record<string, IconName> = {
   '🔮': 'eye',
   '🔬': 'microscope',
   '🔋': 'battery-2',
+  '🪫': 'battery-off', // a battery run flat
+  '🔌': 'battery-charging',
   '📤': 'share',
   '🏭': 'building-factory',
   '🏬': 'building-warehouse',

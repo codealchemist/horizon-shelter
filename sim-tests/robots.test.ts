@@ -1,0 +1,131 @@
+import { ok } from './setup.ts';
+
+const st = await import('../src/state.ts');
+const sim = await import('../src/sim.ts');
+const ppl = await import('../src/people.ts');
+const { BATTERY, CLOCK, DRONES, FACTORY, WEAR } = await import('../src/config.ts');
+const H = CLOCK.hourSec;
+const fresh = () => {
+  const s = st.createState(1); s.wave.durationSec = 1e9; s.resources.materials = 2000; s.instantBuild = true; // no disasters
+  return s;
+};
+const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter');
+
+// 1. Batteries drain with work, robots slow down when low and swap their own battery at a building with a spare
+{
+  const s = fresh();
+  const e = sim.build(s, 'extractor', 'center', 0)!;
+  sim.advanceClock(s, 6 * H, true);
+  const crew = s.people.filter((p) => p.job === e.uid);
+  ok(`work drains the battery (${crew.map((p) => p.battery.toFixed(2))})`, crew.every((p) => p.battery < 0.8 && p.battery > 0.6));
+  const before = main(s).spares;
+  for (const p of crew) p.battery = BATTERY.lowAt - 0.01;
+  ppl.syncBuildings(s);
+  ok(`a low battery cuts output (${e.output.toFixed(2)} < ${e.present})`, e.present > 0 && e.output < e.present);
+  sim.advanceClock(s, 2 * H, true);
+  ok(`low robots swap their own battery (${crew.map((p) => p.battery.toFixed(2))})`, crew.every((p) => p.battery > 0.9));
+  ok(`the spares were used and recharge (${main(s).spares} left of ${before}, ${main(s).charging.length} charging)`, main(s).spares === before - 2 && main(s).charging.length === 2);
+  sim.advanceClock(s, (BATTERY.rechargeH + 1) * H, true);
+  ok(`swapped batteries recharge in ${BATTERY.rechargeH} h (${main(s).spares} spares)`, main(s).spares === BATTERY.spareMain);
+}
+// 2. A flat robot stays where it stopped until another robot brings it a spare
+{
+  const s = fresh();
+  const e = sim.build(s, 'extractor', 'center', 0)!;
+  sim.advanceClock(s, 1 * H, true);
+  const dead = s.people.find((p) => p.job === e.uid)!;
+  main(s).spares = 0; // no spare anywhere yet: nobody can help
+  dead.battery = 0.0001;
+  sim.advanceClock(s, 0.5 * H, true);
+  const at = { x: dead.x, y: dead.y };
+  ok(`the robot is flat and stops working (${dead.battery}, present ${e.present})`, st.flat(dead) && dead.inside === null);
+  sim.advanceClock(s, 2 * H, true);
+  ok(`with no spare it stays put (${dead.x === at.x && dead.y === at.y})`, st.flat(dead) && dead.x === at.x && dead.y === at.y);
+  main(s).spares = 1;
+  sim.advanceClock(s, 0.2 * H, true);
+  const helper = s.people.find((p) => p.rescue === dead.id);
+  ok(`a helper is sent (${helper ? '#' + helper.id : 'none'})`, !!helper);
+  sim.advanceClock(s, 2 * H, true);
+  ok(`the spare is swapped in (battery ${dead.battery.toFixed(2)}, helper done ${helper?.rescue === null})`, dead.battery > 0.9 && helper?.rescue === null && helper?.carrying === null);
+  ok(`the empty battery recharges at the Main Shelter (${main(s).spares} spares, ${main(s).charging.length} charging)`, main(s).spares === 0 && main(s).charging.length === 1);
+}
+// 3. Each Charging Bay adds a spare and 4 places
+{
+  const s = fresh();
+  const total = () => st.batteryStock(s).cap;
+  ok(`the shelter starts with ${BATTERY.spareMain} spares (${total()})`, total() === BATTERY.spareMain);
+  const bay = sim.build(s, 'charging_bay', 'center', 0)!;
+  sim.build(s, 'charging_bay', 'center', 2);
+  sim.advanceClock(s, 60, true); // the build crew walks over, then it is built at once
+  ok(`two bays add two spares (${total()})`, total() === BATTERY.spareMain + 2 * BATTERY.sparePerBay);
+  ok(`a bay has 4 places (${st.places(s, bay)})`, st.places(s, bay) === 4);
+}
+// 4. Wear: no breakdowns while young, then ever more likely; the Repair Facility fixes them and resets wear
+{
+  let young = 0, old = 0;
+  for (let k = 0; k < 4; k++) {
+    const a = fresh(); sim.build(a, 'extractor', 'center', 0);
+    for (const p of a.people) p.battery = 1;
+    sim.advanceClock(a, 20 * H, true); young += a.metrics.breakdowns;
+    const b = fresh(); sim.build(b, 'extractor', 'center', 0);
+    for (const p of b.people) p.wear = WEAR.safeH + 100;
+    sim.advanceClock(b, 20 * H, true); old += b.metrics.breakdowns;
+  }
+  ok(`no breakdowns before ${WEAR.safeH} h of work (${young}), many after (${old})`, young === 0 && old > 2);
+  const s = fresh();
+  const shop = sim.build(s, 'repair_shop', 'center', 0)!;
+  sim.advanceClock(s, 20, true);
+  const p = s.people.find((q) => !q.job)!;
+  p.wear = 200; p.injured = true;
+  sim.advanceClock(s, 30, true);
+  ok(`the damaged robot goes into the Repair Facility (${p.inside}), staffed ${shop.present}`, p.inside === 'repair' && shop.present > 0);
+  sim.advanceClock(s, 90, true);
+  ok(`repaired, with wear reset (${p.injured}, ${p.wear})`, !p.injured && p.wear === 0);
+}
+// 5. Cargo drones bring what is most needed
+{
+  const s = fresh();
+  const pad = sim.build(s, 'drone_pad', 'lowlands', 0)!;
+  ok(`the drone pad is unique`, !sim.canBuild(s, 'drone_pad'));
+  s.resources.materials = 10;
+  ok(`low on materials → materials (${ppl.neededCargo(s)})`, ppl.neededCargo(s) === 'materials');
+  s.resources.materials = st.materialCap(s);
+  main(s).spares = 0; main(s).charging = [5, 5]; s.people[0].battery = 0;
+  ok(`no charged spare and a flat robot → batteries (${ppl.neededCargo(s)})`, ppl.neededCargo(s) === 'batteries');
+  main(s).charging = []; main(s).spares = 3; s.people[0].battery = 1;
+  const ex = sim.build(s, 'extractor', 'center', 0)!; ex.progress = 1; ex.hp = ex.maxHp * 0.3;
+  s.resources.materials = st.materialCap(s);
+  ok(`damaged buildings → repairs (${ppl.neededCargo(s)})`, ppl.neededCargo(s) === 'repairs');
+  ex.hp = ex.maxHp;
+  s.resources.materials = 10;
+  sim.advanceClock(s, (DRONES.firstH[1] + DRONES.intervalH[1] + 1) * H, true);
+  ok(`drones land at a staffed pad (${s.drones.deliveries} deliveries, staffed ${pad.present}, last ${s.drones.last})`, s.drones.deliveries >= 1 && s.resources.materials > 10);
+}
+// 6. The Robot Factory builds robots, for materials, while there are free places; robots never leave
+{
+  const s = fresh();
+  const f = sim.build(s, 'robot_factory', 'center', 0)!;
+  sim.advanceClock(s, 30, true);
+  const n0 = s.people.length, m0 = s.resources.materials;
+  ok(`the factory is staffed (${f.present}) and started a robot (${f.make.toFixed(2)})`, f.present > 0 && f.make >= 0 && m0 <= 2000 - FACTORY.cost);
+  sim.advanceClock(s, (FACTORY.robotH + 2) * H, true);
+  ok(`a new robot after ~${FACTORY.robotH} h (${n0} → ${s.people.length})`, s.people.length > n0);
+  const full = fresh();
+  const g = sim.build(full, 'robot_factory', 'center', 0)!;
+  sim.advanceClock(full, 30, true); g.make = -1;
+  while (full.people.length < st.totalPlaces(full)) st.addPerson(full);
+  sim.advanceClock(full, 30, true);
+  ok(`no new robot without a free place (make ${g.make})`, g.make < 0);
+  const idle = fresh();
+  sim.advanceClock(idle, 40 * H, true);
+  ok(`idle robots never leave (${idle.people.length})`, idle.people.length === 6);
+}
+// 7. Leave job: just this robot stops working there
+{
+  const s = fresh();
+  const ex = sim.build(s, 'extractor', 'lowlands', 0)!;
+  sim.advanceClock(s, 30, false);
+  const [a, b] = s.people.filter((q) => q.job === ex.uid);
+  ppl.releasePerson(s, a);
+  ok(`one leaves (${a.job}), the other stays (${b.job === ex.uid}), crew count ${ex.workers}`, a.job === null && b.job === ex.uid && ex.workers === 1);
+}

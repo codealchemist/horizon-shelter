@@ -8,7 +8,7 @@
 export type SectorId = 'center' | 'lowlands' | 'north_ridge' | 'perimeter';
 export type BuildingType =
   | 'main_shelter' | 'extractor' | 'generator' | 'warehouse'
-  | 'engineering' | 'defense' | 'detection' | 'housing' | 'clinic' | 'airport' | 'sewer';
+  | 'engineering' | 'defense' | 'detection' | 'charging_bay' | 'repair_shop' | 'drone_pad' | 'sewer' | 'robot_factory';
 export type DisasterId =
   | 'earthquake' | 'flood' | 'meteor_shower' | 'lightning_storm' | 'heatwave' | 'blizzard';
 export type TechId = 'det_1' | 'det_2' | 'det_3' | 'eng_1' | 'eng_2' | 'eng_3' | 'pwr_1' | 'pwr_2';
@@ -16,7 +16,8 @@ export type PhaseId = 'prep' | 'alert' | 'impact' | 'recovery';
 
 export const SECTORS: SectorId[] = ['center', 'lowlands', 'north_ridge', 'perimeter'];
 export const BUILDING_TYPES: BuildingType[] = [
-  'main_shelter', 'extractor', 'generator', 'warehouse', 'engineering', 'defense', 'detection', 'housing', 'clinic', 'airport', 'sewer',
+  'main_shelter', 'extractor', 'generator', 'warehouse', 'engineering', 'defense', 'detection', 'charging_bay', 'repair_shop', 'drone_pad',
+  'sewer', 'robot_factory',
 ];
 export const DISASTERS: DisasterId[] = [
   'earthquake', 'flood', 'meteor_shower', 'lightning_storm', 'heatwave', 'blizzard',
@@ -27,7 +28,7 @@ export const START = {
   materials: 120,            // [GDD] solo
   materialsPerExtraPlayer: 45, // [GDD]
   baseEnergy: 15,            // [GDD]
-  population: 6,             // [GDD] solo
+  population: 6,             // [GDD] solo: robots
   popPerExtraPlayer: 2,      // [GDD]
   stability: 100,            // [GDD]
 };
@@ -94,13 +95,14 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   engineering:  { cost: 80, energy: -10, buildTime: 22, maxWorkers: 2, maxHp: 100, buildable: true }, // [GDD]
   defense:      { cost: 65, energy: -8, buildTime: 18, maxWorkers: 0, maxHp: 140, buildable: true }, // [GDD] cost/energy
   detection:    { cost: 90, energy: -15, buildTime: 24, maxWorkers: 2, maxHp: 90, buildable: true }, // [GDD]
-  housing:      { cost: 75, energy: -6, buildTime: 20, maxWorkers: 0, maxHp: 100, buildable: true }, // [GDD] cost/energy; homes need no staff
-  clinic:       { cost: 85, energy: -6, buildTime: 20, maxWorkers: 2, maxHp: 100, buildable: true },
-  airport:      { cost: 95, energy: -6, buildTime: 24, maxWorkers: 1, maxHp: 110, buildable: true, unique: true },
+  charging_bay: { cost: 75, energy: -6, buildTime: 20, maxWorkers: 0, maxHp: 100, buildable: true }, // [GDD] housing's cost/energy; runs on its own
+  repair_shop:  { cost: 85, energy: -6, buildTime: 20, maxWorkers: 2, maxHp: 100, buildable: true },
+  drone_pad:    { cost: 95, energy: -6, buildTime: 24, maxWorkers: 1, maxHp: 110, buildable: true, unique: true },
   sewer:        { cost: 70, energy: -4, buildTime: 20, maxWorkers: 0, maxHp: 120, buildable: true },
+  robot_factory: { cost: 110, energy: -8, buildTime: 26, maxWorkers: 1, maxHp: 110, buildable: true, unique: true },
 };
 
-/** Self-running buildings that can break down. Housing runs on its own too but never breaks. */
+/** Self-running buildings that can break down. Charging bays run on their own too but never break. */
 export const DEFECT_TYPES: BuildingType[] = ['generator', 'defense', 'warehouse', 'sewer'];
 
 /**
@@ -116,11 +118,11 @@ export const DEFECTS = {
 /** The Main Shelter is a nuclear bunker: no disaster damage, and its vault keeps this much Materials safe. */
 export const BUNKER = { vault: 100 };
 
-/** Sewer system: each working sewer cuts flood effects (damage, injuries, stability, stock loss) city-wide. */
+/** Sewer system: each working sewer cuts flood effects (building and robot damage, stability, stock loss) city-wide. */
 export const SEWER = { reductionPerSewer: 0.3, reductionCap: 0.75 };
 
 export const PRODUCTION = {
-  extractorPerWorker: 0.5,    // materials/sec per assigned worker at full power (people are scarce: each one counts)
+  extractorPerWorker: 0.5,    // materials/sec per assigned worker at full power (robots are scarce: each one counts)
   shelterScavengePerWorker: 0.18,
   lowlandsExtractorBonus: 0.25,   // [GDD]
   northRidgeGenDetBonus: 0.2,     // [GDD]
@@ -128,14 +130,14 @@ export const PRODUCTION = {
   warehouseProtection: 0.5,       // [GDD] fraction of stock protected
   engineeringSpeedPerHub: 0.35,   // [GDD]
   engineeringSpeedPerWorker: 0.1,
-  /** Stability lost per death / per injury. */
+  /** Stability lost per robot destroyed / damaged. */
   stabilityPerDeath: 2,
   stabilityPerInjury: 0.5,
   repairHpPerSec: 4,
   repairCostPerHp: 0.35,
   stabilityRegenPerSec: 0.06,
-  housingRegenPerSec: 0.01,       // extra stability regen per lived-in housing
-  /** In recovery mode, survivors are found in the ruins (one every N sec) up to the starting population. */
+  bayRegenPerSec: 0.01,           // extra stability regen per working charging bay
+  /** In recovery mode, working robots are salvaged from the ruins (one every N sec) up to the starting count. */
   recoverySurvivorSec: 60,
   recoveryMaterialCushion: 65,    // [GDD]
   recoveryStabilityAfterCollapse: 35,
@@ -147,7 +149,7 @@ export const PRODUCTION = {
   recoveryStabilityRegen: 2,
   /** After a collapse, stability cannot trigger another one for this long. */
   collapseGraceSec: 90,
-  /** On collapse, people outside a shelter in a struck sector survive with this chance (everyone else is safe). */
+  /** On collapse, robots outside a shelter in a struck sector survive with this chance (everyone else is safe). */
   collapseExposedSurvival: 0.4,
   regroupStability: 15,           // [GDD] +15% stability action
   regroupCooldownSec: 30,
@@ -210,7 +212,7 @@ export interface DisasterDef {
 }
 
 export const DISASTER_DEFS: Record<DisasterId, DisasterDef> = {
-  earthquake:      { sectors: ['center', 'perimeter'], hpDamage: 74, offSectorFactor: 0.35, stability: 35, materialLoss: 0, vulnerable: ['warehouse', 'housing'], climate: false, powerPenalty: 0 },
+  earthquake:      { sectors: ['center', 'perimeter'], hpDamage: 74, offSectorFactor: 0.35, stability: 35, materialLoss: 0, vulnerable: ['warehouse', 'charging_bay'], climate: false, powerPenalty: 0 },
   flood:           { sectors: ['lowlands', 'perimeter'], hpDamage: 81, offSectorFactor: 0, stability: 27, materialLoss: 0.35, vulnerable: ['extractor'], climate: false, powerPenalty: 0 },
   meteor_shower:   { sectors: ['north_ridge', 'perimeter'], hpDamage: 94, offSectorFactor: 0.1, stability: 30, materialLoss: 0.2, vulnerable: [], climate: false, powerPenalty: 0 },
   lightning_storm: { sectors: ['north_ridge', 'center'], hpDamage: 61, offSectorFactor: 0.1, stability: 24, materialLoss: 0, vulnerable: ['generator', 'detection'], climate: false, powerPenalty: 0.4 },
@@ -247,31 +249,30 @@ export const PLOT_GRID: Record<SectorId, [number, number][]> = {
   lowlands: [[5, 2]],
 };
 
-// ── People, shelters, clinics, defenses ─────────────────────────────────────
+// ── Robots, shelters, repairs, defenses ─────────────────────────────────────
+// The city's workforce is robots (still `Person` / `people` in code).
 
 /**
- * Places in each finished building: people live there (their bed) and shelter there during a strike.
- * `protection`: share of the injury risk it takes away from the people inside during a strike, × the building's
+ * Places in each finished building: robots take cover there during a strike.
+ * `protection`: share of the damage risk it takes away from the robots inside during a strike, × the building's
  * HP fraction (the Main Shelter, a nuclear bunker, always protects fully). Unlisted types use SHELTER_DEFAULT.
- * The Main Shelter has at least as many places as the starting population.
+ * The Main Shelter has at least as many places as the starting robots.
  */
 export const SHELTER: Partial<Record<BuildingType, { places: number; protection: number }>> = {
   main_shelter: { places: 20, protection: 1 },
   defense: { places: 4, protection: 0.8 },
   sewer: { places: 2, protection: 0.7 },
-  housing: { places: 4, protection: 0.6 },
+  charging_bay: { places: 4, protection: 0.6 },
   warehouse: { places: 2, protection: 0.5 },
 };
-/** Any other finished building: a couple of cots in the back room, light protection. */
+/** Any other finished building: a corner to park in, light protection. */
 export const SHELTER_DEFAULT = { places: 2, protection: 0.3 };
 
 export const PEOPLE = {
   walkSpeed: 55,          // world units / game second
-  shelterEntrySec: 4,     // time to get inside a shelter or clinic once at the door
+  shelterEntrySec: 4,     // time to get inside a shelter or repair shop once at the door
   /** Taking cover: walking this far is worth going from no protection to full protection. */
   shelterDetour: 600,
-  /** …and people walk this much further to shelter in their own home. */
-  homeBias: 60,
   jobEntrySec: 1,
   /** The Main Shelter cannot fall below this HP fraction (it is indestructible). */
   mainShelterMinHp: 0.3,
@@ -282,8 +283,9 @@ export const PEOPLE = {
   autoAssignOnBuild: 2,
 };
 
+/** Robots damaged (or destroyed) by disasters. */
 export const INJURY = {
-  /** Expected injuries per person over one full impact in a target sector, before modifiers. */
+  /** Expected damage per robot over one full impact in a target sector, before modifiers. */
   openRisk: 0.7,
   buildingRisk: 0.15,
   /** Emergency repair crews work on a damaged building in the struck area: worse than the open (falling debris). */
@@ -292,80 +294,86 @@ export const INJURY = {
   severityDivisor: 75,
   heavyThreshold: 1.05,
   heavyMultiplier: 1.6,
-  deathChanceOpen: 0.15,      // × severity (× heavy) when an injury happens in the open
+  deathChanceOpen: 0.15,      // × severity (× heavy): destroyed instead of damaged, in the open
   deathChanceBuilding: 0.05,
-  reinjuryDeathChance: 0.5,
-  collapseInjuryChance: 0.5,  // occupants of a building destroyed around them
+  reinjuryDeathChance: 0.5,   // hit again while damaged
+  collapseInjuryChance: 0.5,  // robots inside a building destroyed around them
 };
 
-export const CLINIC = {
-  beds: 3,                  // at full HP
-  healSec: 40,              // with one medic; each extra medic +50%
-  extraMedicBonus: 0.5,
-  bleedOutSec: 150,         // untreated injured roll once for death after this long
-  bleedOutDeathChance: 0.35,
-  naturalHealSec: 360,      // untreated injured eventually recover
+/** The Repair facility fixes damaged and broken-down robots (and resets their wear). */
+export const REPAIR = {
+  stations: 3,              // at full HP
+  fixSec: 40,               // with one technician; each extra technician +50%
+  extraTechBonus: 0.5,
+  shortSec: 150,            // a robot damaged by a disaster and left unrepaired this long rolls once for a fatal short circuit
+  shortChance: 0.35,        // (a worn-out breakdown never destroys a robot: only events do)
+  fieldFixSec: 360,         // unrepaired robots are eventually patched up at the Main Shelter…
+  fieldWearH: 36,           // …which only takes their wear down to this (the Repair facility resets it to 0)
 };
 
-// ── Clock, fatigue, homes, airport ─────────────────────────────────────────
+// ── Clock, batteries, wear, drones, factory ────────────────────────────────
 
 /** One in-game hour lasts this many game seconds (a 600 s wave ≈ 20 h). The game starts at 06:00. */
 export const CLOCK = { hourSec: 30, startHour: 6 };
 
 /**
- * Fatigue is counted in hours awake. Energy shown to the player = 1 − fatigue / maxH.
- * Tired after 8 h (output drops), dangerous after 12 h (injuries and accidents).
- * 8 h at home recovers a full 16 h of fatigue.
+ * Batteries: a full one lasts `capacityH` hours of work (1.5× the 16 h people used to stay awake). An empty robot
+ * stops where it is until another robot brings it a charged spare. Robots running low swap their own battery at
+ * the nearest charged spare. Spares sit in the Main Shelter and in each Charging bay; a swapped-out battery goes
+ * back to recharge there.
  */
-export const FATIGUE = {
-  tiredH: 8,
-  dangerH: 12,
-  maxH: 16,
-  capH: 20,
-  /** Gain per hour: working on shift / awake (walking, sheltering in a crisis). */
+export const BATTERY = {
+  capacityH: 24,
+  /** Drain per hour (in hours of capacity): working / moving / idle; none while parked inside a shelter. */
   workPerH: 1,
-  awakePerH: 0.5,
-  /** Recovery per hour by where they rest. */
-  restHomePerH: 2,
-  restShiftPerH: 1,     // off-shift, resting on site (shift rotation)
-  restClinicPerH: 1,
-  restOpenPerH: 0.6,    // no home: sleeping rough near the Main Shelter
-  /** Output multiplier: 1 up to tiredH, linearly to perfAtDanger at dangerH, then −perfDropPerH per hour, floored. */
-  perfAtDanger: 0.6,
-  perfDropPerH: 0.05,
-  perfFloor: 0.35,
-  /** Hazards per working hour past dangerH (each grows per extra hour). */
-  injuryPerH: 0.05,
-  injuryGrowthPerH: 0.03,
-  accidentPerH: 0.08,
-  accidentGrowthPerH: 0.04,
-  accidentHp: [6, 16] as [number, number],
-  accidentStability: 1,
-  /** Shift rotation: who works and who rests is reshuffled every N hours. */
-  shiftH: 4,
+  movePerH: 0.5,
+  idlePerH: 0.25,
+  /** Below this charge a robot works in power-saving mode (`slowPerf` output) and goes to swap its battery. */
+  lowAt: 0.2,
+  slowPerf: 0.7,
+  /** Spare batteries: in the Main Shelter, and per Charging bay. */
+  spareMain: 3,
+  sparePerBay: 1,
+  /** Hours to recharge a swapped-out battery (at full power; slower when power is short). */
+  rechargeH: 6,
+  swapSec: 3,
+  /** A helper only takes the rescue if it has at least this much charge itself. */
+  helperMin: 0.3,
 };
 
+/**
+ * Wear: hours of work since the robot's last repair. No breakdowns for the first `safeH`; then the chance per
+ * working hour is `failPerH`, growing by `growthPerH` for every hour past it. A breakdown is damage (repair shop).
+ */
+export const WEAR = { safeH: 72, failPerH: 0.01, growthPerH: 0.004 };
 
-export const AIRPORT = {
-  /** Hours from the airport opening to the first flight, then between flights. */
-  firstFlightH: [2, 4] as [number, number],
-  intervalH: [10, 20] as [number, number],
-  /** Flights that will ever come (a few per game). */
-  maxFlights: 8,
-  /** People per flight. */
-  pax: [1, 2] as [number, number],
-  /** Plane approach animation length (game seconds). */
-  approachSec: 14,
-  /** Idle people get restless, then leave on the next departure. */
-  restlessH: 8,
-  leaveH: 12,
-  stabilityPerArrival: 1,
-  stabilityPerDeparture: 2,
+/**
+ * Drone landing area: cargo drones land every few hours while it is staffed and the sky is clear, carrying the
+ * supply the city needs most: materials, repair parts for damaged buildings, or charged batteries.
+ */
+export const DRONES = {
+  firstH: [2, 4] as [number, number],
+  intervalH: [8, 14] as [number, number],
+  /** Landing and take-off animation length, and time on the pad (game seconds). */
+  approachSec: 12,
+  unloadSec: 8,
+  materials: 90,
+  materialsPerWave: 10,
+  /** Repair parts: HP restored, shared out to the most damaged buildings. */
+  repairHp: 80,
+  /** Materials count as the most needed below this share of the storage cap. */
+  lowMaterials: 0.4,
 };
+
+/**
+ * Robot factory (one per city): one robot every `robotH` hours of a full crew's work, paid when it starts. Never past the
+ * city's places. A wave is 20–30 h, so a staffed factory adds roughly one robot per wave (the old airport brought ~7 a game).
+ */
+export const FACTORY = { robotH: 16, cost: 80 };
 
 export const DEFENSE = {
   radius: 300,
   perimeterRadiusBonus: 0.2,  // [GDD] perimeter defenses are stronger: bigger area
-  reductionPerDefense: 0.35,  // damage & injury reduction for anything under the dome (not floods)
+  reductionPerDefense: 0.35,  // damage reduction for anything under the dome (not floods)
   reductionCap: 0.8,
 };

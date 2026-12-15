@@ -38,7 +38,7 @@ Each wave lasts **10 to 15 minutes** of continuous game time (with no forced pau
 | :---- | :---- | :---- | :---- | :---- |
 | **Materials** | `120` solo (`+45` per extra co-op player) | `200` base (`+150` per active Fortified Warehouse) | Construct buildings, walls/levees, research techs, and repair damage. | Destroyed/flooded extractors, lack of workers, or exposed stock lost in floods/meteors. |
 | **Energy** | `15` base generation | Dynamic (`Generated - Consumed`) | Power extractors at full speed, engineering workshops, defenses, and detection stations. | Power outages from storms, destroyed generators, or over-expansion without backup. |
-| **Population (Operatives)** | `6` solo (`+2` per extra co-op player) | No cap. Newcomers arrive only by plane at the Airport (a few times per game); beds come from the Main Shelter and Housing | Assign workers to buildings to drive production, construction, and repairs. | Casualties, and idle people leaving by air; never drops below `minSurvivors` in the Shelter. |
+| **Population (Robots)** | `6` solo (`+2` per extra co-op player) | No cap but the city's places. New robots come only from the Robot Factory; robots never leave, but disasters can damage or destroy them | Assign robots to buildings to drive production, construction, research and repairs. Each runs on a battery and wears out with work (see §15). |
 | **Stability** | `100%` | `0%` to `100%` | Absorbs critical shocks, prevents chain collapses, and keeps operations steady. | Drops during impacts, more when buildings are actually hit; hitting `0%` (or losing every building) collapses the **struck districts** (§7). |
 
 ## 4\. Sectors and Initial Buildings (9 Structures)
@@ -63,10 +63,11 @@ Buildings marked **self-running** work without staff once built (crews still bui
 | 5 | `engineering` | **Engineering Hub** | Support & Works | `80` Mat · `-10` Energy · `22s` | `2` | Speeds up construction and repairs by `+35%` per hub plus worker bonuses. |
 | 6 | `defense` | **Modular Defense** | Mitigation | `65` Mat · `-8` Energy · `18s` | self-running | Its **dome** (radius `300`, `+20%` in the Perimeter) cuts damage and injuries for everything under it, and softens the stability hit when it covers a target sector — **except against floods**. `4` places, `80%` protection. The dome works whenever the defense is built, standing and not broken down; it needs no crew. |
 | 7 | `detection` | **Detection Station** | Early Warning | `90` Mat · `-15` Energy · `24s` | `2` | Enables early warning radar/telemetry research to forecast disasters and risk zones. |
-| 8 | `housing` | **Housing** | Homes | `75` Mat · `-6` Energy · `20s` | self-running (never breaks down) | `4` places (beds and shelter), `60%` protection. Does **not** create people. Lived-in housing speeds up stability regen. |
-| 9 | `clinic` | **Medical Post** | Health | `85` Mat · `-6` Energy · `20s` | `2` | Injured people go here to be treated (`3` beds at full HP). Needs medics on site. |
-| 10 | `airport` | **Airport** | Arrivals | `95` Mat · `-6` Energy · `24s` | `1` | The only source of newcomers: flights bring `1–2` people a few times per game. Idle people leave from here. Needs a controller; can be destroyed. Only one. |
+| 8 | `charging_bay` | **Charging Bay** | Batteries | `75` Mat · `-6` Energy · `20s` | self-running (never breaks down) | `4` places, `60%` protection. Adds `1` spare battery to the city's supply and recharges swapped batteries. Speeds up stability regen. |
+| 9 | `repair_shop` | **Repair Facility** | Maintenance | `85` Mat · `-6` Energy · `20s` | `2` | Damaged and broken-down robots are repaired here (`3` stations at full HP), and their wear is reset. Needs technicians on site. |
+| 10 | `drone_pad` | **Drone Landing Area** | Supplies | `95` Mat · `-6` Energy · `24s` | `1` | Cargo drones land every `8–14` h with what the city needs most: Materials, charged batteries or repair parts (see §15). Needs a controller; can be destroyed. Only one. |
 | 11 | `sewer` | **Sewer System** | Flood Defense | `70` Mat · `-4` Energy · `20s` | self-running | Each working sewer cuts flood damage, injuries, stability loss and stock loss by `30%` city-wide (up to `75%`). The 3D flood water rises less. |
+| 12 | `robot_factory` | **Robot Factory** | New robots | `110` Mat · `-8` Energy · `26s` | `1` | Builds a robot every `16` h of work for `80` Materials each, while the city has a free place. Only one. |
 
 ## 5\. Adverse Disasters, Progression, and Combined Events
 
@@ -112,7 +113,7 @@ When Stability reaches `0%` or all non-shelter structures are lost, **only the d
 * In a struck district, every building outside a working defense dome is lost. Domes save the buildings under them, except from floods, where each building survives only with the sewer flood-guard chance (`30%` per sewer, max `75%`).
 * Other districts are untouched. The Main Shelter never falls.
 * `25%` of each lost building's cost is salvaged as Materials. Stored Materials, unlocked techs and research in progress are kept.
-* People outside a building's places (not at home or sheltering) in a struck district survive with a `40%` chance; everyone else is safe.
+* Robots outside a building's places (not sheltering) in a struck district survive with a `40%` chance; everyone else is safe.
 * At most one collapse per strike. Outside a strike (stability lost to accidents and unrest) no buildings fall; the city only enters recovery mode.
 * **Recovery mode:** construction and repairs `+50%` faster, stability regen ×2, survivors trickle back from the ruins.
 
@@ -146,7 +147,7 @@ The game has two views, switched with **🌍 Overview / 🗺 Map** at the top ri
 * The terrain follows the sectors: North Ridge is a mesa, the Protected Center a raised plateau, the Perimeter open ground and the Lowlands a basin with a river.
 * **The only interaction is navigation:** tapping a sector (or its floating label) opens the **Map** on that area. Everything you configure (building, staffing, repairs) happens on the Map.
 * **The Map shows one area at a time**: North Ridge, West Perimeter, Protected Center, East Perimeter or Lowlands (the Perimeter's two wings are separate areas). The land around the area is dimmed and carries no information, and the camera can't pan or zoom out beyond it. An area bar at the bottom switches areas (⚠ marks threatened ones) and its 🌍 button returns to the overview.
-* **The Map is the same 3D world seen straight down** (no perspective): the same Blender models, people, drones, plane, damage and disaster effects as the overview, without the sky, clouds and haze. On top, a flat information layer shows what the player reads: free plots (dashed squares with +), construction progress rings, health bars and repairs, places and clinic badges, warnings, power lines, defense coverage, areas at risk, the selection, and markers on people (resting, injured, selected). Weather moods tint the screen.
+* **The Map is the same 3D world seen straight down** (no perspective): the same Blender models, robots, drones, the cargo drone, damage and disaster effects as the overview, without the sky, clouds and haze. On top, a flat information layer shows what the player reads: free plots (dashed squares with +), construction progress rings, health bars and repairs, places and clinic badges, warnings, power lines, defense coverage, areas at risk, the selection, and markers on people (resting, injured, selected). Weather moods tint the screen.
 * On the Map, a preview of the overview sits at the top of the side panel with the current area outlined, styled as an old TV (low resolution and frame rate, scanlines, a rolling band, a faint flicker); tap it to return. Phones skip the preview and use the 🌍 button.
 * By default the game switches to the overview when a disaster strikes (setting in the Graphics tab). The Graphics tab also has a High/Low quality setting (Low turns off shadows and ink outlines and caps resolution; it's the default on phones). The Graphics tab also has the map layers and the disaster effect strength.
 * In the dev build, the Dev tab has sliders that adjust the overview camera; their values are saved. **Perspective** (8–30°, default 16°) sets how steeply the camera looks down; the lens widens with it to keep the sky across the top fifth and the camera moves in to fit the city, so low is a narrow lens from far away and high a wide lens up close. **Camera angle** (−45° to 45°, default −9°) turns the camera around the city; it re-frames to keep the whole city in view. **Look up / down** (−20° to 20°, default 0°) then turns the camera in place, showing more sky or more ground. Four more sliders then move the camera from that framed spot without turning it: **Zoom** (1–4×; 2× is halfway to the middle of the city), **Move left / right** (±1200 units), **Move back / forward** (±1500) and **Move down / up** (−400 to +1200; never below the ground). **Reset position** puts those four back to the framed spot.
@@ -233,7 +234,7 @@ All of these live in the **Dev tab**, which exists only in the dev build (`npm r
 | :---- | :---- |
 | Extractor output | `0.5` Materials/s per worker **on site** (raised from `0.34` because people are now scarce) (nothing when unstaffed), × power ratio, × HP factor (`40%–100%`) |
 | Shelter scavenging | `0.18` Materials/s per Shelter worker |
-| Worker output | Every production, power, research, construction, repair, defense and clinic effect uses the crew's summed **performance** (see §15), so tired workers do less. |
+| Worker output | Every production, power, research, construction, repair, defense and robot-factory effect uses the crew's summed **performance**: `100%` per robot, `70%` while its battery is low (see §15). |
 | Generator output | Full output whenever built and not broken down (no staff); scales `50%–100%` with HP |
 | Energy consumption | Self-running buildings draw power whenever they work; staffed buildings only while someone is on site. The base grid (`15`) and the Main Shelter core (`+10`) always produce. |
 | Power shortage | All consumers run at `generated / consumed` efficiency |
@@ -241,8 +242,8 @@ All of these live in the **Dev tab**, which exists only in the dev build (`npm r
 | Repair | `0.35` Materials per missing HP (paid upfront), `4` HP/s × works speed × crew factor. Needs a crew on site. |
 | Demolish refund | `30%` of cost × HP fraction |
 | Material cap in co-op | `+50` per extra player, so the co-op starting stock fits |
-| Stability regen | `0.06`%/s + `0.01`%/s per lived-in Housing (×2 with `eng_3`), halved below `70%` power, paused during impact. Each injury `−0.5%`, each death `−2%`. |
-| Population growth | None. Newcomers arrive only by plane (see §15). In recovery mode, `+1` survivor is found in the ruins every `60s` (÷2 with `eng_3`) up to the starting population. |
+| Stability regen | `0.06`%/s + `0.01`%/s per Charging Bay (×2 with `eng_3`), halved below `70%` power, paused during impact. Each damaged robot `−0.5%`, each destroyed robot `−2%`. |
+| Population growth | Only from the Robot Factory (see §15). In recovery mode, `+1` working robot is salvaged from the ruins every `60s` (÷2 with `eng_3`) up to the starting population. |
 
 ### Research
 
@@ -263,7 +264,7 @@ Damage is resolved in pulses every `2.5s` across the Impact phase. Totals per bu
 
 | Disaster | HP damage | Off-sector | Stability | Exposed stock lost | Vulnerable (×1.6) | Power penalty |
 | :---- | :---- | :---- | :---- | :---- | :---- | :---- |
-| `earthquake` | `74` | `35%` | `35` | — | Warehouse, Housing | — |
+| `earthquake` | `74` | `35%` | `35` | — | Warehouse, Charging Bay | — |
 | `flood` | `81` | — | `27` | `35%` | Extractor | — |
 | `meteor_shower` | `94` | `10%` | `30` | `20%` | — | — |
 | `lightning_storm` | `61` | `10%` | `24` | — | Generator, Detection | `−40%` |
@@ -285,7 +286,7 @@ Damage is resolved in pulses every `2.5s` across the Impact phase. Totals per bu
 * After a collapse there is a `90s` grace period in which stability cannot trigger another collapse.
 * **Regroup** (`+15%` Stability) is available in recovery mode with a `30s` cooldown.
 * Recovery mode ends when population ≥ `50%` of the starting population and Stability ≥ `60%`.
-* If the Airport is in a struck district and not domed, it falls too; flights resume once it is rebuilt.
+* If the Drone Landing Area is in a struck district and not domed, it falls too; deliveries resume once it is rebuilt.
 
 ### Co-op Bot Allies
 
@@ -293,13 +294,13 @@ Damage is resolved in pulses every `2.5s` across the Impact phase. Totals per bu
   * 1 bot: everything.
   * 2 bots: economy + people · defense + science.
   * 3 bots: economy · defense · people + science.
-  * *Economy:* extractors, power, airport, housing, warehouses and their repairs. *Defense:* domes over unprotected buildings, sewers, all other repairs. *People:* rest exhausted workers, staffing, moving a worker off scavenging or a full extractor to a site with no crew. *Science:* research, detection, engineering, clinic.
-* Within its tasks a bot follows this priority order: (never orders Take cover: that is the player's call; only the solo autopilot in balance runs does, when a revealed strike is `≤ 25s` away or one hits) → repair the worst-damaged building (outside impact) → send the most exhausted worker home (outside a crisis) → staff idle workers (construction and repairs first) → research → build (extractors/power → airport once there is an extractor and spare power → clinic when someone is injured → defenses when shelter space is short → housing when someone has no bed (one at a time) → warehouse → detection → engineering → defenses placed to cover the most unprotected buildings → more extractors). Bots do not start buildings nobody can staff.
+  * *Economy:* extractors, power, the drone pad, charging bays (when spares fall below one per three robots), the robot factory, warehouses and their repairs. *Defense:* domes over unprotected buildings, sewers, all other repairs. *People:* staffing (battery swaps and rescues run on their own), moving a worker off scavenging or a full extractor to a site with no crew. *Science:* research, detection, engineering, clinic.
+* Within its tasks a bot follows this priority order: (never orders Take cover: that is the player's call; only the solo autopilot in balance runs does, when a revealed strike is `≤ 25s` away or one hits) → repair the worst-damaged building (outside impact) → staff idle robots (construction and repairs first; when nobody is free, borrow one from scavenging, a full extractor, Engineering or one of several extractors for a site with no crew, the drone pad or the factory) → research → build (extractors/power → drone pad once there is an extractor and spare power → charging bay when spares fall below one per three robots (one at a time) → robot factory once there is spare power → repair facility when a robot is damaged or getting worn → defenses when shelter space is short → warehouse → detection → engineering → defenses placed to cover the most unprotected buildings → more extractors). Bots do not start buildings nobody can staff.
 * Bots appear on the map as numbered drones and their actions appear in the log.
 
-## 12\. People, Sheltering & Health
+## 12\. Robots, Sheltering & Damage
 
-Every operative is an individual on the map, not just a number.
+Every robot is an individual on the map, not just a number. (This section still says "people" and "injuries" in places: read robots and damage.)
 
 ### Workers
 
@@ -310,23 +311,23 @@ Every operative is an individual on the map, not just a number.
 
 ### Places & Protection
 
-* Beds and shelter are the same thing: every finished building has **places**. Each person gets one as their home (see Homes in §15); during a strike the same places shelter people.
-* Places: Main Shelter `20` (at least the starting population), Modular Defense `4`, Housing `4`, every other finished building `2`. Damage doesn't remove places.
-* **Protection** is the share of a strike's injury risk a building takes off the people inside: Main Shelter `100%` (always), Modular Defense `80%`, Sewer `70%`, Housing `60%`, Warehouse `50%`, any other building `30%`, all × the building's HP fraction.
+* Every finished building has **places**: during a strike they shelter robots, and the number of places caps how many robots the factory may build.
+* Places: Main Shelter `20` (at least the starting population), Modular Defense `4`, Charging Bay `4`, every other finished building `2`. Damage doesn't remove places.
+* **Protection** is the share of a strike's injury risk a building takes off the people inside: Main Shelter `100%` (always), Modular Defense `80%`, Sewer `70%`, Charging Bay `60%`, Warehouse `50%`, any other building `30%`, all × the building's HP fraction.
 * The map shows one badge per building, `inside/places (+on the way)`, coloured by protection.
 
 ### Taking Cover
 
 * **Nobody takes cover on their own.** When a strike begins without an order, people keep doing what they were doing; during a strike the Take cover button pulses red.
-* The order only applies to the **threatened areas**: the struck districts during a strike; before it, the risk districts once the sensors know them, otherwise every district. It covers the people whose job (or home, when off duty) is there. **Every other district keeps working normally**, and flights keep landing unless the airport's own district is covered.
-* Covered people go home or to the building with guest room that is best for them: the walk is weighed against how much safer the place is (`600` units of walking ≈ going from no protection to full; `60` units of preference for their own home), and a building outside the threatened districts counts as fully safe. Getting inside takes `4s` at the door, so the order has to go out before the strike.
+* The order only applies to the **threatened areas**: the struck districts during a strike; before it, the risk districts once the sensors know them, otherwise every district. It covers the robots whose job (or, for idle ones, where they stand) is there. **Every other district keeps working normally**, and flights keep landing unless the airport's own district is covered.
+* Covered robots go to the building with guest room that is best for them: the walk is weighed against how much safer the place is (`600` units of walking ≈ going from no protection to full), and a building outside the threatened districts counts as fully safe. Getting inside takes `4s` at the door, so the order has to go out before the strike.
 * People already inside stay when their building is damaged. If it is **destroyed**, its occupants are thrown out and have a `50%` chance of injury.
 * When the impact ends, everyone automatically goes **back to work**.
 * While under cover, the covered districts don't work: production, research and construction there stop. This is the core trade-off between speed and safety.
 
 ### Emergency Repairs
 
-* During a strike, a damaged building in a struck district can get an **emergency repair** (same cost as a repair). Its crew, called in even if they were resting, ignores the take-cover order and works through the strike.
+* During a strike, a damaged building in a struck district can get an **emergency repair** (same cost as a repair). Its crew ignores the take-cover order and works through the strike.
 * Emergency crews are the most exposed people in the city: base risk `0.9` over a full impact, and injuries count as in the open.
 * The building shows a red ⚠ badge on the map. When the strike ends, the repair carries on as a normal one.
 
@@ -348,11 +349,7 @@ Each impact pulse, every person in an affected sector rolls for injury, unless t
 
 Deaths never take the population below `minSurvivors`.
 
-### Medical Post
-
-* Injured people can't work. They walk (at half speed) to a Medical Post with a free bed.
-* With at least one medic on site, a patient heals in `40s` (each extra medic `+50%`, scaled by the Post's HP).
-* Untreated injured people roll once after `150s` with a `35%` chance of death, and recover on their own after `360s`.
+See §15 (Repair Facility) for damaged robots.
 
 ## 13\. Event Report (After-Action Brief)
 
@@ -360,74 +357,83 @@ When an impact ends, the game pauses and shows a report for that event. Debug-tr
 
 * **Header:** wave, event(s), a response grade `A–F` and a score out of 100.
 * **Score:** `55%` people protected (`1 − (killed + 0.4 × injured) / population`) + `30%` structural damage blocked + `15%` stability shielded − `4%` per destroyed building (max `−20%`). Grades: `A ≥ 80`, `B ≥ 65`, `C ≥ 50`, `D ≥ 35`.
-* **People at the strike:** in shelters or homes / in buildings / outside the strike / heading to cover / in the open, plus injured, killed and recovered; the warning lead time and how long before the strike cover was ordered.
+* **People at the strike:** in shelters / in buildings / outside the strike / heading to cover / in the open, plus injured, killed and recovered; the warning lead time and how long before the strike cover was ordered.
 * **What absorbed the damage:** potential vs taken HP, broken down by defenses, early warning, reinforced foundations, engineering hubs and climate tech.
 * **Resources:** materials lost/protected, stability lost/shielded.
-* **Community prosperity:** an index (`5 × people + 4 × buildings + 8 × techs + 0.6 × income/min + 0.4 × stability`, income = what the current crews would produce at work, counting building damage, power and injured workers but not sheltering or resting, since both snapshots fall around the strike when nobody works), compared before → after the event, with trend charts across events (prosperity line, casualty bars).
-* **Lessons:** targeted tips, e.g. order cover earlier, build more shelter space, place defenses to cover key buildings, build/staff a Medical Post, research early warning, staff a warehouse.
+* **Community prosperity:** an index (`5 × people + 4 × buildings + 8 × techs + 0.6 × income/min + 0.4 × stability`, income = what the current crews would produce at work, counting building damage, power and damaged or flat robots but not sheltering or battery swaps, since both snapshots fall around the strike when nobody works), compared before → after the event, with trend charts across events (prosperity line, casualty bars).
+* **Lessons:** targeted tips, e.g. order cover earlier, build more shelter space, place defenses to cover key buildings, build/staff a Repair Facility, research early warning, staff a warehouse.
 * **Share:** a 1080×1350 PNG summary card, shared through the system share sheet where the browser supports sharing files, otherwise downloaded.
 
 ## 14\. Interface: Info Panels, Pause, Saves
 
 * **Header info panels:** clicking the wave/phase, Materials, Energy, Operatives or Stability block opens a panel with one shared layout:
   * a headline number with its trend across waves, and up to three status chips;
-  * one "what to do now" line, most urgent first, with a button when there is a direct action (rest tired workers, take cover, regroup);
+  * one "what to do now" line, most urgent first, with a button when there is a direct action (take cover, regroup);
   * tabs: **Overview** (grouped cards with stacked bars, meters, a stability gauge, the wave timeline, warning levels), a filterable **list** (people, producers, energy sources and consumers, past waves), and **How it works** (short rule cards).
 * **Event report:** headline numbers on top, then Summary, Damage, People and History tabs; history is filterable by disaster type.
 * **Pause:** whenever the main menu, an info panel or a report is open, the game clock, events, bots and all animations stop. `Esc` opens the menu or closes the open panel.
-* **Saves:** 3 manual slots and an autosave (made at every new wave and whenever the menu opens) in browser storage. Games can be exported to and imported from JSON files: `{ "format": "horizon-shelter-save", "version": 2, "savedAt", "state" }`. Saves from other versions or from other software are rejected with a message.
+* **Saves:** 3 manual slots and an autosave (made at every new wave and whenever the menu opens) in browser storage. Games can be exported to and imported from JSON files: `{ "format": "horizon-shelter-save", "version": 5, "savedAt", "state" }`. Saves from before the robots (version < 5) or from other software are rejected with a message.
 
-## 15\. Time, Fatigue, Homes & the Airport
+## 15\. Time, Robots: Batteries, Wear, Cargo Drones & the Factory
+
+The city's workers are **robots** (walking utility bots). They never rest, never leave and are not born: new ones come from the Robot Factory.
 
 ### Clock
 
 * One in-game hour lasts `30` game seconds, so a `600s` wave is about `20` hours. The game starts on Day 1 at `06:00`; the header shows the day and time.
 
-### Fatigue & Rest
+### Batteries
 
-Each person has **fatigue**, counted in hours. Energy shown to the player = `1 − fatigue / 16`.
-
-| Parameter | Value |
-| :---- | :---- |
-| Gain | `+1`/h working on shift, `+0.5`/h walking or otherwise on their feet, `0` sheltering |
-| Recovery | `−2`/h at home in bed (8 h = full recovery from 16 h), `−1`/h off shift on site (rotation), `−1`/h in a clinic bed, `−0.6`/h sleeping rough (no bed) |
-| Performance | `100%` up to `8` h; down to `60%` at `12` h; then `−5%` per hour, floor `35%` |
-| Past `12` h | Each working hour: injury chance `5%` (+`3%` per extra hour), accident chance `8%` (+`4%` per extra hour). An accident deals `6–16` HP to the building (never below `5%`; under construction it loses progress) and costs `1%` Stability. |
-| Rest orders | Send one person, a whole crew, or every tired worker (`≥ 8` h) to rest at their place (for workers, where they work). They keep their job and go back automatically once fully rested; call them back earlier and they return partly recovered. Idle people go home on their own. |
-
-### Shift Rotation
-
-* Any built building with workers can turn on **shift rotation**: its crew cap doubles. The least tired `maxWorkers` people work; the rest recover on site. Shifts reshuffle every `4` hours (and immediately if someone on shift leaves).
-* Rotation needs at least `maxWorkers + 1` people assigned to have an effect. Turning it off sends the extra crew back to idle.
-
-### Homes
-
-* Places (beds): Main Shelter `20`, Housing and Modular Defense `4`, every other finished building `2`.
-* **Workers live where they work** while it has room, so a rest order doesn't send them across the city. Anyone else keeps their place, and people without one get the free place nearest their job.
-* **Rest in:** the player can pick any finished building with a free place for one person. That place is theirs until the player chooses **Live where they work**, or the building is destroyed. Chosen places are kept first when places are handed out.
-
-### People Controls
-
-* **Select a person** by tapping their dot on the map, or their number in a building's list. A ring marks them on the map (dashed around the building when they are inside it).
-* The **person panel** shows what they are doing and where, their energy and hours awake, their job and their place, each a link to that building.
-* Actions: **Rest now** at their place, **Call back**, **Rest in** the building they are in, **Rest somewhere else** (the `4` nearest buildings with a free place, with free places and protection), **Live where they work**, **Leave job**.
-* A building's panel lists **everyone tied to it**: its crew, the people who live there and anyone inside (shelter guests, patients), each with energy, status, and quick buttons to rest them, call them back or let a crew member rest there.
-* People without a bed can still work, but they sleep rough near the Main Shelter and recover slowly.
-
-### Airport
+Each robot has a **battery** (`0–100%`).
 
 | Parameter | Value |
 | :---- | :---- |
-| Flights | `8` per game in total, `1–2` people each |
-| Schedule | First flight `2–4` h after the airport is built, then every `10–20` h |
-| Conditions | Lands only while the airport is staffed, no disaster is active and no cover order is in force; a late flight holds until then |
-| Newcomers | Arrive tired (`2–6` h), get a free bed if any, `+1%` Stability each |
-| Leaving | A person idle (no job) for `8` h is **restless**; at `12` h they walk to the airport and fly away (`−2%` Stability), if it is open. Giving them a job before they board keeps them. |
-| Visuals | The plane approaches, lands and taxis on the strip in both views, and climbs out after a departure. |
+| Capacity | `24` h of work (1.5× what a person used to last awake) |
+| Drain | `1`/h working, `0.5`/h walking, `0.25`/h standing idle, `0` parked inside a shelter (per hour of capacity) |
+| Low | Below `20%` a robot works at `70%` and, if a building with a free charged spare exists, walks there and swaps its own battery (`3s`) |
+| Flat | At `0%` it stops on the spot, off its job's site, and does nothing until another robot brings a spare. A robot carrying a spare that runs flat uses it. |
+| Spares | The Main Shelter holds `3`; each Charging Bay adds `1` when built (lost if it is destroyed). A swapped-out battery recharges where its spare came from in `6` h (slower when power is short). |
+| Rescue | For each flat robot the city sends one helper: an idle robot first, else the nearest worker with at least `30%` battery that is not an emergency crew and not under a take-cover order. It fetches a spare and carries it over; take-cover orders pause rescues in the threatened areas. |
+
+### Wear & Breakdowns
+
+| Parameter | Value |
+| :---- | :---- |
+| Wear | Hours of work since the robot's last repair at a Repair Facility |
+| Safe | No breakdowns for the first `72` h (about 3 days) |
+| Breakdown chance | Past that, `1%` + `0.4%` per extra hour, per hour of work |
+| Breakdown | The robot is damaged: it stops working and walks (half speed) to a Repair Facility. A breakdown never destroys a robot: only disasters do. |
+
+### Repair Facility
+
+* Damaged robots can't work. They walk to a Repair Facility with a free station (`3` at full HP, fewer when damaged).
+* With at least one technician on site, a robot is repaired in `40s` (each extra technician `+50%`, scaled by the facility's HP) and its **wear goes back to 0**.
+* A robot damaged by a disaster and left unrepaired rolls once after `150s` with a `35%` chance of a fatal short circuit. After `360s` any unrepaired robot is patched up at the Main Shelter: the damage is fixed and its wear drops to at most `36` h.
+
+### Drone Landing Area & Cargo Drones
+
+| Parameter | Value |
+| :---- | :---- |
+| Schedule | First drone `2–4` h after the pad is built, then every `8–14` h, without a limit |
+| Conditions | Lands only while the pad has its controller, no disaster is active and its area is not under a take-cover order; a late drone holds until then |
+| Cargo | The supply the city needs most when it lands: **charged batteries** (every recharging spare is charged at once) when no spare is charged or a robot is flat with spares recharging; else **Materials** (`90`, `+10` per wave, up to the storage cap) when below `40%` of the cap; else **repair parts** (`80` HP shared out to the most damaged buildings) when a building is below `70%`; else batteries if any are recharging; else Materials |
+| Visuals | The cargo drone (six rotors, a cargo pod) descends onto the pad, unloads and climbs away in both views. |
+
+### Robot Factory
+
+* One per city, `1` technician. While staffed it builds one robot every `16` h of work (slower when power is short), paying `80` Materials when it starts each one.
+* It never builds past the city's **places**: a new robot needs a free one. New robots appear at the factory.
+
+### Robot Controls
+
+* **Select a robot** by tapping it on the map, or its number in a building's list or the Robots panel. A ring marks it on the map (dashed around the building when it is inside).
+* The **robot panel** shows what it is doing and where, its battery (hours left), its wear, its job (a link), and **Leave job**.
+* A building's panel lists **every robot tied to it** (crew, robots sheltering or under repair inside), with battery and status; it also shows its spare batteries and how many are recharging, and for the factory the next robot's progress or why it waits.
+* Map markers: a damaged robot shows a warning cog, a flat one an empty battery, a low one a low battery, a helper a charging battery. In 3D a flat robot slumps where it stopped and its beacon goes dark; a damaged one tips over.
 
 ## 16\. Self-running Buildings, Defects & Flood Defense
 
-* **Self-running:** Power Plant, Modular Defense, Fortified Warehouse, Sewer System and Housing work without staff once built. Extractors, Engineering Hubs, Detection Stations, the Medical Post, the Airport and the Main Shelter's scavenging still need workers.
+* **Self-running:** Power Plant, Modular Defense, Fortified Warehouse, Sewer System and Charging Bay work without staff once built. Extractors, Engineering Hubs, Detection Stations, the Repair Facility, the Drone Landing Area, the Robot Factory and the Main Shelter's scavenging still need robots.
 * **Defects:** the city gets `1–2` defects per period of `3–6` waves (the period and its count are random; times inside it are random). Each hits a random working Power Plant, Defense, Warehouse or Sewer: it stops working and loses `15%` HP. A normal repair (needs a crew on site) restores it; the crew goes back to idle when done.
 * **Defense domes vs floods:** domes don't stop water. Floods are countered only by Sewer Systems (`30%` each, max `75%`), early warning and the bunker vault.
 * **Why this changed (first bot test runs):** before, defense crews ran for cover with everyone else, so defenses never worked during a strike, and stability drained by `10–20` per wave until the city collapsed around wave `5`. With self-running domes and sewers, 3-player bot games reached wave `8` with `0–1` collapses (2 before the airport change); 2-player bot games still collapsed `2–3` times in waves `6–8`.

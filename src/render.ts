@@ -8,9 +8,9 @@ import { iconImage, IconName } from './icons';
 import { DisasterId, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, WORLD } from './config';
 import { t } from './i18n';
 import { activeEvents, energy, forecast } from './sim';
-import { clinicBeds, defenseRadius, insideAt, reservedAt } from './people';
+import { defenseRadius, insideAt, repairStations, reservedAt } from './people';
 import {
-  Building, buildingAtPlot, emergencyRepair, GameState, isActive, isBuilt, lacksCrew, occupants, places, Plot, plotAt, PLOTS, protection,
+  Building, buildingAtPlot, emergencyRepair, flat, GameState, isActive, isBuilt, lacksCrew, lowBattery, occupants, places, Plot, plotAt, PLOTS, protection,
 } from './state';
 import { Theme } from './theme';
 
@@ -423,21 +423,21 @@ export class Renderer {
     ctx.setLineDash([]);
   }
 
-  /** Markers on the 3D people: resting ("z"), injured (a cross), and the selected one. */
+  /** Markers on the 3D robots: damaged, battery flat or low, carrying a spare to a flat one, and the selected one. */
   private drawPeople(s: GameState, time: number) {
     const { ctx } = this;
-    ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+    const mark = (name: IconName, color: string, x: number, y: number, size = 14) => {
+      const img = iconImage(name, color);
+      if (img.complete) ctx.drawImage(img, x, y, size, size);
+    };
     for (const p of s.people) {
       const d = this.people.get(p.id);
       if (!d) continue;
-      if (p.offShift || (p.resting && !p.inside)) {
-        ctx.fillStyle = '#e6f6ff';
-        ctx.fillText('z', d.x + 7, d.z - 6 - Math.abs(Math.sin(time * 2 + p.id)) * 3);
-      }
-      if (p.injured) {
-        ctx.fillStyle = '#ff5d5d'; ctx.fillRect(d.x + 4, d.z - 12, 9, 9);
-        ctx.fillStyle = '#fff'; ctx.fillRect(d.x + 5, d.z - 8.6, 7, 2.2); ctx.fillRect(d.x + 7.4, d.z - 11, 2.2, 7);
-      }
+      const x = d.x + 5, y = d.z - 18;
+      if (p.injured) mark('settings-exclamation', '#ff5d5d', x, y);
+      else if (flat(p)) mark('battery-off', '#ffb347', x, y - Math.abs(Math.sin(time * 3 + p.id)) * 3);
+      else if (p.carrying) mark('battery-charging', '#c6f68d', x, y);
+      else if (lowBattery(p)) mark('battery-2', '#ff8a3d', x, y, 12);
     }
     this.drawSelectedPerson(s, time);
   }
@@ -503,7 +503,8 @@ export class Renderer {
         this.pill(p.x, y, 'home-shield', `${inside}/${cap}${coming > 0 ? ` +${coming}` : ''}`, bg);
         y += 24;
       }
-      if (b.type === 'clinic' && isBuilt(b)) this.pill(p.x, y, 'first-aid-kit', `${insideAt(s, b.uid, 'clinic')}/${clinicBeds(b)}`, '#f4f4f4');
+      if (b.type === 'repair_shop' && isBuilt(b)) this.pill(p.x, y, 'tool', `${insideAt(s, b.uid, 'repair')}/${repairStations(b)}`, '#f4f4f4');
+      if (b.spares > 0 || b.charging.length > 0) this.pill(p.x, y + (b.type === 'repair_shop' ? 24 : 0), 'battery-charging', `${b.spares}${b.charging.length ? ` +${b.charging.length}` : ''}`, '#c6f68d');
       // top centre: the corners hold the broken-down and nobody-working badges
       if (emergencyRepair(b)) this.pill(p.x, p.y - PLOT_SIZE * 0.42, 'alert-triangle', '', '#ff5d5d', '#fff');
       if (b.defect) this.pill(p.x - PLOT_SIZE * 0.3, p.y - PLOT_SIZE * 0.42, 'tool', '', '#ff5d5d', '#fff');

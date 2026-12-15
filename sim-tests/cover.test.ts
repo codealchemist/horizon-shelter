@@ -29,7 +29,7 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   sim.triggerManual(s, ['lightning_storm']); // North Ridge and Center
   sim.setCover(s, true); sim.advanceClock(s, 12, false);
   ok(`struck North Ridge crew stops (${hit.present} on site), Lowlands keeps working (${safe.present})`, s.buildings.includes(hit) && hit.present === 0 && safe.present === 2);
-  ok(`the struck crew shelters (${hitCrew.map((p) => p.dest.kind).join(',')})`, hitCrew.length === 2 && hitCrew.every((p) => p.dest.kind === 'home' || p.dest.kind === 'shelter'));
+  ok(`the struck crew shelters (${hitCrew.map((p) => p.dest.kind).join(',')})`, hitCrew.length === 2 && hitCrew.every((p) => p.dest.kind === 'shelter'));
 }
 // 4. Emergency repair: the crew works through the strike under a cover order; the flag clears when it ends
 {

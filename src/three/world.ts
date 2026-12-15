@@ -14,10 +14,10 @@ import { t } from '../i18n';
 import { defenseRadius } from '../people';
 import { activeEvents, forecast } from '../sim';
 import {
-  Building, emergencyRepair, GameState, hpFrac, isActive, isBuilt, sewerGuard, personColor, planePose, plotOf, sectorAt, struckSectors,
+  Building, emergencyRepair, GameState, hpFrac, isActive, isBuilt, sewerGuard, personColor, dronePose, flat, plotOf, sectorAt, struckSectors,
 } from '../state';
 import { DisasterFX, glowSprite, glowTexture } from './fx';
-import { glow, LIGHT_OFF, makeDrone, makeModel, makePlane, makeRubble, makeScaffold, Model, spinnersOf, PieceKind } from './models';
+import { glow, LIGHT_OFF, makeCargo, makeDrone, makeModel, makeRubble, makeScaffold, Model, spinnersOf, PieceKind } from './models';
 import { buildClouds, buildMountains, buildSky, buildTerrain, heightAt, OX, OZ, padHeight } from './terrain';
 import { loadScenery } from './scenery';
 import { Crowd } from './crowd';
@@ -501,7 +501,7 @@ export class World3D {
     this.syncBuildings(s, dt, time);
     this.syncPeople(s, dt, time, events);
     this.syncDrones(s, dt, time);
-    this.syncPlane(s, dt, time);
+    this.syncCargo(s, dt, time);
     this.syncCoverage(s, time);
     this.syncBeams(s, time, fc.revealed && !s.wave.impactEnded);
     this.syncHolograms(s, time, fc.revealed && !s.wave.impactEnded ? fc.riskSectors : [], events);
@@ -632,8 +632,8 @@ export class World3D {
   }
 
   /**
-   * A Blender plane, drone, scaffold or rubble model just loaded: replace the ones already in the scene
-   * (the plane is made again on its next flight).
+   * A Blender cargo drone, ally drone, scaffold or rubble model just loaded: replace the ones already in the scene
+   * (the cargo drone is made again on its next flight).
    */
   private swapPieces(kind: PieceKind) {
     if (kind === 'scaffold') {
@@ -653,7 +653,7 @@ export class World3D {
         r.g = g;
       }
     }
-    if (kind === 'plane' && this.plane) { this.scene.remove(this.plane); this.plane = null; }
+    if (kind === 'cargo' && this.cargo) { this.scene.remove(this.cargo); this.cargo = null; }
     if (kind === 'drone') {
       this.drones = this.drones.map((d, i) => {
         const n = makeDrone(DRONE_COLORS[i % DRONE_COLORS.length]);
@@ -768,15 +768,11 @@ export class World3D {
     for (const p of s.people) {
       if (i >= MAX_PEOPLE) break;
       seen.add(p.id);
-      if (p.inside === 'shelter' || p.inside === 'clinic' || p.inside === 'home') { this.disp.delete(p.id); continue; }
+      if (p.inside === 'shelter' || p.inside === 'repair') { this.disp.delete(p.id); continue; }
       let tx = p.x, ty = p.y;
       if (p.inside === 'work' && p.at) {
         const b = s.buildings.find((x) => x.uid === p.at);
-        if (b && p.offShift) {
-          const pl = plotOf(b);
-          tx = pl.x - PLOT_SIZE * 0.5 + (p.id % 3) * 12;
-          ty = pl.y + PLOT_SIZE * 0.45;
-        } else if (b) {
+        if (b) {
           const pl = plotOf(b);
           const a = time * 0.9 + p.id * 2.1;
           tx = pl.x + Math.cos(a) * PLOT_SIZE * 0.5;
@@ -802,11 +798,12 @@ export class World3D {
       const stride = walking ? Math.sin(g.phase) : 0;
       const bob = walking ? Math.abs(Math.cos(g.phase)) * 0.9 : 0;
       this.dummy.position.set(d.x - OX, h + bob, d.z - OZ);
-      this.dummy.rotation.set(p.injured ? Math.PI / 2.4 : walking ? 0.08 : 0, g.heading, 0);
+      // damaged: tipped over; flat battery: slumped forward where it stopped
+      this.dummy.rotation.set(p.injured ? Math.PI / 2.4 : flat(p) ? 0.45 : walking ? 0.08 : 0, g.heading, 0);
       this.dummy.scale.setScalar(PERSON_SCALE);
       this.dummy.updateMatrix();
       col.set(personColor(p));
-      this.people.add(this.dummy.matrix, col, p.id, stride);
+      this.people.add(this.dummy.matrix, col, p.id, stride, !flat(p) && !p.injured);
       i++;
       const work = p.inside === 'work' && p.at ? s.buildings.find((x) => x.uid === p.at) : undefined;
       if ((!p.inside || emergencyRepair(work)) && danger.has(sectorAt(d.x, d.z))) {
@@ -824,21 +821,22 @@ export class World3D {
     this.rings.instanceMatrix.needsUpdate = true;
   }
 
-  private plane: THREE.Group | null = null;
-  /** The supply plane over the airport (see planePose). */
-  private syncPlane(s: GameState, dt: number, time: number) {
-    const pose = planePose(s);
-    if (!pose) { if (this.plane) this.plane.visible = false; return; }
-    if (!this.plane) {
-      this.plane = makePlane();
-      this.plane.scale.setScalar(MODEL_SCALE * 1.1);
-      this.scene.add(this.plane);
+  private cargo: THREE.Group | null = null;
+  /** The cargo drone over the drone pad (see dronePose). Its rotors idle slower while it sits on the pad. */
+  private syncCargo(s: GameState, dt: number, time: number) {
+    const pose = dronePose(s);
+    if (!pose) { if (this.cargo) this.cargo.visible = false; return; }
+    if (!this.cargo) {
+      this.cargo = makeCargo();
+      this.cargo.scale.setScalar(MODEL_SCALE);
+      this.scene.add(this.cargo);
     }
-    const ground = heightAt(pose.x, pose.y) + 4;
-    this.plane.visible = true;
-    this.plane.position.set(pose.x - OX, ground + pose.alt + (pose.alt > 0 ? Math.sin(time * 2) * 2 : 0), pose.y - OZ);
-    this.plane.rotation.set(0, -pose.heading, pose.alt > 0 ? 0.06 : 0);
-    if (dt > 0) for (const sp of spinnersOf(this.plane)) sp.obj.rotation[sp.axis] += sp.speed * dt;
+    const ground = padHeight(pose.x, pose.y) + 4;
+    this.cargo.visible = true;
+    this.cargo.position.set(pose.x - OX, ground + pose.alt + (pose.alt > 0 ? Math.sin(time * 2) * 2 : 0), pose.y - OZ);
+    this.cargo.rotation.set(0, -pose.heading, pose.alt > 0 ? 0.05 : 0);
+    const k = pose.alt > 0 ? 1 : 0.35;
+    if (dt > 0) for (const sp of spinnersOf(this.cargo)) sp.obj.rotation[sp.axis] += sp.speed * dt * k;
   }
 
   private syncDrones(s: GameState, dt: number, time: number) {

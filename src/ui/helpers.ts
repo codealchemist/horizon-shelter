@@ -1,6 +1,6 @@
 import { CLOCK } from '../config';
 import { t } from '../i18n';
-import { energyOf, GameState, isExhausted, isTired, Person, Report } from '../state';
+import { flat, GameState, lowBattery, Person, Report } from '../state';
 import { Theme } from '../theme';
 
 /** What an info panel needs from the UI: the state, the open tab and filter, and the theme colours. */
@@ -14,10 +14,10 @@ export const fmt = (sec: number) => {
 export const r0 = (n: number) => Math.round(n);
 /** Game seconds as hours, e.g. "3.5 h". */
 export const hrs = (sec: number) => `${Math.max(0, sec / CLOCK.hourSec).toFixed(sec / CLOCK.hourSec < 10 ? 1 : 0)} ${t('h')}`;
-/** Small energy bar (green → amber → red). */
+/** Small battery bar (green → amber → red). */
 export const energyBar = (p: Person) => {
-  const e = energyOf(p);
-  const cls = isExhausted(p) ? 'bad' : isTired(p) ? 'warn' : 'good';
+  const e = p.battery;
+  const cls = flat(p) || lowBattery(p) ? 'bad' : e < 0.5 ? 'warn' : 'good';
   return `<span class="ebar ${cls}" title="${t('energyLvl')} ${Math.round(e * 100)}%"><i style="width:${(e * 100).toFixed(0)}%"></i></span>`;
 };
 
@@ -75,22 +75,24 @@ export const trendDelta = (now: number, past: number | undefined, wave: number |
   return `<span class="${d > 0 ? 'good' : 'bad'} small">${d > 0 ? '+' : ''}${d.toFixed(digits)}${unit} ${t('m.since').replace('{n}', String(wave))}</span>`;
 };
 
-/** Mutually exclusive activity of a person, for grouping and filtering. */
-export type PStatus = 'working' | 'resting' | 'walking' | 'sheltered' | 'clinic' | 'idle' | 'leaving' | 'injured';
+/** Mutually exclusive activity of a robot, for grouping and filtering. */
+export type PStatus = 'working' | 'walking' | 'sheltered' | 'repair' | 'idle' | 'charging' | 'rescuing' | 'flat' | 'injured';
 export const pStatus = (p: Person): PStatus =>
-  p.leaving ? 'leaving'
-  : p.inside === 'clinic' ? 'clinic'
+  p.inside === 'repair' ? 'repair'
   : p.injured ? 'injured'
+  : flat(p) ? 'flat'
   : p.inside === 'shelter' ? 'sheltered'
-  : p.resting || p.inside === 'home' || p.offShift ? 'resting'
+  : p.rescue !== null ? 'rescuing'
+  : p.dest.kind === 'swap' ? 'charging'
   : p.inside === 'work' ? 'working'
   : !p.job ? 'idle'
   : 'walking';
 export const STATUS_ICON: Record<PStatus, string> = {
-  working: '⛏', resting: '💤', walking: '🚶', sheltered: '🛡', clinic: '✚', idle: '⏸', leaving: '✈', injured: '🩹',
+  working: '⛏', walking: '🚶', sheltered: '🛡', repair: '🔧', idle: '⏸', charging: '🔋', rescuing: '🔌', flat: '🪫', injured: '✚',
 };
 export const STATUS_COLOR: Record<PStatus, string> = {
-  working: '#4ee1c1', resting: '#9b8cff', walking: '#8b95a5', sheltered: '#4ea8de', clinic: '#ff8a7a', idle: '#ffd93d', leaving: '#c9a227', injured: '#ff5d5d',
+  working: '#4ee1c1', walking: '#8b95a5', sheltered: '#4ea8de', repair: '#ff8a7a', idle: '#ffd93d', charging: '#ff8a3d', rescuing: '#9b8cff',
+  flat: '#5b616b', injured: '#ff5d5d',
 };
 
 /** Shared modal frame: icon, headline, status chips, one action line, tabs, body, pinned Resume. */

@@ -15,7 +15,7 @@ const st = await import('../src/state.ts');
   ok(`no crew → no progress (${a.progress.toFixed(2)})`, a.progress === 0);
   ok(`3 crew faster than 1 (${c.progress.toFixed(2)} > ${b.progress.toFixed(2)})`, c.progress > b.progress);
 }
-// 2. Take cover: people end up inside a building's places (home or shelter) and stay while it is damaged
+// 2. Take cover: robots end up inside a building's places and stay while it is damaged
 {
   const s = createState(1);
   sim.setCover(s, true); sim.advanceClock(s, 30, false);
@@ -25,18 +25,18 @@ const st = await import('../src/state.ts');
   ok(`stay inside a damaged shelter (${inside()})`, inside() === 6);
   ok(`the bunker keeps its places and full protection when damaged`, st.places(s, s.buildings[0]) === 20 && st.protection(s.buildings[0]) === 1);
 }
-// 3. Injured go to a staffed clinic and heal
+// 3. Damaged robots go to a staffed Repair Facility and get fixed
 {
   const s = createState(1); s.resources.materials = 500; s.instantBuild = true;
-  const cl = sim.build(s, 'clinic', 'center', 0)!;
+  const cl = sim.build(s, 'repair_shop', 'center', 0)!;
   sim.advanceClock(s, 20, false); s.instantBuild = false;
   const victim = s.people.find((p) => !p.job)!;
   victim.injured = true;
   sim.advanceClock(s, 15, false);
-  ok(`injured walks into clinic (${victim.inside})`, victim.inside === 'clinic');
-  ok(`clinic staffed (${cl.present})`, cl.present > 0);
+  ok(`damaged robot walks into the repair facility (${victim.inside})`, victim.inside === 'repair');
+  ok(`repair facility staffed (${cl.present})`, cl.present > 0);
   sim.advanceClock(s, 60, false);
-  ok(`healed (${victim.injured})`, !victim.injured);
+  ok(`repaired (${victim.injured})`, !victim.injured);
 }
 // 4. Operation needs workers: unstaffed extractor produces nothing
 {

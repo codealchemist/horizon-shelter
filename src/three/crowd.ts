@@ -1,14 +1,15 @@
-// People in the 3D overview, drawn as instanced batches. With the Blender survivor (public/models/person.glb,
-// made by art/person.py) each person is a body, two legs that swing while walking, a head and a helmet; until it
-// loads, or if it fails, each person is a simple capsule. The suit always shows the person's status colour.
+// Robots in the 3D world, drawn as instanced batches. With the Blender walking utility robot (public/models/robot.glb,
+// made by art/robot.py) each robot is a body, two legs that swing while walking, a visor head and a beacon light; until
+// it loads, or if it fails, each robot is a simple capsule. The chassis shell always shows the robot's status colour.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
-export const PERSON_URL = `${import.meta.env.BASE_URL}models/person.glb`;
+export const ROBOT_URL = `${import.meta.env.BASE_URL}models/robot.glb`;
 
-/** Skin tones and helmet colours, picked per person by id. */
-const SKIN = ['#f1c7a5', '#d9a47c', '#b67a52', '#8a5a3c', '#5e3d2a'].map((c) => new THREE.Color(c));
-const HELMET = ['#e0b13a', '#e8e4dc', '#d9743a', '#4f7fa8', '#6f8a4a'].map((c) => new THREE.Color(c));
+/** Head paint, picked per robot by id; the beacon shows the team colour. */
+const PAINT = ['#e0b13a', '#e8e4dc', '#d9743a', '#8d949d', '#c9a227'].map((c) => new THREE.Color(c));
+const TEAM = new THREE.Color('#7ff3ff');
+const OFF = new THREE.Color('#2e3136');
 /** Largest leg swing either way, radians. */
 const SWING = 0.55;
 
@@ -42,7 +43,7 @@ function capsuleGeometry() {
   return out;
 }
 
-interface Figure { body: THREE.InstancedMesh; legs: THREE.InstancedMesh; head: THREE.InstancedMesh; helmet: THREE.InstancedMesh; hip: number; legX: number }
+interface Figure { body: THREE.InstancedMesh; legs: THREE.InstancedMesh; head: THREE.InstancedMesh; light: THREE.InstancedMesh; hip: number; legX: number }
 
 export class Crowd {
   readonly group = new THREE.Group();
@@ -59,37 +60,40 @@ export class Crowd {
     this.group.name = 'people';
   }
 
-  /** Loads the Blender survivor; on failure the capsules stay. */
-  load(url = PERSON_URL) {
+  /** Loads the Blender robot; on failure the capsules stay. */
+  load(url = ROBOT_URL) {
     new GLTFLoader().loadAsync(url).then((gltf) => {
-      const root = gltf.scene.getObjectByName('person');
+      const root = gltf.scene.getObjectByName('robot');
       const part = (name: string) => {
         const o = root?.getObjectByName(name) as THREE.Mesh | undefined;
         if (!o?.isMesh) throw new Error(`no ${name} in the file`);
         return o.geometry;
       };
       const mat = material();
+      const lamp = new THREE.MeshBasicMaterial({ color: '#ffffff', vertexColors: true }); // unlit: the beacon glows
+      lamp.userData.outlineParameters = { visible: false };
       const fig: Figure = {
-        body: batch(part('person_body'), mat, this.max),
-        legs: batch(part('person_leg'), mat, this.max * 2),
-        head: batch(part('person_head'), mat, this.max),
-        helmet: batch(part('person_helmet'), mat, this.max),
-        hip: Number(root!.userData.hip) || 6,
-        legX: Number(root!.userData.leg_x) || 1.35,
+        body: batch(part('robot_body'), mat, this.max),
+        legs: batch(part('robot_leg'), mat, this.max * 2),
+        head: batch(part('robot_head'), mat, this.max),
+        light: batch(part('robot_light'), lamp, this.max),
+        hip: Number(root!.userData.hip) || 5.6,
+        legX: Number(root!.userData.leg_x) || 1.7,
       };
+      fig.light.castShadow = false;
       this.group.remove(this.capsule);
-      this.group.add(fig.body, fig.legs, fig.head, fig.helmet);
+      this.group.add(fig.body, fig.legs, fig.head, fig.light);
       this.fig = fig;
-    }).catch((e) => console.warn('Survivor model not loaded; people stay capsules.', e));
+    }).catch((e) => console.warn('Robot model not loaded; robots stay capsules.', e));
   }
 
   begin() { this.n = 0; }
 
   /**
-   * Adds one person: `base` places and turns the whole figure, `color` is the suit (status) colour,
-   * `id` picks skin and helmet, `stride` (−1…1) is how far the legs are swung.
+   * Adds one robot: `base` places and turns the whole figure, `color` is the chassis (status) colour,
+   * `id` picks the head paint, `stride` (−1…1) is how far the legs are swung. A flat robot's beacon is off.
    */
-  add(base: THREE.Matrix4, color: THREE.Color, id: number, stride: number) {
+  add(base: THREE.Matrix4, color: THREE.Color, id: number, stride: number, lit = true) {
     const i = this.n++;
     const f = this.fig;
     if (!f) {
@@ -98,8 +102,8 @@ export class Crowd {
       return;
     }
     f.body.setMatrixAt(i, base); f.body.setColorAt(i, color);
-    f.head.setMatrixAt(i, base); f.head.setColorAt(i, SKIN[(id * 7 + 3) % SKIN.length]);
-    f.helmet.setMatrixAt(i, base); f.helmet.setColorAt(i, HELMET[(id * 5 + 1) % HELMET.length]);
+    f.head.setMatrixAt(i, base); f.head.setColorAt(i, PAINT[(id * 5 + 1) % PAINT.length]);
+    f.light.setMatrixAt(i, base); f.light.setColorAt(i, lit ? TEAM : OFF);
     for (const side of [-1, 1]) {
       this.leg.makeTranslation(side * f.legX, f.hip, 0).multiply(this.tmp.makeRotationX(side * stride * SWING));
       this.m.multiplyMatrices(base, this.leg);
@@ -111,7 +115,7 @@ export class Crowd {
 
   end() {
     const f = this.fig;
-    const list = f ? [f.body, f.head, f.helmet] : [this.capsule];
+    const list = f ? [f.body, f.head, f.light] : [this.capsule];
     for (const b of list) b.count = this.n;
     if (f) f.legs.count = this.n * 2;
     for (const b of f ? [...list, f.legs] : list) {

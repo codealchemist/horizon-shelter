@@ -1,7 +1,7 @@
 import { BuildingType, DISASTER_DEFS, DisasterId, PHASES, SECTOR_RECTS, SectorId, TechId } from './config';
 import { getLang, Lang, setLang, t } from './i18n';
 import { ic, iconize } from './icons';
-import { assignJob, releasePerson, restCrew, restIn, restTired, sendToRest, toggleRotate, unassignJob, unpinHome } from './people';
+import { assignJob, releasePerson, unassignJob } from './people';
 import { Area, areaKey, areaRect, AREAS, inRect, Renderer } from './render';
 import { shareReport } from './report';
 import { AUTOSAVE, deleteSlot, exportGame, importGame, loadSlot, saveSlot, slotInfo, SLOTS } from './save';
@@ -9,7 +9,7 @@ import {
   activeEvents, build, collapse, demolish, energy, forecast, regroup, repair, setCover, skipPhase, startResearch, startWave, triggerManual,
   warningLevel,
 } from './sim';
-import { addPerson, buildingAtPlot, clock, fmtClock, GameState, homeless, idleWorkers, isTired, materialCap, plotOf, snapshot, totalPlaces, coverSectors } from './state';
+import { addPerson, buildingAtPlot, clock, flat, fmtClock, GameState, idleWorkers, lowBattery, materialCap, plotOf, snapshot, totalPlaces, coverSectors } from './state';
 import { defaultTheme, defaultsDiff, mergeTheme, saveTheme, Theme } from './theme';
 import { esc, fmt, InfoCtx, r0 } from './ui/helpers';
 import { energyHtml } from './ui/panels/energy';
@@ -317,16 +317,12 @@ export class UI {
       case 'build': if (sel) build(s, arg as BuildingType, sel.sector, sel.slot); break;
       case 'workers': if (selB) { if (arg === '+') assignJob(s, selB); else unassignJob(s, selB); } break;
       case 'repair': if (selB) repair(s, selB); break;
-      case 'rotate': if (selB) toggleRotate(s, selB); break;
-      case 'restcrew': if (selB) restCrew(s, selB, arg === 'on'); break;
-      case 'prest': { const p = s.people.find((q) => q.id === +arg); if (p) sendToRest(p, !p.resting); if (this.modal) this.renderModal(); break; }
-      case 'resttired': restTired(s); if (this.modal) this.renderModal(); break;
       case 'mtab': this.modalTab = arg; this.modalFilter = 'all'; this.renderModal(); break;
       case 'mfilter': this.modalFilter = arg; this.renderModal(); break;
       case 'demolish': if (selB) demolish(s, selB); break;
       case 'deselect': this.renderer.selected = null; break;
-      // one person: select (from a building's list), go to a building, rest somewhere, live at work again, leave job
-      case 'person': this.renderer.selectedPerson = +arg; this.renderer.selected = null; this.setTab('build'); break;
+      // one robot: select (from a building's list or the robots list), deselect, take off its job
+      case 'person': this.renderer.selectedPerson = +arg; this.renderer.selected = null; this.closeModal(); this.setTab('build'); break;
       case 'pdeselect': this.renderer.selectedPerson = null; break;
       case 'pick': {
         const b = s.buildings.find((x) => x.uid === arg);
@@ -339,13 +335,6 @@ export class UI {
         this.renderer.selected = { sector: b.sector, slot: b.slotIndex };
         break;
       }
-      case 'prestin': {
-        const [pid, uid] = arg.split(',');
-        const p = s.people.find((q) => q.id === +pid), b = s.buildings.find((x) => x.uid === uid);
-        if (p && b) restIn(s, p, b);
-        break;
-      }
-      case 'punpin': { const p = s.people.find((q) => q.id === +arg); if (p) unpinHome(p); break; }
       case 'prelease': { const p = s.people.find((q) => q.id === +arg); if (p) releasePerson(s, p); break; }
       case 'research': startResearch(s, arg as TechId); break;
       case 'regroup': regroup(s); break;
@@ -504,8 +493,8 @@ export class UI {
     const frac = w.elapsedSec / w.durationSec;
     const stabCls = s.resources.stability < 30 ? 'bad' : s.resources.stability < 60 ? 'warn' : '';
     const injured = s.people.filter((p) => p.injured).length;
-    const tired = s.people.filter((p) => p.job && !p.resting && isTired(p)).length;
-    const noHome = homeless(s);
+    const low = s.people.filter((p) => lowBattery(p)).length;
+    const dead = s.people.filter(flat).length;
     this.set('hud', `
       <button class="hblock wave" data-act="info:wave"><b>${t('wave')} ${w.number}</b> <span class="phase ph-${w.phase}">${t('phase.' + w.phase)}</span>
         <span class="clock">${fmt(w.elapsedSec)} / ${fmt(w.durationSec)}</span>
@@ -513,7 +502,7 @@ export class UI {
         ${s.playersCount > 1 ? `<span class="chip">👥 ${s.playersCount}</span>` : ''}</button>
       <button class="hblock" data-act="info:materials" title="${t('materials')}">🧱 <b>${Math.floor(s.resources.materials)}</b>/${cap}</button>
       <button class="hblock ${en.ratio < 1 ? 'bad' : ''}" data-act="info:energy" title="${t('energy')}">⚡ <b>${r0(en.generated)}</b>/${r0(en.consumed)}</button>
-      <button class="hblock" data-act="info:population" title="${t('population')}">👷 <b>${idleWorkers(s)}</b> ${t('idleWorkers')} · ${s.people.length} · 🛏 ${Math.min(s.people.length, totalPlaces(s))}/${totalPlaces(s)}${injured ? ` <span class="bad">✚${injured}</span>` : ''}${tired ? ` <span class="warn">💤${tired}</span>` : ''}${noHome ? ` <span class="bad">⚠🏠${noHome}</span>` : ''}</button>
+      <button class="hblock" data-act="info:population" title="${t('population')}">🤖 <b>${idleWorkers(s)}</b> ${t('idleWorkers')} · ${s.people.length} · 🛏 ${Math.min(s.people.length, totalPlaces(s))}/${totalPlaces(s)}${injured ? ` <span class="bad">✚${injured}</span>` : ''}${dead ? ` <span class="bad">🪫${dead}</span>` : low ? ` <span class="warn">🔋${low}</span>` : ''}</button>
       <button class="hblock ${stabCls}" data-act="info:stability" title="${t('stability')}">🛡 <b>${r0(s.resources.stability)}%</b></button>
       <button class="cover-btn ${s.cover ? 'on' : activeEvents(s).length ? 'urgent' : ''}" data-act="cover" title="${t('coverAreas')}: ${[...coverSectors(s)].map((x) => t('s.' + x)).join(', ')}">${s.cover ? `⛏ ${t('backToWorkBtn')}` : `🛡 ${t('takeCover')}`}</button>`);
     const segs = PHASES.map((p) => `<div class="seg ph-${p.id}" style="flex:${p.end - p.start}"></div>`).join('');

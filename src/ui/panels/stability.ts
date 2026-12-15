@@ -32,7 +32,7 @@ export function stabilityHtml(c: InfoCtx): string {
   let body = '';
   if (tab === 'overview') {
     const last = s.reports[s.reports.length - 1];
-    const housing = operational(s, 'housing').filter((h) => s.people.some((p) => p.home === h.uid)).length;
+    const housing = operational(s, 'charging_bay').length;
     const guard = sewerGuard(s);
     const lvl = warningLevel(s);
     body = `<div class="groups">

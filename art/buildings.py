@@ -1,7 +1,7 @@
 # Every building except the Main Shelter (art/main_shelter.py), modelled in Blender; writes export/<type>.glb.
 # Run with art/run_in_blender.py (it puts lib_blender.py in front); pass a type to build only that one:
-#   python3 -I art/run_in_blender.py art/buildings.py            all ten
-#   python3 -I art/run_in_blender.py art/buildings.py clinic     one
+#   python3 -I art/run_in_blender.py art/buildings.py                 all eleven
+#   python3 -I art/run_in_blender.py art/buildings.py repair_shop     one
 #
 # Each one ports its code-built model in src/three/models.ts: same footprint (~90 units, front toward +z in
 # three.js), height, colours, lights, spinning parts and scan-beam point, plus the detail the code version lacks.
@@ -326,134 +326,168 @@ def detection():
 
 
 # ── Housing: three cottages and a tent ──────────────────────────────────────
-def housing():
-    root = new_root("housing", 26)
-    b = Part("housing_body")
-    b.add(cube, "concrete_dark", B(84, 1.2, 74), bevel=0.3)
-    houses = ((-18, -14, 30, 16, 20, "roof_blue", 0.0), (20, -18, 24, 14, 18, "roof_red", 0.2),
-              (-4, 20, 26, 12, 16, "roof_blue", -0.15))
-    lights = []
-    for (x, z, w, h, d, roof, ry) in houses:
-        m = at(x, 1.2, z) @ turn(ry)
-        b.add(cube, "concrete_dark", m @ B(w + 1, 1.6, d + 1), bevel=0.3)
-        b.add(cube, "white", m @ B(w, h, d, 0, 1.6, 0), bevel=0.4, post=seams(0.4, 0.15, 25))
-        b.add(cube, "concrete", m @ B(3, 6, 3, w / 3, h + 6, -d / 5), bevel=0.3)        # chimney
-        b.add(cube, "wood_dark", m @ B(4.6, 8, 0.8, w / 5, 1.6, d / 2 + 0.3))            # door
-        b.add(cube, "concrete", m @ B(7, 0.8, 4, w / 5, 1.6, d / 2 + 2))                  # step
-        b.add(cube, "white", m @ B(7.4, 4.8, 0.5, -w / 4, h * 0.45 + 1.0, d / 2 + 0.2))  # window frame
-        for s in (-1, 1):
-            b.add(cube, "wood", m @ B(1.6, 4.6, 0.6, -w / 4 + s * 4.4, h * 0.45 + 1.0, d / 2 + 0.3))
-        lights.append(m @ B(6, 4, 1, -w / 4, h * 0.45 + 1.2, d / 2 + 0.4))
+# ── Charging bay: an open canopy over four robot stalls, charging posts and battery racks ────────────
+def charging_bay():
+    root = new_root("charging_bay", 24)
+    b = Part("charging_bay_body")
+    b.add(cube, "concrete_dark", B(84, 1.4, 72), bevel=0.3, post=seams(0.8, 0.3, 60))
+    b.add(cube, "asphalt", B(64, 0.3, 30, -6, 1.4, -6))
+    for k in range(5):                                      # stall lines
+        b.add(cube, "yellow", B(0.8, 0.3, 24, -38 + k * 16, 1.6, -6))
+    leds = []
+    for k in range(4):                                      # a charging post per stall, cable down to a floor plate
+        x = -30 + k * 16
+        b.add(cube, "white", B(4, 11, 3, x, 1.4, -21), bevel=0.4)
+        b.add(cube, "dark", B(3, 4, 0.4, x, 6, -19.4))
+        b.add(cube, "hazard_dark", B(5, 0.4, 5, x, 1.6, -12))
+        b.add(cyl(0.45, 0.45, 9, 6), "dark", at(x + 1.6, 2, -19) @ Rx(-1.2))
+        leds.append(B(2.4, 1.2, 0.4, x, 10, -19.4))
+    for x in (-40, 28):                                     # canopy posts
+        for z in (-24, 10):
+            b.add(cube, "metal", B(2, 19, 2, x, 1.4, z))
+    b.add(cube, "metal_light", B(74, 1.6, 40, -6, 20.4, -7), bevel=0.3)      # canopy
+    b.add(cube, "container_blue", B(72, 0.6, 38, -6, 22, -7))                # solar skin on top
+    for k in range(9):
+        b.add(cube, "metal", B(0.4, 0.3, 38, -38 + k * 8, 22.6, -7))
+    # battery racks along the front: blue cells with charge lights
+    for x in (-24, 2):
+        b.add(cube, "metal", B(22, 1, 8, x, 1.4, 24))
+        for r in range(2):
+            for k in range(5):
+                b.add(cube, "container_blue", B(3.4, 5, 6, x - 8 + k * 4, 2.4 + r * 5.4, 24), bevel=0.3)
+                b.add(cube, "yellow", B(3.6, 0.6, 6.2, x - 8 + k * 4, 5.8 + r * 5.4, 24))
+        b.add(cube, "metal", B(22, 1, 8, x, 13.2, 24))
+        for xx in (x - 11, x + 11):
+            b.add(cube, "metal", B(1, 13, 8, xx, 1.4, 24))
+    # transformer box and cable tray
+    b.add(cube, "concrete", B(12, 10, 10, 34, 1.4, 22), bevel=0.4)
+    b.add(cube, "hazard_dark", B(5, 6, 0.6, 34, 3, 27.2))
+    b.add(cube, "metal", B(1.6, 1.6, 30, 34, 1.4, 2))
     b.build(root)
-    roofs = Part("housing_roofs")  # roofs and yard
-    for (x, z, w, h, d, roof, ry) in houses:
-        m = at(x, 1.2, z) @ turn(ry)
-        roofs.add(prism([(-(d / 2 + 1.6), -0.6), ((d / 2 + 1.6), -0.6), (0, 9)], w + 3.2), roof, m @ at(0, h + 1.6, 0),
-                  post=seams(0.35, 0.15, 30))
-        roofs.add(cube, "metal", m @ B(w + 3.6, 1.0, 1.6, 0, h + 1.6 + 8.4, 0))
-    # tent, fence, water tank
-    tm = at(28, 1.2, 18) @ turn(math.pi / 4)
-    roofs.add(cyl(12, 0.6, 12, 4), "tent", tm)
-    roofs.add(cube, "hazard_dark", at(28, 1.2, 18) @ B(4, 6, 0.6, 0, 0, 8.6))
-    for k in range(7):
-        x = -40 + k * 6
-        roofs.add(cube, "wood", B(1, 5, 1, x, 1.2, 35))
-    roofs.add(cube, "wood", B(38, 0.8, 0.6, -22, 4.4, 35))
-    roofs.add(cube, "wood", B(38, 0.8, 0.6, -22, 2.4, 35))
-    for x in (34, 40):
-        for z in (-32, -26):
-            roofs.add(cube, "metal", B(1, 10, 1, x, 1.2, z))
-    roofs.add(cyl(5, 5, 7, 12), "container_blue", at(37, 11, -29))
-    roofs.add(cube, "green", B(10, 2, 4, 6, 1.2, 33))
-    roofs.build(root)
-    for lm in lights:
-        light(root, WARM, cube, lm)
+    for m in leds:
+        light(root, "#7cf29b", cube, m)
+    for x in (-24, 2):
+        for r in range(2):
+            light(root, "#7cf29b", cube, B(20, 0.8, 0.4, x, 4 + r * 5.4, 27.3))
+    light(root, WARM, cube, B(60, 0.6, 2, -6, 19.8, -7))
     return root
 
 
-# ── Clinic ──────────────────────────────────────────────────────────────────
-def clinic():
-    root = new_root("clinic", 30)
-    b = Part("clinic_body")
-    pad(b, 70, 60)
-    b.add(cube, "white", B(52, 22, 34, -6, 3, -6), bevel=0.5, post=seams(0.5, 0.2, 30))
-    b.add(cube, "concrete", B(54, 3, 36, -6, 25, -6), bevel=0.4)
-    b.add(cube, "red", B(26, 1, 6, -6, 28, -6))
-    b.add(cube, "red", B(6, 1, 26, -6, 28, -6))
-    b.add(cube, "concrete", B(16, 14, 4, -6, 3, 12), bevel=0.4)
-    b.add(cube, "concrete_dark", B(22, 1.6, 10, -6, 17, 14), bevel=0.3)
-    for x in (-15, 3):
-        b.add(cube, "metal_light", B(1, 14, 1, x, 3, 18.5))
-    b.add(cube, "red", B(16.4, 2.4, 0.6, -6, 13, 14.3))
-    windows(b, 46, 0, 0, 7, 6, 11.4, x0=-6, mat="glass")
-    for x in (-24, 6):  # roof units
-        b.add(cube, "metal_light", B(7, 4, 6, x, 28, -16), bevel=0.4)
-        b.add(cyl(2, 2, 0.6, 10), "dark", at(x, 32, -16))
-    b.add(cyl(13, 13, 2, 16), "dark", at(26, 3, 18))
-    for (w, d, x, z) in ((1.6, 8, 23, 18), (1.6, 8, 29, 18), (6, 1.6, 26, 18)):  # H
-        b.add(cube, "white", B(w, 0.3, d, x, 5, z))
-    # ambulance
-    am = at(22, 3, -20) @ turn(0.3)
-    b.add(cube, "white", am @ B(16, 8, 8), bevel=0.8)
-    b.add(cube, "red", am @ B(16.2, 1.4, 8.2, 0, 4, 0))
-    b.add(cube, "glass", am @ B(0.6, 3, 6.4, 8.1, 4.4, 0))
-    for x in (-5, 5):
-        for z in (-4, 4):
-            b.add(cyl(1.8, 1.8, 1.2, 10), "dark", am @ at(x, 1.8, z) @ Rx(math.pi / 2) @ T((0, 0, -0.6)))
+# ── Repair facility: workshop hall, an open bay with a gantry crane over a robot lift ────────────────
+def repair_shop():
+    root = new_root("repair_shop", 30)
+    b = Part("repair_shop_body")
+    pad(b, 84, 70)
+    b.add(cube, "concrete", B(46, 24, 36, -16, 3, -10), bevel=0.5, post=seams(0.5, 0.2, 30))
+    gable(b, "roof_blue", 46, 6, 36, -16, 27, -10)
+    b.add(cube, "dark", B(20, 16, 0.8, -16, 3, 8.2))                          # roll-up door, half open
+    for k in range(6):
+        b.add(cube, "metal", B(20.4, 0.5, 1, -16, 12 + k * 1.4, 8.6))
+    b.add(cube, "hazard_dark", B(22, 1.2, 1, -16, 19, 8.6))
+    windows(b, 30, 0, 0, 22, 3, 8.2, x0=-16, mat="glass")
+    # open repair bay: lift platform, gantry, hanging hook, a robot shape on the lift
+    b.add(cube, "concrete_dark", B(30, 1.2, 30, 22, 3, 0))
+    b.add(cube, "hazard_dark", B(14, 1.4, 14, 22, 4.2, 0))
+    for (x, z) in ((10, -12), (34, -12), (10, 12), (34, 12)):
+        b.add(cube, "yellow", B(1.8, 24, 1.8, x, 4.2, z))
+    for z in (-12, 12):
+        b.add(cube, "yellow", B(26, 2, 2, 22, 28, z))
+    b.add(cube, "yellow", B(2.4, 2.4, 26, 22, 27.8, 0))
+    b.add(cube, "dark", B(4, 3, 4, 22, 25, 0))
+    b.add(cyl(0.2, 0.2, 9, 6), "metal", at(22, 16, 0))
+    b.add(cube, "metal_light", B(8, 7, 5, 22, 5.6, 0), bevel=0.6)             # robot on the lift: chassis
+    b.add(cube, "metal_light", B(5, 4, 4, 22, 13, 0), bevel=0.6)              # head
+    b.add(cube, "dark", B(4, 1.2, 0.4, 22, 14.4, -2.1))
+    # tool racks, spare parts, a work bench
+    for k in range(4):
+        b.add(cube, "container_red", B(4, 8, 3, -34 + k * 5, 3, 20), bevel=0.3)
+    b.add(cube, "wood", B(16, 1, 6, 2, 8, 24))
+    for x in (-5, 9):
+        b.add(cube, "metal", B(1, 5, 5, x, 3, 24))
+    barrels(b, 36, 26)
+    b.add(cube, "metal_light", B(6, 3, 5, -28, 30, -16), bevel=0.4)          # roof unit
     b.build(root)
-    light(root, WARM, cube, B(40, 4, 1, -6, 15, 11.2))
-    light(root, "#ffffff", cube, B(10, 10, 1, -6, 3, 14.2))
-    light(root, "#e9e46b", torus(9, 0.6, 20, 4), at(26, 5.2, 18) @ S(1, 1, 0.6))
-    light(root, "#4a8dff", cube, at(22, 3, -20) @ turn(0.3) @ B(3, 1, 2, -2, 8, 0))
-    return root
-
-
-# ── Airport: airstrip, hangar, control tower ────────────────────────────────
-def airport():
-    root = new_root("airport", 46)
-    b = Part("airport_body")
-    b.add(cube, "asphalt", B(96, 1.5, 26, 0, 0, 14), bevel=0.3)
-    for x in range(-40, 41, 12):
-        b.add(cube, "white", B(6, 0.4, 1.6, x, 1.5, 14))
-    for z in (2.6, 25.4):
-        b.add(cube, "white", B(94, 0.3, 0.8, 0, 1.5, z))
-    for x in (-44, 44):
-        for k in range(4):
-            b.add(cube, "white", B(4, 0.3, 1.2, x, 1.5, 6 + k * 4))
-    # hangar: half barrel along z with ribs
-    arc = [(math.cos(t) * 14, math.sin(t) * 14) for t in (i / 10 * math.pi for i in range(11))]
-    hm = at(-22, 0, -18) @ turn(math.pi / 2)
-    b.add(prism(arc, 30), "metal", hm)
-    rib = [(math.cos(t) * 14.6, math.sin(t) * 14.6) for t in (i / 10 * math.pi for i in range(11))]
-    for k in range(5):
-        b.add(prism(rib, 0.9), "metal_light", hm @ T((-13 + k * 6.5, 0, 0)))
-    b.add(cube, "dark", B(22, 12, 1, -22, 0, -3.5))
-    for x in range(-32, -11, 4):
-        b.add(cube, "metal", B(0.5, 12, 0.6, x, 0, -2.9))
-    # control tower
-    b.add(cyl(6.5, 6.5, 2, 8), "concrete", at(24, 0, -16))
-    b.add(cyl(6, 5, 30, 8), "white", at(24, 0, -16))
-    for y in (8, 16, 24):
-        b.add(cube, "glass", B(2, 3, 0.6, 24, y, -10.6))
-    b.add(cyl(8, 10, 9, 8), "concrete_dark", at(24, 30, -16))
-    b.add(cyl(11, 11, 2, 8), "metal", at(24, 39, -16))
-    b.add(cyl(0.4, 0.3, 8, 6), "metal_light", at(28, 41, -14))
-    # windsock, fuel tank, baggage cart
-    b.add(cyl(0.5, 0.4, 14, 6), "metal_light", at(42, 0, -6))
-    b.add(cyl(1.6, 0.8, 6, 8), "red", at(42, 13, -6) @ Ry(math.pi / 2))
-    b.add(cyl(4, 4, 16, 12), "white", at(36, 4, -30) @ Ry(math.pi / 2) @ T((0, 0, -8)))
-    for x in (30, 40):
-        b.add(cube, "metal", B(2, 4, 6, x, 0, -30))
-    b.add(cube, "yellow", B(8, 3, 5, 2, 0, -14), bevel=0.4)
-    b.build(root)
-    for x in (-46, 46):
-        for z in (4, 24):
-            light(root, "#7cf29b", cube, B(2, 2, 2, x, 1.5, z))
-    light(root, CYAN, cyl(8.3, 10.3, 4, 8, caps=False), at(24, 32, -16))
-    p, kw = spin("beacon", root, V3(24, 43, -16), "y", 2.5)
-    p.add(cyl(1.4, 1.4, 2, 8), "metal", Matrix())
+    light(root, WARM, cube, B(28, 3, 1, -16, 22, 8.2))
+    light(root, "#ffffff", cube, B(10, 0.6, 4, 22, 26.6, 0))
+    p, kw = spin("beacon", root, V3(-16, 34, -10), "y", 3.5)
+    p.add(cyl(1.2, 1.2, 1.6, 8), "metal", Matrix())
     beacon = p.build(**kw)
-    light(beacon, RED_LIGHT, cube, B(8, 2, 2, 2, 1, 0))
+    light(beacon, "#ffb347", cube, B(6, 1.6, 1.6, 1.4, 0.6, 0))
+    return root
+
+
+# ── Drone landing area: raised pad with a landing ring, control cabin, cargo, windsock ───────────────
+def drone_pad():
+    root = new_root("drone_pad", 26)
+    b = Part("drone_pad_body")
+    b.add(cube, "concrete_dark", B(88, 1.2, 80), bevel=0.3, post=seams(0.8, 0.3, 60))
+    b.add(cyl(30, 31, 3, 24), "concrete", at(0, 1.2, 6))                         # the pad (the drone lands at z=+6)
+    b.add(cyl(27, 27, 0.3, 24), "asphalt", at(0, 4.2, 6))
+    b.add(torus(22, 0.9, 32, 4), "yellow", at(0, 4.6, 6) @ S(1, 1, 0.3))
+    for (w, d) in ((16, 3), (3, 16)):                                             # cross marking
+        b.add(cube, "white", B(w, 0.3, d, 0, 4.5, 6))
+    for k in range(8):                                                            # ramp/steps around the pad
+        a = k / 8 * math.tau
+        b.add(cube, "concrete_dark", at(math.cos(a) * 31, 1.2, 6 + math.sin(a) * 31) @ turn(-a) @ B(3, 1.6, 8))
+    # control cabin with a radar dish on the roof
+    b.add(cube, "white", B(18, 12, 14, -30, 1.2, -28), bevel=0.4, post=seams(0.4, 0.15, 20))
+    b.add(cube, "concrete_dark", B(20, 1.6, 16, -30, 13.2, -28), bevel=0.3)
+    b.add(cube, "glass", B(14, 4, 0.5, -30, 7, -20.8))
+    b.add(cube, "metal", B(1.6, 6, 1.6, -30, 14.8, -28))
+    # cargo: stacked crates and battery boxes by the pad
+    for (x, z, h) in ((30, -30, 0), (37, -30, 0), (30, -23, 0), (33.5, -27, 7)):
+        b.add(cube, "wood", B(6.6, 6.6, 6.6, x, 1.2 + h, z), bevel=0.3)
+    for k in range(3):
+        b.add(cube, "container_blue", B(4, 3, 6, 38, 1.2 + k * 3.1, -18), bevel=0.3)
+    b.add(cube, "yellow", B(8, 3, 5, 26, 1.2, 34), bevel=0.4)                     # tug
+    # windsock
+    b.add(cyl(0.5, 0.4, 16, 6), "metal_light", at(-38, 1.2, 30))
+    b.add(cyl(1.6, 0.8, 7, 8), "red", at(-38, 15.4, 30) @ Ry(math.pi / 2))
+    b.build(root)
+    for k in range(12):                                                           # landing lights round the ring
+        a = k / 12 * math.tau
+        light(root, "#7cf29b" if k % 3 else "#ffffff", cube, B(1.6, 1, 1.6, math.cos(a) * 28.5, 4.2, 6 + math.sin(a) * 28.5))
+    light(root, CYAN, cube, B(12, 3, 0.6, -30, 7.5, -20.5))
+    p, kw = spin("radar", root, V3(-30, 21, -28), "y", 1.2)
+    p.add(cyl(1, 1, 1.4, 8), "metal", Matrix())
+    p.add(sphere_cap(5, 0.25, 12, 6), "white", T(V3(0, 1.4, 0)) @ Rx(math.pi / 2.6))
+    p.build(**kw)
+    return root
+
+
+# ── Robot factory: assembly hall with sawtooth roof, stack, conveyor and finished robots outside ─────
+def robot_factory():
+    root = new_root("robot_factory", 34)
+    b = Part("robot_factory_body")
+    pad(b, 86, 72)
+    b.add(cube, "concrete", B(56, 18, 40, -8, 3, -8), bevel=0.5, post=seams(0.5, 0.2, 30))
+    for k in range(4):                                                            # sawtooth roof with glazing
+        x = -32 + k * 14
+        b.add(prism([(-7, 0), (7, 0), (7, 7)], 40), "metal", at(x + 7, 21, -8) @ turn(math.pi / 2))
+        b.add(cube, "glass", B(0.4, 6, 40, x + 14, 21, -8))
+    b.add(cyl(3.2, 2.6, 34, 10), "concrete_dark", at(26, 3, -22))                # stack
+    b.add(cyl(3.4, 3.4, 1.4, 10), "red", at(26, 30, -22))
+    b.add(cube, "dark", B(18, 12, 0.8, -8, 3, 12.2))                              # loading door
+    b.add(cube, "hazard_dark", B(20, 1.2, 1, -8, 15, 12.6))
+    # conveyor out of the door, with robots waiting at its end
+    b.add(cube, "metal", B(8, 3, 22, -8, 3, 23))
+    b.add(cube, "dark", B(7, 0.6, 22, -8, 6, 23))
+    for z in (16, 22, 28):
+        b.add(cube, "metal_light", B(4, 3, 3, -8, 6.6, z), bevel=0.3)
+    for k, x in enumerate((8, 15, 22)):
+        b.add(cube, "metal_light", B(5, 6, 4, x, 3, 26), bevel=0.5)               # chassis
+        b.add(cube, "yellow" if k % 2 else "white", B(4, 3.2, 3.4, x, 9.2, 26), bevel=0.5)  # head
+        b.add(cube, "dark", B(3, 0.9, 0.4, x, 10.6, 27.8))
+    # robot arm on the roof edge and a parts yard
+    b.add(cube, "yellow", B(3, 4, 3, 30, 3, 8))
+    b.add(cube, "yellow", at(30, 7, 8) @ Rz(0.5) @ B(2, 14, 2))
+    for k in range(3):
+        b.add(cube, "container_red" if k != 1 else "container_blue", B(10, 5, 5, 32, 3 + k * 5.2, -2), bevel=0.3)
+    b.build(root)
+    light(root, WARM, cube, B(36, 3, 0.6, -8, 10, 12.4))
+    for x in (8, 15, 22):
+        light(root, CYAN, cube, B(2.6, 0.6, 0.4, x, 10.7, 28))
+    light(root, RED_LIGHT, cube, B(2, 1, 2, 26, 37, -22))
     return root
 
 
@@ -499,7 +533,8 @@ def sewer():
 
 
 BUILDERS = dict(extractor=extractor, generator=generator, warehouse=warehouse, engineering=engineering,
-                defense=defense, detection=detection, housing=housing, clinic=clinic, airport=airport, sewer=sewer)
+                defense=defense, detection=detection, charging_bay=charging_bay, repair_shop=repair_shop,
+                drone_pad=drone_pad, sewer=sewer, robot_factory=robot_factory)
 
 report = []
 for type_ in ([ARG] if ARG else list(BUILDERS)):

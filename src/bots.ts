@@ -1,9 +1,9 @@
-import { BUILDINGS, BuildingType, COOP, SectorId, TECHS, TechId } from './config';
+import { BUILDINGS, BuildingType, COOP, SectorId, TECHS, TechId, WEAR } from './config';
 import { t } from './i18n';
-import { assignJob, coverageAt, defenseRadius, sendToRest, unassignJob, workerCap } from './people';
+import { assignJob, coverageAt, defenseRadius, unassignJob, workerCap } from './people';
 import { build, energy, forecast, repair, repairCost, setCover, startResearch, techAvailable } from './sim';
 import {
-  buildCost, buildingAtPlot, GameState, homeless, idleWorkers, isBuilt, isExhausted, log, materialCap, plotOf, PLOTS,
+  batteryStock, buildCost, buildingAtPlot, GameState, idleWorkers, isBuilt, log, materialCap, plotOf, PLOTS,
   standing, totalPlaces,
 } from './state';
 
@@ -16,10 +16,11 @@ const PREFERRED: Record<BuildingType, SectorId[]> = {
   engineering: ['center', 'north_ridge', 'perimeter', 'lowlands'],
   defense: ['perimeter', 'lowlands', 'north_ridge', 'center'],
   detection: ['north_ridge', 'center', 'perimeter', 'lowlands'],
-  housing: ['center', 'north_ridge', 'perimeter', 'lowlands'],
-  clinic: ['center', 'north_ridge', 'perimeter', 'lowlands'],
-  airport: ['lowlands', 'north_ridge', 'perimeter', 'center'],
+  charging_bay: ['center', 'north_ridge', 'perimeter', 'lowlands'],
+  repair_shop: ['center', 'north_ridge', 'perimeter', 'lowlands'],
+  drone_pad: ['lowlands', 'north_ridge', 'perimeter', 'center'],
   sewer: ['lowlands', 'perimeter', 'center', 'north_ridge'],
+  robot_factory: ['center', 'north_ridge', 'perimeter', 'lowlands'],
 };
 
 const TECH_ORDER: TechId[] = ['det_1', 'eng_1', 'pwr_1', 'det_2', 'eng_2', 'pwr_2', 'det_3', 'eng_3'];
@@ -52,9 +53,10 @@ function bestDefensePlot(s: GameState) {
   return best;
 }
 
-/** Homeless people and no home already going up. */
-function needBeds(s: GameState) {
-  return homeless(s) > 0 && !s.buildings.some((b) => b.type === 'housing' && !isBuilt(b)) && count(s, 'housing') < 6;
+/** Fewer than one spare battery per three robots, and no Charging bay already going up. */
+function needBays(s: GameState) {
+  return batteryStock(s).cap * 3 < s.people.length && !s.buildings.some((b) => b.type === 'charging_bay' && !isBuilt(b))
+    && count(s, 'charging_bay') < 6;
 }
 
 function count(s: GameState, type: BuildingType) {
@@ -74,10 +76,10 @@ function tryBuild(s: GameState, bot: number, type: BuildingType): boolean {
 
 /**
  * What a bot looks after. Allies split the work so they don't trip over each other:
- *   economy  — extractors, power, airport, housing, warehouses (and their repairs)
+ *   economy  — extractors, power, the drone pad, charging bays, warehouses, the robot factory (and their repairs)
  *   defense  — defense domes over unprotected buildings, sewers, all other repairs
- *   people   — staffing, sending exhausted workers to rest
- *   science  — research, detection, engineering, the medical post
+ *   people   — staffing (battery swaps and rescues run on their own)
+ *   science  — research, detection, engineering, the repair facility
  */
 export type Task = 'economy' | 'defense' | 'people' | 'science';
 export const ALL_TASKS: Task[] = ['economy', 'defense', 'people', 'science'];
@@ -89,7 +91,7 @@ export function botTasks(bots: number, bot: number): Task[] {
   return [['economy'], ['defense'], ['people', 'science']][(bot - 1) % 3] as Task[];
 }
 
-const ECONOMY: BuildingType[] = ['extractor', 'generator', 'warehouse', 'airport', 'housing'];
+const ECONOMY: BuildingType[] = ['extractor', 'generator', 'warehouse', 'drone_pad', 'charging_bay', 'robot_factory'];
 
 /** Buildings not under any working defense dome. */
 function uncovered(s: GameState) {
@@ -135,19 +137,16 @@ export function decide(s: GameState, bot: number, tasks: Task[] = ALL_TASKS): bo
     }
   }
 
-  // 2. People: rest the exhausted, staff idle workers (construction & repairs first, then production).
-  if (has('people') && !s.cover) {
-    const tired = s.people.filter((p) => p.job && !p.resting && !p.injured && isExhausted(p))
-      .sort((a, b) => b.fatigue - a.fatigue)[0];
-    if (tired) { sendToRest(tired); return true; }
-  }
-  // Nobody free but something needs hands (a site with no crew, an airport with no controller):
-  // pull someone off Main Shelter scavenging, or from an extractor with a full crew.
+  // 2. Robots: staff idle workers (construction & repairs first, then production).
+  // Nobody free but something needs hands (a site with no crew, a drone pad with no controller):
+  // pull someone off Main Shelter scavenging, an extractor with a full crew, Engineering, or one of several extractors.
   if ((has('people') || has('economy')) && idleWorkers(s) === 0) {
-    const needy = s.buildings.find((b) => b.workers === 0 && (!isBuilt(b) || b.repairing || b.type === 'airport'));
+    const needy = s.buildings.find((b) => b.workers === 0 && (!isBuilt(b) || b.repairing || b.type === 'drone_pad' || b.type === 'robot_factory'));
     if (needy) {
       const donor = s.buildings.find((b) => b.type === 'main_shelter' && b.workers > 0)
-        ?? s.buildings.find((b) => b.type === 'extractor' && b.workers >= 2);
+        ?? s.buildings.find((b) => b.type === 'extractor' && b.workers >= 2)
+        ?? s.buildings.find((b) => b.type === 'engineering' && b.workers > 0)
+        ?? (count(s, 'extractor') >= 3 ? s.buildings.find((b) => b.type === 'extractor' && b.workers > 0) : undefined);
       if (donor && unassignJob(s, donor) && assignJob(s, needy)) return true;
     }
   }
@@ -155,8 +154,8 @@ export function decide(s: GameState, bot: number, tasks: Task[] = ALL_TASKS): bo
     const urgent = s.buildings.find((b) => (!isBuilt(b) || b.repairing) && b.workers < Math.min(2, workerCap(b)));
     if (urgent && assignJob(s, urgent)) return true;
     const order: BuildingType[] = has('people')
-      ? ['extractor', 'airport', 'clinic', 'detection', 'engineering', 'main_shelter']
-      : ['extractor', 'airport'];
+      ? ['extractor', 'drone_pad', 'repair_shop', 'robot_factory', 'detection', 'engineering', 'main_shelter']
+      : ['extractor', 'drone_pad', 'robot_factory'];
     for (const type of order) {
       const target = s.buildings.find((b) => b.type === type && isBuilt(b) && b.workers < BUILDINGS[type].maxWorkers);
       if (target && assignJob(s, target)) return true;
@@ -179,11 +178,12 @@ export function decide(s: GameState, bot: number, tasks: Task[] = ALL_TASKS): bo
   const en = energy(s);
   const surplus = en.generated - en.consumed;
   if (has('economy')) {
-    if (short) return needBeds(s) ? go('housing') : false;
+    if (short) return needBays(s) ? go('charging_bay') : false;
     if (count(s, 'extractor') < 2) { if (go(surplus >= 5 ? 'extractor' : 'generator')) return true; }
     if (surplus < 8 && s.buildings.every((b) => b.type !== 'generator' || isBuilt(b))) { if (go('generator')) return true; }
-    if (count(s, 'airport') < 1 && count(s, 'extractor') >= 1 && surplus >= 6) { if (go('airport')) return true; }
-    if (needBeds(s)) { if (go('housing')) return true; }
+    if (count(s, 'drone_pad') < 1 && count(s, 'extractor') >= 1 && surplus >= 6) { if (go('drone_pad')) return true; }
+    if (needBays(s)) { if (go('charging_bay')) return true; }
+    if (count(s, 'robot_factory') < 1 && count(s, 'extractor') >= 1 && surplus >= 8) { if (go('robot_factory')) return true; }
   }
   if (has('defense') && !short && count(s, 'extractor') >= 1) {
     if (count(s, 'sewer') < (s.wave.number >= 4 ? 2 : 1)) { if (go('sewer')) return true; }
@@ -191,10 +191,11 @@ export function decide(s: GameState, bot: number, tasks: Task[] = ALL_TASKS): bo
     if (totalPlaces(s) < s.people.length + 2) { if (go('defense')) return true; }
   }
   if (has('science') && !short) {
-    if (s.people.some((p) => p.injured) && count(s, 'clinic') < 1) { if (go('clinic')) return true; }
+    // damaged robots, or robots getting worn: they will break down more and more often without one
+    if (s.people.some((p) => p.injured || p.wear > WEAR.safeH * 0.7) && count(s, 'repair_shop') < 1) { if (go('repair_shop')) return true; }
     if (count(s, 'detection') < 1 && s.wave.number >= 2) { if (go('detection')) return true; }
     if (count(s, 'engineering') < 1) { if (go('engineering')) return true; }
-    if (count(s, 'clinic') < 1 && s.wave.number >= 3) { if (go('clinic')) return true; }
+    if (count(s, 'repair_shop') < 1 && s.wave.number >= 3) { if (go('repair_shop')) return true; }
   }
   if (has('economy') && !short) {
     if (s.resources.materials > materialCap(s) * 0.8 && count(s, 'warehouse') < 2) { if (go('warehouse')) return true; }
