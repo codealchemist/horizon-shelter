@@ -355,10 +355,11 @@ function airport(): Model {
   return m;
 }
 
-/** Plane and drone models made in Blender (art/vehicles.py), once loaded. */
-export type VehicleKind = 'plane' | 'drone';
-const vehicleTemplates = new Map<VehicleKind, THREE.Object3D>();
-export function setVehicleTemplate(kind: VehicleKind, root: THREE.Object3D) { vehicleTemplates.set(kind, root); }
+/** Other models made in Blender, once loaded: the plane and drones (art/vehicles.py), scaffolding and rubble (art/site.py). */
+export type PieceKind = 'plane' | 'drone' | 'scaffold' | 'rubble';
+export const PIECE_KINDS: PieceKind[] = ['plane', 'drone', 'scaffold', 'rubble'];
+const pieceTemplates = new Map<PieceKind, THREE.Object3D>();
+export function setPieceTemplate(kind: PieceKind, root: THREE.Object3D) { pieceTemplates.set(kind, root); }
 
 /** Spinning parts of a vehicle (propellers, rotors), kept in the group's userData by makePlane / makeDrone. */
 export type Spinner = Model['spin'][number];
@@ -388,7 +389,7 @@ function fromVehicle(t: THREE.Object3D, color?: string): THREE.Group {
 
 /** A small twin-prop transport plane, nose along +X. */
 export function makePlane(): THREE.Group {
-  const t = vehicleTemplates.get('plane');
+  const t = pieceTemplates.get('plane');
   if (t) return fromVehicle(t);
   const g = new THREE.Group();
   const body = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 2.4, 34, 8), toon(PAL.white));
@@ -470,6 +471,26 @@ export function makeModel(type: BuildingType): Model {
 
 /** Wooden scaffolding shown around buildings under construction or repair. */
 export function makeScaffold(h: number): THREE.Group {
+  const t = pieceTemplates.get('scaffold');
+  const tier = t?.getObjectByName('scaffold_tier'), top = t?.getObjectByName('scaffold_top');
+  if (t && tier && top) {
+    // stack whole tiers, stretched a little so the top lands at h
+    const tierH = Number(t.userData.tier) || 14;
+    const n = Math.max(1, Math.round(h / tierH));
+    const k = h / (n * tierH);
+    const g = new THREE.Group();
+    for (let i = 0; i < n; i++) {
+      const c = tier.clone(true);
+      c.position.set(0, i * tierH * k, 0);
+      c.scale.set(1, k, 1);
+      g.add(c);
+    }
+    const c = top.clone(true);
+    c.position.set(0, h, 0);
+    g.add(c);
+    g.traverse((o) => { o.castShadow = (o as THREE.Mesh).isMesh; });
+    return g;
+  }
   const g = new THREE.Group();
   const mat = toon(PAL.wood);
   const w = 74, d = 62;
@@ -490,6 +511,16 @@ export function makeScaffold(h: number): THREE.Group {
 
 /** A pile of broken concrete left where a building was destroyed. */
 export function makeRubble(): THREE.Group {
+  const variants = pieceTemplates.get('rubble')?.children.filter((o) => o.name.startsWith('rubble_')) ?? [];
+  if (variants.length) {
+    const g = new THREE.Group();
+    const c = variants[Math.floor(Math.random() * variants.length)].clone(true);
+    c.position.set(0, 0, 0);
+    c.rotation.y = Math.random() * Math.PI * 2;
+    c.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    g.add(c);
+    return g;
+  }
   const g = new THREE.Group();
   const mats = [toon(PAL.concreteDark), toon(PAL.concrete), toon(PAL.rust), toon(PAL.dark)];
   for (let i = 0; i < 14; i++) {
@@ -505,7 +536,7 @@ export function makeRubble(): THREE.Group {
 
 /** Small drone with a coloured body for bot allies. */
 export function makeDrone(color: string): THREE.Group {
-  const t = vehicleTemplates.get('drone');
+  const t = pieceTemplates.get('drone');
   if (t) return fromVehicle(t, color);
   const g = new THREE.Group();
   g.add(box(10, 4, 10, toon(color)));

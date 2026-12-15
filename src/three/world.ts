@@ -16,11 +16,11 @@ import {
   Building, emergencyRepair, GameState, hpFrac, isActive, isBuilt, sewerGuard, personColor, planePose, plotOf, sectorAt, struckSectors,
 } from '../state';
 import { DisasterFX, glowSprite, glowTexture } from './fx';
-import { glow, LIGHT_OFF, makeDrone, makeModel, makePlane, makeRubble, makeScaffold, Model, spinnersOf, VehicleKind } from './models';
+import { glow, LIGHT_OFF, makeDrone, makeModel, makePlane, makeRubble, makeScaffold, Model, spinnersOf, PieceKind } from './models';
 import { buildClouds, buildMountains, buildSky, buildTerrain, heightAt, OX, OZ, padHeight } from './terrain';
 import { loadScenery } from './scenery';
 import { Crowd } from './crowd';
-import { loadBuildingModels, loadVehicleModels } from './buildingModels';
+import { loadBuildingModels, loadPieceModels } from './buildingModels';
 
 export type Quality = 'high' | 'low';
 
@@ -110,7 +110,7 @@ export class World3D {
       .then((g) => sc.add(g))
       .catch((e) => console.warn('Scenery not loaded; the overview shows bare ground.', e));
     loadBuildingModels((type) => this.swapModels(type));
-    loadVehicleModels((kind) => this.swapVehicles(kind));
+    loadPieceModels((kind) => this.swapPieces(kind));
 
     this.sun.position.set(-1000, 950, -250);
     this.sun.target.position.set(0, 0, 0);
@@ -508,8 +508,28 @@ export class World3D {
     }
   }
 
-  /** A Blender plane or drone just loaded: replace the ones already in the scene (the plane is made on its next flight). */
-  private swapVehicles(kind: VehicleKind) {
+  /**
+   * A Blender plane, drone, scaffold or rubble model just loaded: replace the ones already in the scene
+   * (the plane is made again on its next flight).
+   */
+  private swapPieces(kind: PieceKind) {
+    if (kind === 'scaffold') {
+      for (const e of this.entries.values()) {
+        if (!e.scaffold) continue;
+        e.root.remove(e.scaffold);
+        e.scaffold = makeScaffold(Math.min(80, e.model.height + 8));
+        e.root.add(e.scaffold);
+      }
+    }
+    if (kind === 'rubble') {
+      for (const r of this.ruins.values()) {
+        const g = makeRubble();
+        g.position.copy(r.g.position);
+        this.scene.remove(r.g);
+        this.scene.add(g);
+        r.g = g;
+      }
+    }
     if (kind === 'plane' && this.plane) { this.scene.remove(this.plane); this.plane = null; }
     if (kind === 'drone') {
       this.drones = this.drones.map((d, i) => {

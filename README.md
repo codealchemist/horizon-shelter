@@ -45,8 +45,8 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/icons.ts` | One icon set (Tabler outline): emoji in UI text become inline SVG icons; cached icon images for the canvas |
 | `src/three/world.ts` | 3D overview (Three.js, display-only): syncs buildings, people, drones, coverage domes, scan beams, risk holograms; tap a sector to open the map |
 | `src/three/terrain.ts` | Height field (mesa, raised center, river basin), sky, clouds, mountains |
-| `src/three/models.ts` | Procedural low-poly building models, scaffolding, rubble, drones; a loaded Blender model replaces a type's procedural one |
-| `src/three/buildingModels.ts` | Loads the building, plane and drone models made in Blender (`public/models/<type>.glb`, every type) and swaps them into shown buildings. Parts are found by glTF extras: `role: light` + `color`, `role: spin` + `axis` + `speed`, `role: beam` (scan beam start), root `height` |
+| `src/three/models.ts` | Procedural low-poly building models, scaffolding, rubble, plane, drones: the fallback for each Blender model, which replaces it once loaded |
+| `src/three/buildingModels.ts` | Loads the building, plane, drone, scaffolding and rubble models made in Blender (`public/models/<type>.glb`, every type) and swaps them into shown buildings. Parts are found by glTF extras: `role: light` + `color`, `role: spin` + `axis` + `speed`, `role: beam` (scan beam start), root `height` |
 | `src/three/fx.ts` | Disaster effects (meteors, lightning, flood water, cracks, rain/snow/embers/dust) and lighting mood |
 | `src/scatter.ts` | Where scenery props go (seeded; clear of plots, river and cliffs; junk near the town, plants by the river); plain math, tested in `sim-tests/scenery.test.ts` |
 | `src/three/scenery.ts` | Loads the scenery kit (`public/models/scenery.glb`) and draws the scattered props, one instanced batch per part |
@@ -55,6 +55,7 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `art/run_in_blender.py` | Runs a script from `art/` in the sandboxed Blender, with `art/lib_blender.py` (shared modelling helpers, ambient occlusion, export) in front |
 | `art/buildings.py` | Blender script for the ten other buildings, each a port of its code-built model with more detail; pass a type to build one |
 | `art/vehicles.py` | Blender script for the supply plane (propellers turn) and the bot allies' drones (rotors turn; parts with the material `team` take each drone's colour) |
+| `art/site.py` | Blender script for construction scaffolding (one tier the game stacks to a building's height, plus a top rail) and three rubble piles the game picks from |
 | `art/main_shelter.py` | Blender script for the Main Shelter (panelled dome, blast door, mast, radar), with ambient occlusion computed by ray casting into its vertex colours |
 | `art/scenery_kit.py` | Blender script that builds the scenery kit; run it in the sandboxed Blender MCP, then copy the export with `pull-glb` into `public/models/` |
 

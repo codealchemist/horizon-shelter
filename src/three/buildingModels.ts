@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { BUILDING_TYPES, BuildingType } from '../config';
-import { setModelTemplate, setVehicleTemplate, VehicleKind } from './models';
+import { PIECE_KINDS, PieceKind, setModelTemplate, setPieceTemplate } from './models';
 import { toonCopy } from './scenery';
 
 /** Buildings that have a Blender model: all of them (art/main_shelter.py, art/buildings.py). */
@@ -33,13 +33,13 @@ export function loadBuildingModels(onLoaded: (type: BuildingType) => void) {
 }
 
 /**
- * Loads the Blender plane and drone (art/vehicles.py); `onLoaded` runs for each one that is ready.
+ * Loads the other Blender models (plane, drone, scaffolding, rubble); `onLoaded` runs for each one that is ready.
  * Meshes made with the material named "team" are marked so each drone can take its own colour.
  */
-export function loadVehicleModels(onLoaded: (kind: VehicleKind) => void) {
+export function loadPieceModels(onLoaded: (kind: PieceKind) => void) {
   const loader = new GLTFLoader();
   const mats = new Map<string, THREE.MeshToonMaterial>();
-  for (const kind of ['plane', 'drone'] as VehicleKind[]) {
+  for (const kind of PIECE_KINDS) {
     loader.loadAsync(`${import.meta.env.BASE_URL}models/${kind}.glb`)
       .then((gltf) => {
         const root = gltf.scene.getObjectByName(`building_${kind}`);
@@ -52,7 +52,7 @@ export function loadVehicleModels(onLoaded: (kind: VehicleKind) => void) {
           mesh.userData.team = (mesh.material as THREE.Material).name === 'team';
           mesh.material = toonCopy(mesh, mats);
         });
-        setVehicleTemplate(kind, root);
+        setPieceTemplate(kind, root);
         onLoaded(kind);
       })
       .catch((e) => console.warn(`Blender model for the ${kind} not loaded; using the built-in one.`, e));
