@@ -10,6 +10,12 @@ export function toon(color: string): THREE.MeshToonMaterial {
   if (!m) { m = new THREE.MeshToonMaterial({ color, gradientMap: toonGradient() }); matCache.set('t' + color, m); }
   return m;
 }
+/** Toon material that also multiplies in the ambient occlusion stored in a Blender model's vertex colours. */
+export function toonShaded(color: string): THREE.MeshToonMaterial {
+  let m = matCache.get('s' + color) as THREE.MeshToonMaterial | undefined;
+  if (!m) { m = new THREE.MeshToonMaterial({ color, vertexColors: true, gradientMap: toonGradient() }); matCache.set('s' + color, m); }
+  return m;
+}
 /** Self-lit material for windows, lamps and screens; never outlined. */
 export function glow(color: string): THREE.MeshBasicMaterial {
   let m = matCache.get('g' + color) as THREE.MeshBasicMaterial | undefined;
@@ -349,8 +355,41 @@ function airport(): Model {
   return m;
 }
 
+/** Plane and drone models made in Blender (art/vehicles.py), once loaded. */
+export type VehicleKind = 'plane' | 'drone';
+const vehicleTemplates = new Map<VehicleKind, THREE.Object3D>();
+export function setVehicleTemplate(kind: VehicleKind, root: THREE.Object3D) { vehicleTemplates.set(kind, root); }
+
+/** Spinning parts of a vehicle (propellers, rotors), kept in the group's userData by makePlane / makeDrone. */
+export type Spinner = Model['spin'][number];
+export const spinnersOf = (g: THREE.Object3D): Spinner[] => (g.userData.spinners as Spinner[] | undefined) ?? [];
+
+/**
+ * A copy of a Blender vehicle: parts marked `team` (material "team" in Blender) take `color`,
+ * lights glow in their own colour, or in `color` when it is given.
+ */
+function fromVehicle(t: THREE.Object3D, color?: string): THREE.Group {
+  const g = new THREE.Group();
+  const copy = t.clone(true);
+  g.add(copy);
+  const spinners: Spinner[] = [];
+  copy.traverse((o) => {
+    const u = o.userData;
+    const mesh = o as THREE.Mesh;
+    if (u.role === 'spin' && (u.axis === 'x' || u.axis === 'y' || u.axis === 'z')) spinners.push({ obj: o, axis: u.axis, speed: Number(u.speed) || 1 });
+    if (!mesh.isMesh) return;
+    mesh.castShadow = true;
+    if (u.role === 'light') mesh.material = glow(color ?? String(u.color ?? '#ffffff'));
+    else if (mesh.userData.team && color) mesh.material = toonShaded(color);
+  });
+  g.userData.spinners = spinners;
+  return g;
+}
+
 /** A small twin-prop transport plane, nose along +X. */
 export function makePlane(): THREE.Group {
+  const t = vehicleTemplates.get('plane');
+  if (t) return fromVehicle(t);
   const g = new THREE.Group();
   const body = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 2.4, 34, 8), toon(PAL.white));
   body.rotation.z = Math.PI / 2; body.castShadow = true;
@@ -466,6 +505,8 @@ export function makeRubble(): THREE.Group {
 
 /** Small drone with a coloured body for bot allies. */
 export function makeDrone(color: string): THREE.Group {
+  const t = vehicleTemplates.get('drone');
+  if (t) return fromVehicle(t, color);
   const g = new THREE.Group();
   g.add(box(10, 4, 10, toon(color)));
   for (const [x, z] of [[-9, -9], [9, -9], [-9, 9], [9, 9]]) {

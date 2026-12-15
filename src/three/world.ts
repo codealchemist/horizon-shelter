@@ -16,11 +16,11 @@ import {
   Building, emergencyRepair, GameState, hpFrac, isActive, isBuilt, sewerGuard, personColor, planePose, plotOf, sectorAt, struckSectors,
 } from '../state';
 import { DisasterFX, glowSprite, glowTexture } from './fx';
-import { glow, LIGHT_OFF, makeDrone, makeModel, makePlane, makeRubble, makeScaffold, Model } from './models';
+import { glow, LIGHT_OFF, makeDrone, makeModel, makePlane, makeRubble, makeScaffold, Model, spinnersOf, VehicleKind } from './models';
 import { buildClouds, buildMountains, buildSky, buildTerrain, heightAt, OX, OZ, padHeight } from './terrain';
 import { loadScenery } from './scenery';
 import { Crowd } from './crowd';
-import { loadBuildingModels } from './buildingModels';
+import { loadBuildingModels, loadVehicleModels } from './buildingModels';
 
 export type Quality = 'high' | 'low';
 
@@ -110,6 +110,7 @@ export class World3D {
       .then((g) => sc.add(g))
       .catch((e) => console.warn('Scenery not loaded; the overview shows bare ground.', e));
     loadBuildingModels((type) => this.swapModels(type));
+    loadVehicleModels((kind) => this.swapVehicles(kind));
 
     this.sun.position.set(-1000, 950, -250);
     this.sun.target.position.set(0, 0, 0);
@@ -449,7 +450,7 @@ export class World3D {
     this.syncBuildings(s, dt, time);
     this.syncPeople(s, dt, time, events);
     this.syncDrones(s, dt, time);
-    this.syncPlane(s, time);
+    this.syncPlane(s, dt, time);
     this.syncCoverage(s, time);
     this.syncBeams(s, time, fc.revealed && !s.wave.impactEnded);
     this.syncHolograms(s, time, fc.revealed && !s.wave.impactEnded ? fc.riskSectors : [], events);
@@ -504,6 +505,20 @@ export class World3D {
       e.root.remove(e.model.group);
       e.model = makeModel(type);
       e.root.add(e.model.group);
+    }
+  }
+
+  /** A Blender plane or drone just loaded: replace the ones already in the scene (the plane is made on its next flight). */
+  private swapVehicles(kind: VehicleKind) {
+    if (kind === 'plane' && this.plane) { this.scene.remove(this.plane); this.plane = null; }
+    if (kind === 'drone') {
+      this.drones = this.drones.map((d, i) => {
+        const n = makeDrone(DRONE_COLORS[i % DRONE_COLORS.length]);
+        n.position.copy(d.position);
+        this.scene.remove(d);
+        this.scene.add(n);
+        return n;
+      });
     }
   }
 
@@ -668,7 +683,7 @@ export class World3D {
 
   private plane: THREE.Group | null = null;
   /** The supply plane over the airport (see planePose). */
-  private syncPlane(s: GameState, time: number) {
+  private syncPlane(s: GameState, dt: number, time: number) {
     const pose = planePose(s);
     if (!pose) { if (this.plane) this.plane.visible = false; return; }
     if (!this.plane) {
@@ -680,6 +695,7 @@ export class World3D {
     this.plane.visible = true;
     this.plane.position.set(pose.x - OX, ground + pose.alt + (pose.alt > 0 ? Math.sin(time * 2) * 2 : 0), pose.y - OZ);
     this.plane.rotation.set(0, -pose.heading, pose.alt > 0 ? 0.06 : 0);
+    if (dt > 0) for (const sp of spinnersOf(this.plane)) sp.obj.rotation[sp.axis] += sp.speed * dt;
   }
 
   private syncDrones(s: GameState, dt: number, time: number) {
@@ -699,6 +715,7 @@ export class World3D {
         const ty = heightAt(tg.x, tg.y) + 95 + Math.sin(time * 2 + i) * 6;
         d.position.x += (tx - d.position.x) * k; d.position.y += (ty - d.position.y) * k; d.position.z += (tz - d.position.z) * k;
       }
+      if (dt > 0) for (const sp of spinnersOf(d)) sp.obj.rotation[sp.axis] += sp.speed * dt;
     });
   }
 
