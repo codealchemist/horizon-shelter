@@ -317,10 +317,10 @@ export const REPAIR = {
 export const CLOCK = { hourSec: 30, startHour: 6 };
 
 /**
- * Batteries: a full one lasts `capacityH` hours of work (1.5× the 16 h people used to stay awake). An empty robot
- * stops where it is until another robot brings it a charged spare. Robots running low swap their own battery at
- * the nearest charged spare. Spares sit in the Main Shelter and in each Charging bay; a swapped-out battery goes
- * back to recharge there.
+ * Batteries: a full one lasts `capacityH` hours of work (1.5× the 16 h people used to stay awake). Robots running
+ * low walk to the nearest charging station with a free plug (the Main Shelter or a Charging bay), charge there and
+ * go back to work. An empty robot stops where it is until another robot brings it a charged spare; spares sit in
+ * the Main Shelter and in each Charging bay, and an empty battery goes back to recharge there.
  */
 export const BATTERY = {
   capacityH: 24,
@@ -328,7 +328,7 @@ export const BATTERY = {
   workPerH: 1,
   movePerH: 0.5,
   idlePerH: 0.25,
-  /** Below this charge a robot works in power-saving mode (`slowPerf` output) and goes to swap its battery. */
+  /** Below this charge a robot works in power-saving mode (`slowPerf` output) and goes to charge (unless told to work until flat). */
   lowAt: 0.2,
   slowPerf: 0.7,
   /** Spare batteries: in the Main Shelter, and per Charging bay. */
@@ -337,6 +337,13 @@ export const BATTERY = {
   /** Hours to recharge a swapped-out battery (at full power; slower when power is short). */
   rechargeH: 6,
   swapSec: 3,
+  /** Hours for a plugged-in robot to charge from empty to full (at full power; slower when power is short). */
+  chargeH: 3,
+  /** Charging plugs: in the Main Shelter, and per Charging bay. */
+  plugsMain: 4,
+  plugsPerBay: 3,
+  /** Bot allies build a Charging bay while there are fewer plugs than this share of their robots. */
+  botPlugsPerRobot: 0.25,
   /** A helper only takes the rescue if it has at least this much charge itself. */
   helperMin: 0.3,
 };

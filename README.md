@@ -15,7 +15,7 @@ npm run balance    # bot-played games, collapses per wave (see below)
 
 Both commands run the real game code in Node with no browser (`setup.ts` stubs `localStorage` and `document`).
 
-* **`npm test`** runs every `*.test.ts`: it builds small cities, triggers disasters on purpose and checks the rules (collapses, self-running buildings and defects, robot batteries, swaps and rescues, wear and repairs, cargo drones and the robot factory, crews and sheltering, take-cover areas and emergency repairs). Exits non-zero on any FAIL. A few checks measure rates over random games, so a rare FAIL can be noise: run again first.
+* **`npm test`** runs every `*.test.ts`: it builds small cities, triggers disasters on purpose and checks the rules (collapses, self-running buildings and defects, robot batteries, charging plugs and orders, rescues, wear and repairs, cargo drones and the robot factory, crews and sheltering, take-cover areas and emergency repairs). Exits non-zero on any FAIL. A few checks measure rates over random games, so a rare FAIL can be noise: run again first.
 * **`npm run balance`** plays whole games and prints collapses per wave and the city at the end. Options: `--players 1,3` `--runs 5` `--waves 18`, and `--trace` for one game wave by wave (the city before each strike, then damage, stability lost and collapses).
   * Co-op games use the real bot allies. Solo has no bot in the game, so one bot does every task every 9 s; it never pauses, so it plays better than a person alone would.
   * Disasters, breakdowns and drone deliveries are random, so compare several runs, and treat bot results as a comparison between rule versions, not real difficulty.
@@ -27,7 +27,7 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/config.ts` | **All balance numbers** (GDD values marked `[GDD]`) and map layout |
 | `src/state.ts` | Game state, plots, derived values (clock, robot batteries and spares, places and protection, struck and covered areas, drone pad, cargo drone pose), canonical snapshot |
 | `src/sim.ts` | Simulation: energy, waves/phases, construction, research, disasters, damage to robots, battery recharging, the robot factory, collapse |
-| `src/people.ts` | Individual robots (still `Person` in code): jobs, battery drain, self-swaps and rescues of flat robots, wear and breakdowns, walking, taking cover (only in the threatened areas), emergency repair crews, Repair facility stations (self-running; damaged robots first) and maintenance orders, defense coverage, damage, cargo drone deliveries (most needed supply first) |
+| `src/people.ts` | Individual robots (still `Person` in code): jobs, battery drain, charging at the nearest free plug (and the player's charge / work-until-flat / back-to-work orders), rescues of flat robots, wear and breakdowns, walking, taking cover (only in the threatened areas), emergency repair crews, Repair facility stations (self-running; damaged robots first) and maintenance orders, defense coverage, damage, cargo drone deliveries (most needed supply first) |
 | `src/report.ts` | Event reports: scoring, prosperity, lessons, shareable PNG card |
 | `src/save.ts` | Save slots, autosave, JSON export/import |
 | `src/bots.ts` | Co-op bot allies |

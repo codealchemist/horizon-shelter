@@ -33,12 +33,13 @@ export interface Building {
   emergency: boolean;
 }
 
-export type Inside = 'work' | 'shelter' | 'repair' | null;
+export type Inside = 'work' | 'shelter' | 'repair' | 'charge' | null;
 /**
- * `swap`: to a building with a charged spare, to swap its own battery. `fetch`: to a building with a spare, to bring
- * it to a robot whose battery ran out (`rescue`). `deliver`: carrying that spare to it.
+ * `charge`: to a charging station (Main Shelter or Charging bay) to plug in until full. `fetch`: to a building with
+ * a spare, to bring it to a robot whose battery ran out (`rescue`). `deliver`: carrying that spare to it.
+ * `loiter`: standing by a building (`uid`), or by the Main Shelter when `uid` is null.
  */
-export type DestKind = 'job' | 'shelter' | 'repair' | 'loiter' | 'swap' | 'fetch' | 'deliver';
+export type DestKind = 'job' | 'shelter' | 'repair' | 'loiter' | 'charge' | 'fetch' | 'deliver';
 
 /** A robot (the code still calls them people). */
 export interface Person {
@@ -70,6 +71,12 @@ export interface Person {
   carrying: string | null;
   /** Sent for maintenance: goes to a Repair facility to have its wear reset before it breaks down. */
   service: boolean;
+  /** Sent to charge by the player: once full it waits at the station (`parked`) instead of going back to work. */
+  chargeOrder: boolean;
+  /** Charging station uid it waits at after charging (sent there by the player, or it has no job), or null. */
+  parked: string | null;
+  /** Told to keep working until its battery runs out: skips the trip to charge at 20% (cleared once recharged). */
+  untilFlat: boolean;
 }
 
 /** What a cargo drone brings: the city's most needed supply. */
@@ -289,7 +296,7 @@ export function addPerson(s: GameState, at?: { x: number; y: number }): Person {
     x: at ? at.x + (Math.random() - 0.5) * 30 : home.x + (Math.random() - 0.5) * 60,
     y: at ? at.y + 30 : home.y + 50 + Math.random() * 20,
     enterT: 0, injured: false, injuredFor: 0, bleedChecked: false, heal: 0,
-    battery: 1, wear: 0, rescue: null, carrying: null, service: false,
+    battery: 1, wear: 0, rescue: null, carrying: null, service: false, chargeOrder: false, parked: null, untilFlat: false,
   };
   s.people.push(p);
   return p;
@@ -420,7 +427,7 @@ export const fmtClock = (s: GameState) => {
   return `${String(c.hour).padStart(2, '0')}:${String(c.minute).padStart(2, '0')}`;
 };
 
-/** Running low: works in power-saving mode and goes to swap its battery. */
+/** Running low: works in power-saving mode (and goes to charge, unless told to work until flat). */
 export const lowBattery = (p: Person) => p.battery < BATTERY.lowAt;
 
 /** Work output multiplier for a battery level. */
@@ -448,7 +455,7 @@ export function personColor(p: Person): string {
   if (flat(p)) return '#5b616b';
   if (p.rescue !== null) return '#9b8cff';
   if (p.dest.kind === 'shelter') return '#4ee1c1';
-  if (p.dest.kind === 'swap' || lowBattery(p)) return '#ff8a3d';
+  if (p.dest.kind === 'charge' || lowBattery(p)) return '#ff8a3d';
   if (p.inside === 'work') return '#ffd36b';
   if (p.dest.kind === 'job') return '#f0b03a';
   return '#d9dde3';

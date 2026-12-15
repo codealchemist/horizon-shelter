@@ -83,7 +83,7 @@ export const pStatus = (p: Person): PStatus =>
   : flat(p) ? 'flat'
   : p.inside === 'shelter' ? 'sheltered'
   : p.rescue !== null ? 'rescuing'
-  : p.dest.kind === 'swap' ? 'charging'
+  : p.inside === 'charge' || p.dest.kind === 'charge' ? 'charging'
   : p.inside === 'work' ? 'working'
   : !p.job ? 'idle'
   : 'walking';

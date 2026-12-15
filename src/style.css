@@ -371,14 +371,10 @@ table.kv td:last-child { text-align: right; font-variant-numeric: tabular-nums; 
 .ebar i { display: block; height: 100%; border-radius: 4px; background: #7bd389; }
 .ebar.warn i { background: #ffb347; }
 .ebar.bad i { background: #ff6b5a; }
-.crew { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
-.crew-row { display: grid; grid-template-columns: 34px 50px 1fr auto auto; align-items: center; gap: 6px; }
-.crew-row .chip { padding: 2px 8px; }
 /* a button that reads as a link: names a person or building you can jump to */
 button.link { background: none; border: none; padding: 0; color: var(--accent); text-decoration: underline dotted; cursor: pointer; font: inherit; text-align: left; }
 button.link.muted { color: inherit; opacity: 0.75; }
 button.link:hover { border: none; opacity: 1; }
-.crew-row .row { gap: 4px; flex-wrap: nowrap; }
 
 /* ── Shared modal layout: header, action line, tabs, groups, filters ─────── */
 .mx { max-width: 680px; }
@@ -571,3 +567,34 @@ h4 .ic, .schip .ic, .hstat .ic, .legend .ic, .chip .ic { width: 1.05em; height: 
   #ticker { display: none; }
   .map-wrap { padding-left: env(safe-area-inset-left); }
 }
+
+/* ── Building card ───────────────────────────── */
+.bcard { display: flex; flex-direction: column; gap: 8px; }
+.bc-head { display: flex; align-items: center; gap: 10px; }
+.bc-swatch { width: 30px; height: 30px; border-radius: 8px; flex: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15); }
+.bc-title { flex: 1; display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
+.bc-title b { font-size: 16px; }
+.bc-hp { margin: 0; }
+.bc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.bcard > p { margin: 0; }
+.bc-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; padding: 8px 10px; background: var(--panel2); border-radius: 10px; font-size: 13px; }
+.bc-facts dt { color: var(--muted); white-space: nowrap; }
+.bc-facts dd { margin: 0; text-align: right; }
+.bc-crew { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 14px; }
+.bc-crew button { width: 30px; height: 30px; padding: 0; }
+.bc-crew b { min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
+.bc-sec { margin: 4px 0 0; display: flex; align-items: center; gap: 6px; }
+.rlist { display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow-y: auto; }
+.rrow { display: grid; grid-template-columns: 30px 18px 1fr auto auto 10px; align-items: center; gap: 6px; padding: 6px 8px; text-align: left; border-radius: 8px; background: var(--panel2); }
+.rrow:hover:not(:disabled) { border-color: var(--accent); }
+.rr-id { font-size: 13px; font-variant-numeric: tabular-nums; }
+.rr-st { text-align: center; }
+.rr-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #c3cad6; }
+.rr-bat { display: flex; align-items: center; gap: 4px; }
+.rr-bat .ebar { width: 34px; }
+.rr-bat small { width: 30px; text-align: right; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rr-badges { display: flex; gap: 2px; font-size: 12px; }
+.rr-go { color: var(--muted); }
+.bc-orders, .bc-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.bc-orders button { font-size: 13px; }
+button.toggled { border-color: var(--accent); background: rgba(78, 225, 193, 0.14); }

@@ -63,7 +63,7 @@ Buildings marked **self-running** work without staff once built (crews still bui
 | 5 | `engineering` | **Engineering Hub** | Support & Works | `80` Mat · `-10` Energy · `22s` | `2` | Speeds up construction and repairs by `+35%` per hub plus worker bonuses. |
 | 6 | `defense` | **Modular Defense** | Mitigation | `65` Mat · `-8` Energy · `18s` | self-running | Its **dome** (radius `300`, `+20%` in the Perimeter) cuts damage and injuries for everything under it, and softens the stability hit when it covers a target sector — **except against floods**. `4` places, `80%` protection. The dome works whenever the defense is built, standing and not broken down; it needs no crew. |
 | 7 | `detection` | **Detection Station** | Early Warning | `90` Mat · `-15` Energy · `24s` | `2` | Enables early warning radar/telemetry research to forecast disasters and risk zones. |
-| 8 | `charging_bay` | **Charging Bay** | Batteries | `75` Mat · `-6` Energy · `20s` | self-running (never breaks down) | `4` places, `60%` protection. Adds `1` spare battery to the city's supply and recharges swapped batteries. Speeds up stability regen. |
+| 8 | `charging_bay` | **Charging Bay** | Batteries | `75` Mat · `-6` Energy · `20s` | self-running (never breaks down) | `4` places, `60%` protection. `3` charging plugs for robots; adds `1` spare battery (for flat robots) to the city's supply and recharges empty ones. Speeds up stability regen. |
 | 9 | `repair_shop` | **Repair Facility** | Maintenance | `85` Mat · `-6` Energy · `20s` | `0` | Damaged and broken-down robots are repaired here (`3` stations at full HP), and their wear is reset. Runs on its own: no staff. |
 | 10 | `drone_pad` | **Drone Landing Area** | Supplies | `95` Mat · `-6` Energy · `24s` | `1` | Cargo drones land every `8–14` h with what the city needs most: Materials, charged batteries or repair parts (see §15). Needs a controller; can be destroyed. Only one. |
 | 11 | `sewer` | **Sewer System** | Flood Defense | `70` Mat · `-4` Energy · `20s` | self-running | Each working sewer cuts flood damage, injuries, stability loss and stock loss by `30%` city-wide (up to `75%`). The 3D flood water rises less. |
@@ -294,7 +294,7 @@ Damage is resolved in pulses every `2.5s` across the Impact phase. Totals per bu
   * 1 bot: everything.
   * 2 bots: economy + people · defense + science.
   * 3 bots: economy · defense · people + science.
-  * *Economy:* extractors, power, the drone pad, charging bays (when spares fall below one per three robots), the robot factory, warehouses and their repairs. *Defense:* domes over unprotected buildings, sewers, all other repairs. *People:* staffing (battery swaps and rescues run on their own), moving a worker off scavenging or a full extractor to a site with no crew. *Science:* research, detection, engineering, clinic.
+  * *Economy:* extractors, power, the drone pad, charging bays (when there are fewer charging plugs than one per four robots), the robot factory, warehouses and their repairs. *Defense:* domes over unprotected buildings, sewers, all other repairs. *People:* staffing (battery swaps and rescues run on their own), moving a worker off scavenging or a full extractor to a site with no crew. *Science:* research, detection, engineering, clinic.
 * Within its tasks a bot follows this priority order: (never orders Take cover: that is the player's call; only the solo autopilot in balance runs does, when a revealed strike is `≤ 25s` away or one hits) → repair the worst-damaged building (outside impact) → staff idle robots (construction and repairs first; when nobody is free, borrow one from scavenging, a full extractor, Engineering or one of several extractors for a site with no crew, the drone pad or the factory) → research → build (extractors/power → drone pad once there is an extractor and spare power → charging bay when spares fall below one per three robots (one at a time) → robot factory once there is spare power → repair facility when a robot is damaged or getting worn → defenses when shelter space is short → warehouse → detection → engineering → defenses placed to cover the most unprotected buildings → more extractors). Bots do not start buildings nobody can staff.
 * Bots appear on the map as numbered drones and their actions appear in the log.
 
@@ -389,10 +389,12 @@ Each robot has a **battery** (`0–100%`).
 | Parameter | Value |
 | :---- | :---- |
 | Capacity | `24` h of work (1.5× what a person used to last awake) |
-| Drain | `1`/h working, `0.5`/h walking, `0.25`/h standing idle, `0` parked inside a shelter (per hour of capacity) |
-| Low | Below `20%` a robot works at `70%` and, if a building with a free charged spare exists, walks there and swaps its own battery (`3s`) |
+| Drain | `1`/h working, `0.5`/h walking, `0.25`/h standing idle, `0` inside a building (sheltering, under repair, plugged in) (per hour of capacity) |
+| Low | Below `20%` a robot works at `70%` and walks to the nearest charging station with a free plug. If every plug is busy it keeps working and tries again. |
+| Charging | Charging stations: the Main Shelter (`4` plugs) and each working Charging Bay (`3` plugs). A plugged-in robot charges from empty to full in `3` h (slower when power is short), then goes back to its job. A robot with no job, or one the player sent to charge, waits by the station once full. |
+| Work until flat | The player can tell a robot (or a building's whole crew) to keep working below `20%` until its battery runs out, to finish a repair or gather materials before an event. It is cleared once the robot is recharged. |
 | Flat | At `0%` it stops on the spot, off its job's site, and does nothing until another robot brings a spare. A robot carrying a spare that runs flat uses it. |
-| Spares | The Main Shelter holds `3`; each Charging Bay adds `1` when built (lost if it is destroyed). A swapped-out battery recharges where its spare came from in `6` h (slower when power is short). |
+| Spares | Only for flat robots. The Main Shelter holds `3`; each Charging Bay adds `1` when built (lost if it is destroyed). An empty battery recharges where its spare came from in `6` h (slower when power is short). |
 | Rescue | For each flat robot the city sends one helper: an idle robot first, else the nearest worker with at least `30%` battery that is not an emergency crew and not under a take-cover order. It fetches a spare and carries it over; take-cover orders pause rescues in the threatened areas. |
 
 ### Wear & Breakdowns
@@ -428,9 +430,9 @@ Each robot has a **battery** (`0–100%`).
 
 ### Robot Controls
 
-* **Select a robot** by tapping it on the map, or its number in a building's list or the Robots panel. A ring marks it on the map (dashed around the building when it is inside).
-* The **robot panel** shows what it is doing and where, its battery (hours left), its wear, its job (a link), and **Send for maintenance** / **Cancel maintenance** and **Leave job**.
-* A building's panel lists **every robot tied to it** (crew, robots sheltering or under repair inside), with battery and status; it also shows its spare batteries and how many are recharging, and for the factory the next robot's progress or why it waits.
+* **Select a robot** from a building's robot list or the Robots panel (map taps pick buildings only). A ring marks it on the map (dashed around the building when it is inside). Closing the robot panel goes back to the building it was picked from.
+* The **robot panel** shows what it is doing and where, its battery (hours left), its wear, its job (a link), and its orders: **Send to charge** / **Cancel charging** (or **Back to work** while it waits at a station), **Work until flat** / **Charge at 20%**, **Send for maintenance** / **Cancel maintenance** and **Leave job**.
+* The **building card**: name, area and plot; an HP bar; chips for HP, power and its state (under construction, repairing, broken down, low output); its description; a facts box (places and protection, charging plugs in use, repair stations, spare batteries and recharging, defense coverage, next drone, factory progress); the crew control; then **every robot tied to it** (crew, robots inside: sheltering, under repair, charging, and robots waiting at a charging station), one row each with its status, battery and badges (job, worn, working until flat, maintenance), tap a row to open that robot. Under the list, orders for the crew: **Send all to charge**, **All work until flat** / **All charge at 20%**, and **All back to work** for robots waiting at a station; then Repair and Demolish.
 * Map markers: a damaged robot shows a warning cog, a flat one an empty battery, a low one a low battery, a helper a charging battery. In 3D a flat robot slumps where it stopped and its beacon goes dark; a damaged one tips over.
 
 ## 16\. Self-running Buildings, Defects & Flood Defense

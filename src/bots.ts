@@ -1,9 +1,9 @@
-import { BUILDINGS, BuildingType, COOP, SectorId, TECHS, TechId, WEAR } from './config';
+import { BATTERY, BUILDINGS, BuildingType, COOP, SectorId, TECHS, TechId, WEAR } from './config';
 import { t } from './i18n';
-import { assignJob, coverageAt, defenseRadius, freeStations, sendForService, serviceCandidates, unassignJob, workerCap } from './people';
+import { assignJob, chargePlugs, coverageAt, defenseRadius, freeStations, sendForService, serviceCandidates, unassignJob, workerCap } from './people';
 import { build, energy, forecast, repair, repairCost, setCover, startResearch, techAvailable } from './sim';
 import {
-  activeEvents, batteryStock, buildCost, buildingAtPlot, GameState, idleWorkers, isBuilt, log, materialCap, plotOf, PLOTS,
+  activeEvents, buildCost, buildingAtPlot, GameState, idleWorkers, isBuilt, log, materialCap, plotOf, PLOTS,
   standing, totalPlaces,
 } from './state';
 
@@ -55,7 +55,8 @@ function bestDefensePlot(s: GameState) {
 
 /** Fewer than one spare battery per three robots, and no Charging bay already going up. */
 function needBays(s: GameState) {
-  return batteryStock(s).cap * 3 < s.people.length && !s.buildings.some((b) => b.type === 'charging_bay' && !isBuilt(b))
+  const plugs = s.buildings.reduce((a, b) => a + chargePlugs(b), 0);
+  return plugs < s.people.length * BATTERY.botPlugsPerRobot && !s.buildings.some((b) => b.type === 'charging_bay' && !isBuilt(b))
     && count(s, 'charging_bay') < 6;
 }
 
@@ -78,7 +79,7 @@ function tryBuild(s: GameState, bot: number, type: BuildingType): boolean {
  * What a bot looks after. Allies split the work so they don't trip over each other:
  *   economy  — extractors, power, the drone pad, charging bays, warehouses, the robot factory (and their repairs)
  *   defense  — defense domes over unprotected buildings, sewers, all other repairs
- *   people   — staffing (battery swaps and rescues run on their own)
+ *   people   — staffing (charging and rescues run on their own)
  *   science  — research, detection, engineering, the repair facility
  */
 export type Task = 'economy' | 'defense' | 'people' | 'science';

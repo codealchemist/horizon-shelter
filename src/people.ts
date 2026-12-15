@@ -1,9 +1,9 @@
-// Robots: jobs, cover, batteries (swaps and rescues), wear and breakdowns, repairs, and drone deliveries.
+// Robots: jobs, cover, batteries (charging and rescues), wear and breakdowns, repairs, and drone deliveries.
 // The code still calls them people (`Person`, `s.people`).
 import { BATTERY, BUILDINGS, CLOCK, DEFENSE, DRONES, INJURY, PEOPLE, PRODUCTION, REPAIR, WEAR } from './config';
 import { t } from './i18n';
 import {
-  batteryStock, Building, canWork, Cargo, coverSectors, emergencyRepair, flat, GameState, hpEfficiency, hpFrac, isActive, isBuilt, log,
+  batteryStock, Building, canWork, Inside, Cargo, coverSectors, emergencyRepair, flat, GameState, hpEfficiency, hpFrac, isActive, isBuilt, log,
   lowBattery, materialCap, operational, padOf, padOpen, performance, Person, places, plotOf, protection, Report, sectorAt, standing,
 } from './state';
 
@@ -28,7 +28,7 @@ export function repairStations(b: Building): number {
 export function reservedAt(s: GameState, uid: string, kind: 'shelter' | 'repair') {
   return s.people.filter((p) => p.dest.kind === kind && p.dest.uid === uid).length;
 }
-export function insideAt(s: GameState, uid: string, kind: 'shelter' | 'repair' | 'work') {
+export function insideAt(s: GameState, uid: string, kind: Exclude<Inside, null>) {
   return s.people.filter((p) => p.at === uid && p.inside === kind).length;
 }
 
@@ -100,7 +100,7 @@ export function releasePerson(s: GameState, p: Person) {
 
 /** Charged spares in a building not already claimed by a robot on its way to take one. */
 export function freeSpares(s: GameState, b: Building): number {
-  const claimed = s.people.filter((p) => (p.dest.kind === 'swap' || p.dest.kind === 'fetch') && p.dest.uid === b.uid).length;
+  const claimed = s.people.filter((p) => p.dest.kind === 'fetch' && p.dest.uid === b.uid).length;
   return b.spares - claimed;
 }
 
@@ -109,7 +109,7 @@ function nearestSpare(s: GameState, p: Person): Building | null {
   let best: Building | null = null, bestD = Infinity;
   for (const b of s.buildings) {
     if (b.spares <= 0 || b.hp <= 0) continue;
-    const mine = (p.dest.kind === 'swap' || p.dest.kind === 'fetch') && p.dest.uid === b.uid;
+    const mine = p.dest.kind === 'fetch' && p.dest.uid === b.uid;
     if (!mine && freeSpares(s, b) <= 0) continue;
     const pl = plotOf(b);
     const d = dist(p.x, p.y, pl.x, pl.y);
@@ -124,9 +124,39 @@ function returnEmpty(s: GameState, from: string | null) {
   b.charging.push(BATTERY.rechargeH);
 }
 
-/** Swapped-out batteries recharge in their building (slower when power is short). Called by the sim with the power ratio. */
+/** Charging plugs in a building: the Main Shelter and each working Charging bay. */
+export function chargePlugs(b: Building): number {
+  if (!isBuilt(b) || b.hp <= 0) return 0;
+  if (b.type === 'main_shelter') return BATTERY.plugsMain;
+  return b.type === 'charging_bay' && isActive(b) ? BATTERY.plugsPerBay : 0;
+}
+
+/** Robots plugged in or heading to a plug at this station. */
+export const chargersAt = (s: GameState, uid: string) =>
+  s.people.filter((p) => p.dest.kind === 'charge' && p.dest.uid === uid).length;
+
+/** The nearest charging station with a free plug (the one `p` already heads to counts as free for it). */
+function findCharger(s: GameState, p: Person): Building | null {
+  let best: Building | null = null, bestD = Infinity;
+  for (const b of s.buildings) {
+    const plugs = chargePlugs(b);
+    if (!plugs) continue;
+    const mine = p.dest.kind === 'charge' && p.dest.uid === b.uid;
+    if (!mine && chargersAt(s, b.uid) >= plugs) continue;
+    const pl = plotOf(b);
+    const d = dist(p.x, p.y, pl.x, pl.y);
+    if (d < bestD) { bestD = d; best = b; }
+  }
+  return best;
+}
+
+/**
+ * Plugged-in robots charge, and empty batteries recharge in their building (both slower when power is short).
+ * Called by the sim with the power ratio.
+ */
 export function rechargeBatteries(s: GameState, dt: number, powerRatio: number) {
   const hrs = (dt / CLOCK.hourSec) * powerRatio;
+  for (const p of s.people) if (p.inside === 'charge') p.battery = Math.min(1, p.battery + hrs / BATTERY.chargeH);
   for (const b of s.buildings) {
     if (!b.charging.length || b.hp <= 0) continue;
     b.charging = b.charging.map((h) => h - hrs);
@@ -147,7 +177,7 @@ function dispatchRescues(s: GameState) {
     const job = (p: Person) => (p.job ? s.buildings.find((b) => b.uid === p.job) : undefined);
     const helper = s.people
       .filter((p) => p !== dead && canWork(p) && p.rescue === null && p.battery >= BATTERY.helperMin && !mustCover(s, p)
-        && p.dest.kind !== 'swap' && p.dest.kind !== 'repair' && !emergencyRepair(job(p)))
+        && p.dest.kind !== 'charge' && p.dest.kind !== 'repair' && !emergencyRepair(job(p)))
       .sort((a, c) => Number(!!a.job) - Number(!!c.job) || dist(a.x, a.y, dead.x, dead.y) - dist(c.x, c.y, dead.x, dead.y))[0];
     if (!helper) return;
     helper.rescue = dead.id;
@@ -390,12 +420,27 @@ function chooseDest(s: GameState, p: Person) {
       dropRescue(s, p);
     }
   }
-  if (lowBattery(p)) {
-    const b = nearestSpare(s, p);
-    if (b) { setDest(p, 'swap', b.uid); return; }
+  // Charging: plugged in until full. Then back to work, or, if the player sent it (or it has no job), it waits there.
+  if (p.dest.kind === 'charge') {
+    const st = byUid(p.dest.uid);
+    if (st && chargePlugs(st) > 0 && p.battery < 1) return;
+    if (p.battery >= 1) {
+      if (p.chargeOrder || !p.job) p.parked = p.dest.uid;
+      p.chargeOrder = false; p.untilFlat = false;
+    }
+    setDest(p, 'loiter', null);
+  }
+  if (p.chargeOrder || (lowBattery(p) && !p.untilFlat)) {
+    const c = findCharger(s, p);
+    if (c) { setDest(p, 'charge', c.uid); return; } // every plug busy: it keeps going and tries again
   }
   // maintenance: to a Repair facility with a free station; while all are busy it keeps working and waits
   if (p.service && seekRepair()) return;
+  if (p.parked) {
+    const st = byUid(p.parked);
+    if (st && st.hp > 0) { setDest(p, 'loiter', st.uid); return; }
+    p.parked = null; // its station is gone: back to work
+  }
   if (job) { setDest(p, 'job', job.uid); return; }
   setDest(p, 'loiter', null); // idle: parks by the Main Shelter
 }
@@ -414,10 +459,10 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
     let target: { x: number; y: number } | null = null;
     const b = p.dest.uid ? s.buildings.find((x) => x.uid === p.dest.uid) : undefined;
     const dead = p.dest.kind === 'deliver' ? s.people.find((q) => q.id === p.rescue) : undefined;
-    if (b) target = slotPos(b, p.id);
+    if (b && p.dest.kind !== 'loiter') target = slotPos(b, p.id);
     else if (dead) target = { x: dead.x + 10, y: dead.y };
     else if (p.dest.kind === 'loiter') {
-      const pl = plotOf(main);
+      const pl = plotOf(b ?? main);
       const a = (p.id * 1.7) % (Math.PI * 2);
       target = { x: pl.x + Math.cos(a) * 70, y: pl.y + 70 + Math.sin(a) * 18 };
     }
@@ -431,26 +476,23 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
       } else {
         p.x = target.x; p.y = target.y;
         const k = p.dest.kind;
-        if (b || dead) {
+        if ((b && k !== 'loiter') || dead) {
           p.enterT += dt;
-          const need = k === 'job' ? PEOPLE.jobEntrySec : k === 'swap' || k === 'fetch' || k === 'deliver' ? BATTERY.swapSec : PEOPLE.shelterEntrySec;
+          const need = k === 'job' ? PEOPLE.jobEntrySec : k === 'fetch' || k === 'deliver' ? BATTERY.swapSec : PEOPLE.shelterEntrySec;
           if (p.enterT >= need) {
             p.enterT = 0;
-            if (k === 'swap' && b) {
-              if (b.spares > 0) { b.spares--; b.charging.push(BATTERY.rechargeH); p.battery = 1; }
-              setDest(p, 'loiter', null);
-            } else if (k === 'fetch' && b) {
+            if (k === 'fetch' && b) {
               if (b.spares > 0) { b.spares--; p.carrying = b.uid; }
               setDest(p, 'loiter', null);
             } else if (k === 'deliver' && dead) {
-              dead.battery = 1;
+              dead.battery = 1; dead.untilFlat = false;
               returnEmpty(s, p.carrying);
               p.carrying = null; p.rescue = null;
               log(s, t('rescued'), 'good');
               setDest(p, 'loiter', null);
             } else if (b) {
               p.at = b.uid;
-              p.inside = k === 'job' ? 'work' : k === 'shelter' ? 'shelter' : 'repair';
+              p.inside = k === 'job' ? 'work' : k === 'shelter' ? 'shelter' : k === 'charge' ? 'charge' : 'repair';
             }
           }
         }
@@ -501,6 +543,23 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
       if (p.injuredFor >= REPAIR.fieldFixSec) fix(s, p, report, false);
     }
   }
+}
+
+/** Send a robot to charge (it waits at the station once full), or cancel the order. */
+export function orderCharge(p: Person, on: boolean) {
+  p.chargeOrder = on && !p.injured;
+  if (on) { p.untilFlat = false; p.parked = null; }
+}
+
+/** Keep working until the battery runs out (skip the trip to charge at 20%), or go back to charging at 20%. */
+export function setUntilFlat(p: Person, on: boolean) {
+  p.untilFlat = on;
+  if (on) { p.chargeOrder = false; p.parked = null; }
+}
+
+/** A robot waiting at a charging station goes back to its job (or, with none, to the Main Shelter). */
+export function backToWork(p: Person) {
+  p.parked = null; p.chargeOrder = false;
 }
 
 /** Maintenance done: wear back to 0, and the robot returns to its job. */

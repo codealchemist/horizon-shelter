@@ -36,7 +36,8 @@ export class Renderer {
   selectedPerson: number | null = null;
   previewFx: DisasterId[] = [];
   /** A tap on the map: the person under it (if any, they win), else the plot. */
-  onTap: (plot: Plot | null, person: number | null) => void = () => {};
+  /** A tap on the map: the plot under it, or null. Robots are not picked on the map. */
+  onTap: (plot: Plot | null) => void = () => {};
   /** When set, the map shows only this area and the camera stays inside it. */
   area: Area | null = null;
   /** Where the 3D world draws each person outside (map x and y, as x and z): markers and taps follow them. */
@@ -220,7 +221,7 @@ export class Renderer {
         const h = PLOT_SIZE / 2;
         const p = PLOTS.find((pl) => Math.abs(pl.x - w.x) <= h && Math.abs(pl.y - w.y) <= h
           && (!this.area || inRect(areaRect(this.area), pl.x, pl.y))) ?? null;
-        this.onTap(p, this.personAt(w.x, w.y));
+        this.onTap(p);
       }
       if (this.pointers.size === 0) this.drag = null;
       else if (this.pointers.size === 1) {
@@ -314,17 +315,6 @@ export class Renderer {
     }
     ctx.shadowBlur = 0;
     ctx.setLineDash([]);
-  }
-
-  /** The person nearest a map point, within a finger's reach (people inside buildings aren't drawn). */
-  private personAt(x: number, y: number): number | null {
-    const reach = Math.max(12, 22 / this.cam.zoom);
-    let best: number | null = null, bestD = reach;
-    for (const [id, d] of this.people) {
-      const dd = Math.hypot(d.x - x, d.z - y);
-      if (dd < bestD) { bestD = dd; best = id; }
-    }
-    return best;
   }
 
   private drawSelection(time: number) {

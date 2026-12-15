@@ -11,22 +11,47 @@ const fresh = () => {
 };
 const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter');
 
-// 1. Batteries drain with work, robots slow down when low and swap their own battery at a building with a spare
+// 1. Batteries drain with work; low robots slow down, charge at the nearest free plug and go back to work
 {
   const s = fresh();
   const e = sim.build(s, 'extractor', 'center', 0)!;
   sim.advanceClock(s, 6 * H, true);
   const crew = s.people.filter((p) => p.job === e.uid);
   ok(`work drains the battery (${crew.map((p) => p.battery.toFixed(2))})`, crew.every((p) => p.battery < 0.8 && p.battery > 0.6));
-  const before = main(s).spares;
+  const spares = main(s).spares;
   for (const p of crew) p.battery = BATTERY.lowAt - 0.01;
   ppl.syncBuildings(s);
   ok(`a low battery cuts output (${e.output.toFixed(2)} < ${e.present})`, e.present > 0 && e.output < e.present);
-  sim.advanceClock(s, 2 * H, true);
-  ok(`low robots swap their own battery (${crew.map((p) => p.battery.toFixed(2))})`, crew.every((p) => p.battery > 0.9));
-  ok(`the spares were used and recharge (${main(s).spares} left of ${before}, ${main(s).charging.length} charging)`, main(s).spares === before - 2 && main(s).charging.length === 2);
-  sim.advanceClock(s, (BATTERY.rechargeH + 1) * H, true);
-  ok(`swapped batteries recharge in ${BATTERY.rechargeH} h (${main(s).spares} spares)`, main(s).spares === BATTERY.spareMain);
+  sim.advanceClock(s, 1 * H, true);
+  ok(`low robots plug in at the Main Shelter (${crew.map((p) => p.inside)})`, crew.every((p) => p.inside === 'charge' && p.at === main(s).uid));
+  ok(`no spare is used for charging (${main(s).spares} of ${spares})`, main(s).spares === spares);
+  sim.advanceClock(s, (BATTERY.chargeH + 1) * H, true);
+  ok(`charged, they go back to work (${crew.map((p) => p.battery.toFixed(2) + ' ' + p.inside)})`, crew.every((p) => p.battery > 0.8 && p.inside === 'work' && !p.parked));
+}
+// 1b. Plugs are limited; orders: send to charge (it waits at the station once full), back to work, work until flat
+{
+  const s = fresh();
+  const e = sim.build(s, 'extractor', 'center', 0)!;
+  sim.advanceClock(s, 1 * H, true);
+  for (const p of s.people) p.battery = BATTERY.lowAt - 0.01;
+  sim.advanceClock(s, 0.5 * H, true);
+  const plugged = s.people.filter((p) => p.dest.kind === 'charge').length;
+  ok(`no more robots charge than the Main Shelter has plugs (${plugged} ≤ ${BATTERY.plugsMain})`, plugged > 0 && plugged <= BATTERY.plugsMain);
+  sim.advanceClock(s, (BATTERY.chargeH * 3) * H, true);
+  const w = s.people.find((p) => p.job === e.uid)!;
+  ppl.orderCharge(w, true);
+  sim.advanceClock(s, (BATTERY.chargeH + 1) * H, true);
+  ok(`a robot sent to charge waits at the station once full (${w.battery.toFixed(2)}, parked ${w.parked}, ${w.dest.kind})`, w.battery > 0.9 && w.parked === main(s).uid && w.dest.kind === 'loiter');
+  ppl.backToWork(w);
+  sim.advanceClock(s, 1 * H, true);
+  ok(`back to work sends it back to its job (${w.inside})`, w.inside === 'work' && !w.parked);
+  ppl.setUntilFlat(w, true);
+  w.battery = BATTERY.lowAt - 0.01;
+  sim.advanceClock(s, 1 * H, true);
+  ok(`told to work until flat, it keeps working below 20% (${w.inside}, ${w.battery.toFixed(2)})`, w.inside === 'work');
+  w.battery = 0.001;
+  sim.advanceClock(s, 0.5 * H, true);
+  ok(`...until its battery runs out (${st.flat(w) || s.people.some((q) => q.rescue === w.id) || w.battery > 0.9})`, !w.untilFlat || st.flat(w));
 }
 // 2. A flat robot stays where it stopped until another robot brings it a spare
 {
@@ -49,7 +74,7 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   ok(`the spare is swapped in (battery ${dead.battery.toFixed(2)}, helper done ${helper?.rescue === null})`, dead.battery > 0.9 && helper?.rescue === null && helper?.carrying === null);
   ok(`the empty battery recharges at the Main Shelter (${main(s).spares} spares, ${main(s).charging.length} charging)`, main(s).spares === 0 && main(s).charging.length === 1);
 }
-// 3. Each Charging Bay adds a spare and 4 places
+// 3. Each Charging Bay adds a spare, plugs and 4 places
 {
   const s = fresh();
   const total = () => st.batteryStock(s).cap;
@@ -59,6 +84,7 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   sim.advanceClock(s, 60, true); // the build crew walks over, then it is built at once
   ok(`two bays add two spares (${total()})`, total() === BATTERY.spareMain + 2 * BATTERY.sparePerBay);
   ok(`a bay has 4 places (${st.places(s, bay)})`, st.places(s, bay) === 4);
+  ok(`a bay has ${BATTERY.plugsPerBay} charging plugs (${ppl.chargePlugs(bay)})`, ppl.chargePlugs(bay) === BATTERY.plugsPerBay);
 }
 // 4. Wear: no breakdowns while young, then ever more likely; the Repair Facility fixes them and resets wear
 {

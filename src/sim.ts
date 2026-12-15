@@ -528,7 +528,7 @@ export function materialRate(b: Building, crew: number, ratio: number): number {
 
 /**
  * Materials per second the city would make with its current crews at work: building damage, power and
- * damaged or flat robots count, but not whether robots happen to be in shelters or swapping batteries right now.
+ * damaged or flat robots count, but not whether robots happen to be in shelters or charging right now.
  * Used for the event report's before/after comparison, which is taken around the strike when nobody is working.
  */
 export function incomeCapacity(s: GameState): number {

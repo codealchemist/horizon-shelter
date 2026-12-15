@@ -1,7 +1,7 @@
 import { BuildingType, DISASTER_DEFS, DisasterId, PHASES, SECTOR_RECTS, SectorId, TechId } from './config';
 import { getLang, Lang, setLang, t } from './i18n';
 import { ic, iconize } from './icons';
-import { assignJob, releasePerson, sendForService, serviceWorn, unassignJob } from './people';
+import { assignJob, backToWork, orderCharge, releasePerson, sendForService, serviceWorn, setUntilFlat, unassignJob } from './people';
 import { Area, areaKey, areaRect, AREAS, inRect, Renderer } from './render';
 import { shareReport } from './report';
 import { AUTOSAVE, deleteSlot, exportGame, importGame, loadSlot, saveSlot, slotInfo, SLOTS } from './save';
@@ -87,11 +87,12 @@ export class UI {
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { if (this.modal) this.closeModal(); else if (this.gameStarted) this.openModal({ kind: 'menu' }); }
     });
-    renderer.onTap = (plot, person) => {
+    // Map taps pick plots; robots are picked from a building's list (or the Robots panel).
+    renderer.onTap = (plot) => {
       if (this.modal) return;
-      renderer.selectedPerson = person;
-      renderer.selected = person === null && plot ? { sector: plot.sector, slot: plot.slotIndex } : null;
-      if (plot || person !== null) { this.setTab('build'); this.drawer(true); }
+      renderer.selectedPerson = null;
+      renderer.selected = plot ? { sector: plot.sector, slot: plot.slotIndex } : null;
+      if (plot) { this.setTab('build'); this.drawer(true); }
     };
     const drawerBtn = document.getElementById('drawer-btn')!;
     drawerBtn.innerHTML = ic('layout-sidebar-right');
@@ -322,7 +323,8 @@ export class UI {
       case 'demolish': if (selB) demolish(s, selB); break;
       case 'deselect': this.renderer.selected = null; break;
       // one robot: select (from a building's list or the robots list), deselect, take off its job
-      case 'person': this.renderer.selectedPerson = +arg; this.renderer.selected = null; this.closeModal(); this.setTab('build'); break;
+      // a robot picked from a building's list keeps the building selected: closing the robot goes back to it
+      case 'person': this.renderer.selectedPerson = +arg; this.closeModal(); this.setTab('build'); this.drawer(true); break;
       case 'pdeselect': this.renderer.selectedPerson = null; break;
       case 'pick': {
         const b = s.buildings.find((x) => x.uid === arg);
@@ -336,6 +338,17 @@ export class UI {
         break;
       }
       case 'prelease': { const p = s.people.find((q) => q.id === +arg); if (p) releasePerson(s, p); break; }
+      case 'pcharge': { const p = s.people.find((q) => q.id === +arg); if (p) orderCharge(p, !p.chargeOrder); break; }
+      case 'pflat': { const p = s.people.find((q) => q.id === +arg); if (p) setUntilFlat(p, !p.untilFlat); break; }
+      case 'pback': { const p = s.people.find((q) => q.id === +arg); if (p) backToWork(p); break; }
+      case 'bcharge': for (const p of s.people) if (p.job === arg && !p.parked) orderCharge(p, true); break;
+      case 'bflat': {
+        const crew = s.people.filter((p) => p.job === arg && !p.injured);
+        const on = !crew.every((p) => p.untilFlat);
+        for (const p of crew) setUntilFlat(p, on);
+        break;
+      }
+      case 'bback': for (const p of s.people) if (p.parked && (p.job === arg || p.parked === arg)) backToWork(p); break;
       case 'pservice': { const p = s.people.find((q) => q.id === +arg); if (p) sendForService(s, p, !p.service); break; }
       case 'serviceworn': serviceWorn(s); if (this.modal) this.renderModal(); break;
       case 'research': startResearch(s, arg as TechId); break;
