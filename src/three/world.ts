@@ -166,6 +166,18 @@ export class World3D {
 
   // ── Setup ─────────────────────────────────────────────────────────────────
 
+  /** Camera tilt in degrees (how far it looks down); re-frames the city at once. */
+  setTilt(deg: number) {
+    this.camCfg.pitch = Math.min(30, Math.max(8, deg));
+    this.fitCamera();
+  }
+
+  /** Camera angle in degrees around the city (0 = straight from the front); re-frames at once. */
+  setAngle(deg: number) {
+    this.camCfg.yaw = Math.min(45, Math.max(-45, deg));
+    this.fitCamera();
+  }
+
   setQuality(q: Quality) {
     this.quality = q;
     this.renderer.shadowMap.enabled = q === 'high';
@@ -197,11 +209,10 @@ export class World3D {
     for (const x of [-OX, OX]) for (const z of [-OZ, this.camCfg.front - OZ]) for (const y of [0, 120]) corners.push(new THREE.Vector3(x, y, z));
     // On tall (portrait) screens let the outer edges crop so the city isn't tiny; the map has the detail.
     const sideCrop = this.camera.aspect < 1 ? 1 + (1 - this.camera.aspect) * 1.1 : 1;
-    const bottom = -0.94;
-    // Pin the middle of the front edge to `bottom`: seen from horizontal distance d, the camera must sit
-    // d * tan(pitch + angle of `bottom` below the screen centre) above it. Then move in as close as the city allows.
+    const bottom = -0.95;
+    // For each horizontal distance d: centre the city sideways, then pick the height that puts the lowest
+    // front point (the nearer corner when the camera is turned) on `bottom`. Then move in as close as the city allows.
     const halfTan = Math.tan(rad(this.camera.fov / 2));
-    const drop = Math.tan(rad(pitch) + Math.atan(-bottom * halfTan));
     const front = new THREE.Vector3(0, 0, this.camCfg.front - OZ);
     const back = new THREE.Vector3(Math.sin(rad(yaw)), 0, Math.cos(rad(yaw)));
     const right = new THREE.Vector3(back.z, 0, -back.x);
@@ -212,20 +223,31 @@ export class World3D {
       this.camera.updateProjectionMatrix();
     };
     const fl = new THREE.Vector3(-OX, 0, front.z), fr = new THREE.Vector3(OX, 0, front.z);
+    const lowest = () => Math.min(fl.clone().project(this.camera).y, fr.clone().project(this.camera).y, front.clone().project(this.camera).y);
     const place = (d: number) => {
-      this.camera.position.copy(front).addScaledVector(back, d).setY(d * drop);
+      this.camera.position.copy(front).addScaledVector(back, d).setY(d * Math.tan(rad(pitch) + Math.atan(-bottom * halfTan)));
       look();
-      // slide sideways until the two front corners sit symmetrically (the camera is turned a little off the front)
-      for (let i = 0; i < 4; i++) {
-        const m = (fl.clone().project(this.camera).x + fr.clone().project(this.camera).x) / 2;
-        this.camera.position.addScaledVector(right, m * d * halfTan * this.camera.aspect);
-        look();
+      for (let round = 0; round < 2; round++) {
+        // slide sideways until the two front corners sit symmetrically
+        for (let i = 0; i < 4; i++) {
+          const m = (fl.clone().project(this.camera).x + fr.clone().project(this.camera).x) / 2;
+          this.camera.position.addScaledVector(right, m * d * halfTan * this.camera.aspect);
+          look();
+        }
+        // a higher camera sees the ground lower on screen: search the height that puts the lowest front point on `bottom`
+        let hLo = 5, hHi = d * 4 + 400;
+        for (let i = 0; i < 24; i++) {
+          const mid = (hLo + hHi) / 2;
+          this.camera.position.y = mid; look();
+          if (lowest() < bottom) hHi = mid; else hLo = mid;
+        }
+        this.camera.position.y = hLo; look();
       }
     };
     const fits = (d: number) => {
       place(d);
-      // p.z < 1: in front of the camera. The front corners are bare Lowlands edge: they may crop a little at the sides and bottom.
-      return corners.every((c) => { const p = c.clone().project(this.camera); return p.z < 1 && Math.abs(p.x) < (c.z > 0 ? 1.1 : 0.98) * sideCrop && (c.z > 0 || p.y > -0.97) && p.y < top; });
+      // p.z < 1: in front of the camera. The front corners are bare Lowlands edge: they may crop a little at the sides.
+      return corners.every((c) => { const p = c.clone().project(this.camera); return p.z < 1 && Math.abs(p.x) < (c.z > 0 ? 1.1 : 0.98) * sideCrop && p.y > -0.98 && p.y < top; });
     };
     let lo = 50, hi = 50;
     while (!fits(hi) && hi < 20000) hi *= 1.5;

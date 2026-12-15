@@ -17,7 +17,11 @@ export interface Theme {
   layers: { grid: boolean; labels: boolean; workers: boolean; coverage: boolean; satellite: boolean };
   fxIntensity: number;
   /** 3D overview settings. */
-  view: { autoOverview: boolean; quality: 'high' | 'low' };
+  /**
+   * `tilt`: degrees the overview camera looks down (lower shows more of the horizon, higher looks more from above).
+   * `angle`: degrees the camera is turned around the city (negative: from the left, positive: from the right).
+   */
+  view: { autoOverview: boolean; quality: 'high' | 'low'; tilt: number; angle: number };
 }
 
 const DEFAULT_COLORS: Record<BuildingType, string> = {
@@ -38,7 +42,7 @@ export function defaultTheme(): Theme {
     buildings[b] = { mode: 'vector', emoji: DEFAULT_EMOJI[b], url: '', dataUrl: '', color: DEFAULT_COLORS[b], scale: 1 };
   }
   return { buildings, sectors: { ...DEFAULT_SECTORS }, layers: { grid: true, labels: true, workers: true, coverage: true, satellite: true }, fxIntensity: 1,
-    view: { autoOverview: true, quality: matchMedia?.('(max-width: 760px)').matches ? 'low' : 'high' } };
+    view: { autoOverview: true, quality: matchMedia?.('(max-width: 760px)').matches ? 'low' : 'high', tilt: 16, angle: -9 } };
 }
 
 const KEY = 'hs.theme';

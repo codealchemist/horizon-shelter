@@ -49,6 +49,8 @@ export class UI {
   /** False when WebGL is unavailable: the game runs on the 2D map only. */
   has3d = true;
   onQuality: (q: 'high' | 'low') => void = () => {};
+  onTilt: (deg: number) => void = () => {};
+  onAngle: (deg: number) => void = () => {};
   modal: Modal = null;
   /** Active tab and filter inside the open modal (reset when another modal opens). */
   modalTab = '';
@@ -382,6 +384,17 @@ export class UI {
     if (!key) return;
     const [kind, id, prop] = key.split('.');
     if (kind === 'fx') { this.theme.fxIntensity = +el.value; }
+    else if (kind === 'tilt') {
+      this.theme.view.tilt = +el.value;
+      this.onTilt(this.theme.view.tilt);
+      const out = document.getElementById('tilt-val');
+      if (out) out.textContent = `${el.value}°`;
+    } else if (kind === 'angle') {
+      this.theme.view.angle = +el.value;
+      this.onAngle(this.theme.view.angle);
+      const out = document.getElementById('angle-val');
+      if (out) out.textContent = `${el.value}°`;
+    }
     else if (kind === 'sector') { this.theme.sectors[id as SectorId] = el.value; }
     else if (kind === 'b') {
       const st = this.theme.buildings[id as BuildingType];

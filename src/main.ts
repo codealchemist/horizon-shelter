@@ -46,8 +46,12 @@ import('./three/world')
       () => renderer.previewFx,
     );
     world.setQuality(theme.view.quality);
+    world.setTilt(theme.view.tilt);
+    world.setAngle(theme.view.angle);
     world.onSectorTap = (sector, x, y) => ui.openSector(sector, x, y);
     ui.onQuality = (q) => world?.setQuality(q);
+    ui.onTilt = (deg) => world?.setTilt(deg);
+    ui.onAngle = (deg) => world?.setAngle(deg);
   })
   .catch((err) => {
     console.warn('3D overview unavailable, using the 2D map only.', err);
