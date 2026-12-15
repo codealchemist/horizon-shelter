@@ -32,6 +32,8 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/save.ts` | Save slots, autosave, JSON export/import |
 | `src/bots.ts` | Co-op bot allies |
 | `src/render.ts` | Canvas 2D map of one area at a time (areas, camera lock, pan/zoom/pinch), buildings, disaster FX |
+| `src/ground.ts` | Terrain shape (heights, river, mesa, plateau) shared by the 3D overview and the map; plain math, no Three.js |
+| `src/satellite.ts` | Satellite map: bakes the ground in a worker (`satellite.worker.ts`, pixels from `satelliteGround.ts`), caches it in IndexedDB, adds roads, bridges and pads; rooftop drawings with cast shadows |
 | `src/theme.ts` | Graphics / Dev theme (asset modes, colors, layers), persisted to localStorage |
 | `src/ui.ts` | `UI` class: HUD, forecast, view bar, menu (saves), modal state, click dispatch (`data-act` switch), theme editing |
 | `src/ui/helpers.ts` | Shared HTML helpers (`mxFrame`, `stackBar`, `meter`, `sparkline`, `miniBars`, `chip`, `tabsRow`, `filterRow`, `insight`, `ruleCards`, `trendDelta`, `pStatus`…) and the `InfoCtx` panels receive |

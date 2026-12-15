@@ -36,4 +36,5 @@ Design doc: `horizon-shelter-game-design-prototype-specs-gdd.md`. Update it when
   - A new emoji needs an entry in `EMOJI_ICON` in `src/icons.ts`.
   - On the canvas, use `iconImage(name, color)`.
 - **Shared formulas:** when the UI shows a number the sim computes (regen, rates, income), export the sim's function and call it. Never re-derive it in the UI.
+- **Satellite map:** after changing the terrain (`src/ground.ts`) or the ground colours (`src/satelliteGround.ts`), bump `VERSION` in `src/satellite.ts` so browsers rebuild their cached image.
 - **Headless code:** sim code (`sim.ts`, `people.ts`, `state.ts`, `bots.ts`) must run in Node with no DOM. Don't import `ui`, `render`, `icons` or Vite-only `?raw` imports there.

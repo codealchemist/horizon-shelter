@@ -1,4 +1,5 @@
 import { iconImage, IconName } from './icons';
+import { bakeSatellite, drawRoof, SatelliteGround } from './satellite';
 import { BuildingType, DISASTER_DEFS, DisasterId, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, WORLD } from './config';
 import { droneTargets } from './bots';
 import { t } from './i18n';
@@ -38,6 +39,8 @@ export class Renderer {
   private bolts: { pts: [number, number][]; life: number }[] = [];
   private drones: { x: number; y: number }[] = [];
   private decor: { x: number; y: number; r: number; s: SectorId }[] = [];
+  /** Satellite-style ground, baked in the background after start-up. */
+  private sat: SatelliteGround | null = null;
   private fxLevel = 0; // smoothed 0..1
   /** Animation clock: only advances while the game runs, so pausing freezes every animation. */
   private clock = 0;
@@ -51,6 +54,7 @@ export class Renderer {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
     this.genDecor();
+    this.sat = bakeSatellite(matchMedia('(pointer: coarse)').matches ? 1.25 : 1.5, () => {});
     this.bindInput();
     new ResizeObserver(() => this.resize()).observe(canvas);
     this.resize();
@@ -310,9 +314,18 @@ export class Renderer {
     this.drawOverlays(events, fx, cw, ch, dt, time);
   }
 
+  /** True when the map shows the satellite ground and rooftops. */
+  private get satellite() { return this.theme.layers.satellite && !!this.sat?.ready; }
+
   private drawSectors(s: GameState, time: number) {
     const { ctx } = this;
     const fc = forecast(s);
+    if (this.satellite) {
+      ctx.drawImage(this.sat!.canvas, 0, 0, WORLD.w, WORLD.h);
+      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+      ctx.lineWidth = 2;
+      for (const sec of SECTORS) for (const r of SECTOR_RECTS[sec]) ctx.strokeRect(r.x, r.y, r.w, r.h);
+    } else {
     for (const sec of SECTORS) {
       for (const r of SECTOR_RECTS[sec]) {
         ctx.fillStyle = this.theme.sectors[sec];
@@ -331,6 +344,7 @@ export class Renderer {
     ctx.strokeStyle = 'rgba(0,0,0,0.35)';
     ctx.lineWidth = 4;
     for (const sec of SECTORS) for (const r of SECTOR_RECTS[sec]) ctx.strokeRect(r.x, r.y, r.w, r.h);
+    }
     // risk highlight
     if (fc.riskSectors.length && !s.wave.impactEnded) {
       const a = 0.35 + 0.25 * Math.sin(time * 4);
@@ -349,12 +363,14 @@ export class Renderer {
     const h = PLOT_SIZE / 2;
     ctx.setLineDash([8, 6]);
     ctx.lineWidth = 2;
+    const sat = this.satellite;
     for (const p of PLOTS) {
       const occupied = s.buildings.some((b) => b.sector === p.sector && b.slotIndex === p.slotIndex);
-      ctx.strokeStyle = occupied ? 'rgba(255,255,255,0.07)' : 'rgba(255,255,255,0.22)';
+      if (sat && occupied) continue; // the pad is part of the satellite ground
+      ctx.strokeStyle = sat ? 'rgba(255,255,255,0.55)' : occupied ? 'rgba(255,255,255,0.07)' : 'rgba(255,255,255,0.22)';
       ctx.strokeRect(p.x - h, p.y - h, PLOT_SIZE, PLOT_SIZE);
       if (!occupied) {
-        ctx.fillStyle = 'rgba(255,255,255,0.18)';
+        ctx.fillStyle = sat ? 'rgba(255,255,255,0.7)' : 'rgba(255,255,255,0.18)';
         ctx.font = '28px system-ui';
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.fillText('+', p.x, p.y);
@@ -426,9 +442,12 @@ export class Renderer {
     ctx.translate(p.x, p.y);
     if (!built) ctx.globalAlpha = 0.35 + 0.4 * b.progress;
 
-    // shadow pad
-    ctx.fillStyle = 'rgba(0,0,0,0.25)';
-    ctx.beginPath(); ctx.ellipse(0, size * 0.42, size * 0.48, size * 0.12, 0, 0, Math.PI * 2); ctx.fill();
+    const roof = this.satellite && style.mode === 'vector';
+    if (!roof) {
+      // shadow pad
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.beginPath(); ctx.ellipse(0, size * 0.42, size * 0.48, size * 0.12, 0, 0, Math.PI * 2); ctx.fill();
+    }
 
     const src = style.mode === 'image' ? style.url : style.mode === 'upload' ? style.dataUrl : '';
     const img = src ? imageFor(src) : null;
@@ -440,6 +459,8 @@ export class Renderer {
       ctx.font = `${Math.round(size * 0.75)}px system-ui, "Apple Color Emoji", "Segoe UI Emoji"`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(style.emoji, 0, 0);
+    } else if (roof) {
+      drawRoof(ctx, b.type, size * 1.12, style.color, time, built && b.hp > 0);
     } else {
       drawVector(ctx, b.type, size, style.color, time, built && b.hp > 0);
     }

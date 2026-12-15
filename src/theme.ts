@@ -14,7 +14,7 @@ export interface BuildingStyle {
 export interface Theme {
   buildings: Record<BuildingType, BuildingStyle>;
   sectors: Record<SectorId, string>;
-  layers: { grid: boolean; labels: boolean; workers: boolean; coverage: boolean };
+  layers: { grid: boolean; labels: boolean; workers: boolean; coverage: boolean; satellite: boolean };
   fxIntensity: number;
   /** 3D overview settings. */
   view: { autoOverview: boolean; quality: 'high' | 'low' };
@@ -37,7 +37,7 @@ export function defaultTheme(): Theme {
   for (const b of BUILDING_TYPES) {
     buildings[b] = { mode: 'vector', emoji: DEFAULT_EMOJI[b], url: '', dataUrl: '', color: DEFAULT_COLORS[b], scale: 1 };
   }
-  return { buildings, sectors: { ...DEFAULT_SECTORS }, layers: { grid: true, labels: true, workers: true, coverage: true }, fxIntensity: 1,
+  return { buildings, sectors: { ...DEFAULT_SECTORS }, layers: { grid: true, labels: true, workers: true, coverage: true, satellite: true }, fxIntensity: 1,
     view: { autoOverview: true, quality: matchMedia?.('(max-width: 760px)').matches ? 'low' : 'high' } };
 }
 
