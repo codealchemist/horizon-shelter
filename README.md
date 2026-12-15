@@ -47,5 +47,8 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/three/terrain.ts` | Height field (mesa, raised center, river basin), sky, clouds, mountains |
 | `src/three/models.ts` | Procedural low-poly building models, scaffolding, rubble, drones |
 | `src/three/fx.ts` | Disaster effects (meteors, lightning, flood water, cracks, rain/snow/embers/dust) and lighting mood |
+| `src/scatter.ts` | Where scenery props go (seeded; clear of plots, river and cliffs; junk near the town, plants by the river); plain math, tested in `sim-tests/scenery.test.ts` |
+| `src/three/scenery.ts` | Loads the scenery kit (`public/models/scenery.glb`) and draws the scattered props, one instanced batch per part |
+| `art/scenery_kit.py` | Blender script that builds the scenery kit; run it in the sandboxed Blender MCP, then copy the export with `pull-glb` into `public/models/` |
 
 `window.hs.state` exposes the live state in the browser console. `await hs.dev.setup({ wave: 6, players: 3, phase: 'alert' })` starts a game and fast-forwards it with the bots playing; `hs.dev.run(seconds)` advances it.

@@ -18,6 +18,7 @@ import {
 import { DisasterFX, glowSprite, glowTexture } from './fx';
 import { glow, LIGHT_OFF, makeDrone, makeModel, makePlane, makeRubble, makeScaffold, Model } from './models';
 import { buildClouds, buildMountains, buildSky, buildTerrain, heightAt, OX, OZ, padHeight } from './terrain';
+import { loadScenery } from './scenery';
 
 export type Quality = 'high' | 'low';
 
@@ -99,6 +100,9 @@ export class World3D {
     sc.add(this.sky.mesh, buildMountains(), this.clouds, this.hemi);
     const terrain = buildTerrain();
     sc.add(terrain);
+    loadScenery()
+      .then((g) => sc.add(g))
+      .catch((e) => console.warn('Scenery not loaded; the overview shows bare ground.', e));
 
     this.sun.position.set(-1000, 950, -250);
     this.sun.target.position.set(0, 0, 0);
