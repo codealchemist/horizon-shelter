@@ -23,7 +23,7 @@ export function personStatus(s: GameState, p: Person): string {
     const b = uid ? s.buildings.find((x) => x.uid === uid) : undefined;
     return b ? t('b.' + b.type) : '';
   };
-  if (p.inside === 'repair') return `🔧 ${t('ps.treated')} ${name(p.at)}`;
+  if (p.inside === 'repair') return `🔧 ${t(p.injured ? 'ps.treated' : 'ps.inService')} ${name(p.at)}`;
   if (flat(p)) return s.people.some((q) => q.rescue === p.id) ? `🪫 ${t('ps.flatHelp')}` : `🪫 ${t('ps.flat')}`;
   if (p.injured && !p.inside) return `✚ ${t('ps.injuredTo')} ${p.dest.kind === 'repair' ? name(p.dest.uid) : t('ps.nowhere')}`;
   if (p.inside === 'work') return `⛏ ${t('ps.working')} ${name(p.at)}`;
@@ -32,7 +32,7 @@ export function personStatus(s: GameState, p: Person): string {
   switch (p.dest.kind) {
     case 'job': return `🚶 ${t('ps.toWork')} ${to}`;
     case 'shelter': return p.dest.uid ? `🚶 ${t('ps.toShelter')} ${to}` : `⚠ ${t('ps.noShelter')}`;
-    case 'repair': return `🚶 ${t('ps.toClinic')} ${to}`;
+    case 'repair': return `🚶 ${t(p.injured ? 'ps.toClinic' : 'ps.toService')} ${to}`;
     case 'swap': return `🔋 ${t('ps.toSwap')} ${to}`;
     case 'fetch': return `🔌 ${t('ps.toFetch')} ${to}`;
     case 'deliver': return `🔌 ${t('ps.toDeliver')} #${p.rescue}`;
@@ -56,13 +56,18 @@ function wearLine(p: Person): string {
 export function personPanel(s: GameState, p: Person): string {
   const job = p.job ? s.buildings.find((b) => b.uid === p.job) : undefined;
   const link = (b: Building) => `<button class="link" data-act="pick:${b.uid}">${bLabel(s, b.uid)}</button>`;
-  const acts = job ? `<button class="danger-btn" data-act="prelease:${p.id}">${t('ps.leaveJob')}</button>` : '';
+  const shop = s.buildings.some((b) => b.type === 'repair_shop' && isBuilt(b) && b.hp > 0);
+  const service = p.injured ? ''
+    : p.service ? `<button class="on" data-act="pservice:${p.id}">🔧 ${t('ps.serviceCancel')}</button>`
+    : `<button data-act="pservice:${p.id}" ${shop ? '' : `disabled title="${t('ps.serviceNeeds')}"`}>🔧 ${t('ps.service')}</button>`;
+  const acts = service + (job ? `<button class="danger-btn" data-act="prelease:${p.id}">${t('ps.leaveJob')}</button>` : '');
   return `<div class="row between"><b>🤖 #${p.id}</b><button class="x" data-act="pdeselect">✕</button></div>
     <h3>${personStatus(s, p)}</h3>
     <div class="stats">
       <div>${batteryLine(p)}</div>
       <div>${wearLine(p)}</div>
       <div>⛏ ${t('ps.job')}: ${job ? link(job) : `<span class="muted">${t('ps.noJob')}</span>`}</div>
+      ${p.service && !p.injured ? `<div>🔧 ${t('ps.serviceOrdered')}${p.inside === 'repair' ? ` · ${Math.round((p.heal / REPAIR.serviceSec) * 100)}%` : ''}</div>` : ''}
       ${p.injured ? `<div class="bad">✚ ${t('ps.injured')}${p.inside === 'repair' ? ` · ${Math.round((p.heal / REPAIR.fixSec) * 100)}%` : ''}</div>` : ''}
     </div>
     <div class="row wrap">${acts}</div>

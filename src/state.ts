@@ -68,6 +68,8 @@ export interface Person {
   rescue: number | null;
   /** Building uid the spare it carries came from (its empty battery goes back there), or null: carries none. */
   carrying: string | null;
+  /** Sent for maintenance: goes to a Repair facility to have its wear reset before it breaks down. */
+  service: boolean;
 }
 
 /** What a cargo drone brings: the city's most needed supply. */
@@ -287,7 +289,7 @@ export function addPerson(s: GameState, at?: { x: number; y: number }): Person {
     x: at ? at.x + (Math.random() - 0.5) * 30 : home.x + (Math.random() - 0.5) * 60,
     y: at ? at.y + 30 : home.y + 50 + Math.random() * 20,
     enterT: 0, injured: false, injuredFor: 0, bleedChecked: false, heal: 0,
-    battery: 1, wear: 0, rescue: null, carrying: null,
+    battery: 1, wear: 0, rescue: null, carrying: null, service: false,
   };
   s.people.push(p);
   return p;

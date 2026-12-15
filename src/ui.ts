@@ -1,7 +1,7 @@
 import { BuildingType, DISASTER_DEFS, DisasterId, PHASES, SECTOR_RECTS, SectorId, TechId } from './config';
 import { getLang, Lang, setLang, t } from './i18n';
 import { ic, iconize } from './icons';
-import { assignJob, releasePerson, unassignJob } from './people';
+import { assignJob, releasePerson, sendForService, serviceWorn, unassignJob } from './people';
 import { Area, areaKey, areaRect, AREAS, inRect, Renderer } from './render';
 import { shareReport } from './report';
 import { AUTOSAVE, deleteSlot, exportGame, importGame, loadSlot, saveSlot, slotInfo, SLOTS } from './save';
@@ -336,6 +336,8 @@ export class UI {
         break;
       }
       case 'prelease': { const p = s.people.find((q) => q.id === +arg); if (p) releasePerson(s, p); break; }
+      case 'pservice': { const p = s.people.find((q) => q.id === +arg); if (p) sendForService(s, p, !p.service); break; }
+      case 'serviceworn': serviceWorn(s); if (this.modal) this.renderModal(); break;
       case 'research': startResearch(s, arg as TechId); break;
       case 'regroup': regroup(s); break;
       case 'zoom': if (arg === 'fit') this.renderer.fit(); else this.renderer.zoomBy(arg === 'in' ? 1.25 : 0.8); break;

@@ -33,11 +33,13 @@ export function populationHtml(c: InfoCtx): string {
   // One thing to do now, most urgent first
   const shopUp = operational(s, 'repair_shop').length > 0;
   const unrepaired = ppl.filter((p) => p.injured && p.inside !== 'repair').length;
+  const wornIdle = ppl.filter((p) => p.wear >= WEAR.safeH && !p.injured && !p.service && !flat(p)).length;
   const stranded = ppl.filter((p) => flat(p) && !ppl.some((q) => q.rescue === p.id)).length;
   let ins = '';
   if (unrepaired && !shopUp) ins = insight('✚', t('ins.injuredNoClinic').replace('{n}', String(unrepaired)), 'bad');
   else if (stranded && bat.charged === 0) ins = insight('🪫', t('ins.noSpares').replace('{n}', String(stranded)), 'bad');
   else if (worn && !shopUp) ins = insight('⚙', t('ins.worn').replace('{n}', String(worn)), 'warn');
+  else if (wornIdle) ins = insight('🔧', t('ins.wornService').replace('{n}', String(wornIdle)), 'warn', ['serviceworn', t('ins.sendService')]);
   else if (bat.cap * 3 < ppl.length) ins = insight('🔋', t('ins.fewSpares'), 'warn');
 
   let body = '';

@@ -327,6 +327,7 @@ function chooseDest(s: GameState, p: Person) {
     else setDest(p, 'loiter', null); // unrepaired: waits by the Main Shelter
     return;
   }
+  if (p.service && !standing(s, 'repair_shop').length) p.service = false; // no Repair facility left: order dropped
   const job = byUid(p.job);
   // An emergency repair crew works through the strike; everyone else in the covered areas takes cover.
   if (job && emergencyRepair(job)) { setDest(p, 'job', job.uid); return; }
@@ -344,6 +345,13 @@ function chooseDest(s: GameState, p: Person) {
   if (lowBattery(p)) {
     const b = nearestSpare(s, p);
     if (b) { setDest(p, 'swap', b.uid); return; }
+  }
+  if (p.service) {
+    // maintenance: to a Repair facility with a free station; while all are busy it keeps working and waits
+    const cur = p.dest.kind === 'repair' ? byUid(p.dest.uid) : undefined;
+    if (cur && repairStations(cur) > 0) return;
+    const c = findRepairShop(s, p);
+    if (c) { setDest(p, 'repair', c.uid); return; }
   }
   if (job) { setDest(p, 'job', job.uid); return; }
   setDest(p, 'loiter', null); // idle: parks by the Main Shelter
@@ -448,8 +456,37 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
         }
         if (p.injuredFor >= REPAIR.fieldFixSec) fix(s, p, report, false);
       }
+    } else if (p.service && p.inside === 'repair') {
+      const shop = s.buildings.find((x) => x.uid === p.at);
+      if (shop && shop.present > 0) {
+        p.heal += dt * (1 + (Math.max(0.5, shop.output) - 1) * REPAIR.extraTechBonus) * (0.5 + 0.5 * hpFrac(shop));
+        if (p.heal >= REPAIR.serviceSec) {
+          p.wear = 0; p.heal = 0; p.service = false;
+          p.inside = null; p.at = null;
+          log(s, t('serviced'), 'good');
+        }
+      }
     }
   }
+}
+
+/** Order (or cancel) maintenance for a working robot. Needs a standing Repair facility. */
+export function sendForService(s: GameState, p: Person, on: boolean): boolean {
+  if (on && (p.injured || !standing(s, 'repair_shop').length)) return false;
+  p.service = on;
+  if (!on && p.inside === 'repair') { p.inside = null; p.at = null; p.heal = 0; }
+  return true;
+}
+
+/** Send the most worn robots for maintenance, as many as there are free repair stations. Returns how many went. */
+export function serviceWorn(s: GameState): number {
+  let free = standing(s, 'repair_shop').reduce((a, b) => a + repairStations(b) - reservedAt(s, b.uid, 'repair'), 0);
+  let n = 0;
+  for (const p of [...s.people].filter((q) => canWork(q) && !q.service && q.wear >= WEAR.safeH).sort((a, b) => b.wear - a.wear)) {
+    if (free-- <= 0) break;
+    if (sendForService(s, p, true)) n++;
+  }
+  return n;
 }
 
 /** Worn out: the robot breaks down on the job and needs the Repair facility. It never short-circuits (only events destroy robots). */
@@ -464,6 +501,7 @@ function breakDown(s: GameState, p: Person) {
 /** Repaired: in the Repair facility its wear is reset too; a field patch takes it down only part of the way. */
 function fix(s: GameState, p: Person, report: Report | null, shop: boolean) {
   p.injured = false; p.heal = 0; p.injuredFor = 0; p.bleedChecked = false;
+  if (shop) p.service = false;
   p.wear = shop ? 0 : Math.min(p.wear, REPAIR.fieldWearH);
   if (p.inside === 'repair') { p.inside = null; p.at = null; }
   if (report) report.people.healed++;

@@ -309,6 +309,7 @@ export const REPAIR = {
   shortChance: 0.35,        // (a worn-out breakdown never destroys a robot: only events do)
   fieldFixSec: 360,         // unrepaired robots are eventually patched up at the Main Shelter…
   fieldWearH: 36,           // …which only takes their wear down to this (the Repair facility resets it to 0)
+  serviceSec: 20,           // maintenance of a working robot (wear back to 0), with one technician
 };
 
 // ── Clock, batteries, wear, drones, factory ────────────────────────────────

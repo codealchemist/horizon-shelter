@@ -1,9 +1,9 @@
 import { BUILDINGS, BuildingType, COOP, SectorId, TECHS, TechId, WEAR } from './config';
 import { t } from './i18n';
-import { assignJob, coverageAt, defenseRadius, unassignJob, workerCap } from './people';
+import { assignJob, coverageAt, defenseRadius, repairStations, reservedAt, sendForService, unassignJob, workerCap } from './people';
 import { build, energy, forecast, repair, repairCost, setCover, startResearch, techAvailable } from './sim';
 import {
-  batteryStock, buildCost, buildingAtPlot, GameState, idleWorkers, isBuilt, log, materialCap, plotOf, PLOTS,
+  activeEvents, batteryStock, buildCost, buildingAtPlot, canWork, GameState, idleWorkers, isBuilt, log, materialCap, plotOf, PLOTS,
   standing, totalPlaces,
 } from './state';
 
@@ -160,6 +160,13 @@ export function decide(s: GameState, bot: number, tasks: Task[] = ALL_TASKS): bo
       const target = s.buildings.find((b) => b.type === type && isBuilt(b) && b.workers < BUILDINGS[type].maxWorkers);
       if (target && assignJob(s, target)) return true;
     }
+  }
+
+  // Maintenance: one worn robot at a time to a Repair facility with a free station, outside strikes and cover orders.
+  if (has('people') && !s.cover && !activeEvents(s).length && !s.people.some((p) => p.service)) {
+    const shopFree = standing(s, 'repair_shop').some((r) => repairStations(r) > reservedAt(s, r.uid, 'repair'));
+    const worn = s.people.filter((p) => canWork(p) && p.wear >= WEAR.safeH * 0.9).sort((a, b) => b.wear - a.wear)[0];
+    if (shopFree && worn && sendForService(s, worn, true)) return true;
   }
 
   // 3. Research whenever affordable (techs survive collapses).

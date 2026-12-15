@@ -408,6 +408,7 @@ Each robot has a **battery** (`0–100%`).
 
 * Damaged robots can't work. They walk to a Repair Facility with a free station (`3` at full HP, fewer when damaged).
 * With at least one technician on site, a robot is repaired in `40s` (each extra technician `+50%`, scaled by the facility's HP) and its **wear goes back to 0**.
+* **Maintenance:** the player can send a working robot for maintenance (robot panel, or "Send for maintenance" for every worn robot in the Robots panel, as many as there are free stations). It finishes a battery swap first, then goes as soon as a station is free (it keeps working meanwhile), and is serviced in `20s` with a technician on site: wear goes back to 0 and it returns to its job. The order is dropped if no Repair Facility stands. Bot allies send one worn robot (`≥ 65` h) at a time, outside strikes and cover orders.
 * A robot damaged by a disaster and left unrepaired rolls once after `150s` with a `35%` chance of a fatal short circuit. After `360s` any unrepaired robot is patched up at the Main Shelter: the damage is fixed and its wear drops to at most `36` h.
 
 ### Drone Landing Area & Cargo Drones
@@ -427,7 +428,7 @@ Each robot has a **battery** (`0–100%`).
 ### Robot Controls
 
 * **Select a robot** by tapping it on the map, or its number in a building's list or the Robots panel. A ring marks it on the map (dashed around the building when it is inside).
-* The **robot panel** shows what it is doing and where, its battery (hours left), its wear, its job (a link), and **Leave job**.
+* The **robot panel** shows what it is doing and where, its battery (hours left), its wear, its job (a link), and **Send for maintenance** / **Cancel maintenance** and **Leave job**.
 * A building's panel lists **every robot tied to it** (crew, robots sheltering or under repair inside), with battery and status; it also shows its spare batteries and how many are recharging, and for the factory the next robot's progress or why it waits.
 * Map markers: a damaged robot shows a warning cog, a flat one an empty battery, a low one a low battery, a helper a charging battery. In 3D a flat robot slumps where it stopped and its beacon goes dark; a damaged one tips over.
 

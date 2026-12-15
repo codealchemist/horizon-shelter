@@ -129,3 +129,23 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   ppl.releasePerson(s, a);
   ok(`one leaves (${a.job}), the other stays (${b.job === ex.uid}), crew count ${ex.workers}`, a.job === null && b.job === ex.uid && ex.workers === 1);
 }
+// 8. Maintenance: a worn robot sent for maintenance goes to the Repair Facility, comes back with wear reset and resumes work
+{
+  const s = fresh();
+  const p = s.people[0];
+  ok(`no maintenance without a Repair Facility`, !ppl.sendForService(s, p, true) && !p.service);
+  const shop = sim.build(s, 'repair_shop', 'center', 0)!;
+  const ex = sim.build(s, 'extractor', 'center', 2)!;
+  sim.advanceClock(s, 30, true);
+  const w = s.people.find((q) => q.job === ex.uid)!;
+  w.wear = WEAR.safeH + 20;
+  ok(`the order is accepted`, ppl.sendForService(s, w, true));
+  let entered = false;
+  for (let k = 0; k < 60 && !entered; k++) { sim.advanceClock(s, 0.5, true); entered = w.inside === 'repair'; }
+  ok(`it goes into the Repair Facility, keeping its job (staffed ${shop.present})`, entered && w.job === ex.uid);
+  sim.advanceClock(s, 60, true);
+  ok(`wear reset, order done, back at work (${w.wear}, ${w.service}, ${w.inside})`, w.wear < 3 && !w.service && w.inside === "work");
+  for (const q of s.people) q.wear = WEAR.safeH + 5;
+  const sent = ppl.serviceWorn(s);
+  ok(`"send worn robots" fills the free stations only (${sent} ≤ ${ppl.repairStations(shop)})`, sent > 0 && sent <= ppl.repairStations(shop));
+}
