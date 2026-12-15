@@ -46,11 +46,13 @@ import('./three/world')
       () => renderer.previewFx,
     );
     world.setQuality(theme.view.quality);
-    world.setTilt(theme.view.tilt);
+    world.setPerspective(theme.view.tilt);
+    world.setLook(theme.view.look);
     world.setAngle(theme.view.angle);
     world.onSectorTap = (sector, x, y) => ui.openSector(sector, x, y);
     ui.onQuality = (q) => world?.setQuality(q);
-    ui.onTilt = (deg) => world?.setTilt(deg);
+    ui.onTilt = (deg) => world?.setPerspective(deg);
+    ui.onLook = (deg) => world?.setLook(deg);
     ui.onAngle = (deg) => world?.setAngle(deg);
   })
   .catch((err) => {

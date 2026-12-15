@@ -197,8 +197,10 @@ export function graphicsPanel(th: Theme, has3d: boolean, prev: DisasterId[]): st
   return `
     ${has3d ? `<h4>${t('view.section')}</h4>
     <div class="row wrap">${t('view.quality')}: ${chip('quality:high', t('view.high'), th.view.quality === 'high')}${chip('quality:low', t('view.low'), th.view.quality === 'low')}</div>
-    <label class="row">${t('view.tilt')} <input type="range" min="8" max="30" step="1" value="${th.view.tilt}" data-theme="tilt"> <b id="tilt-val">${th.view.tilt}°</b></label>
-    <div class="small muted">${t('view.tiltHint')}</div>
+    <label class="row">${t('view.perspective')} <input type="range" min="8" max="30" step="1" value="${th.view.tilt}" data-theme="tilt"> <b id="tilt-val">${th.view.tilt}°</b></label>
+    <div class="small muted">${t('view.perspectiveHint')}</div>
+    <label class="row">${t('view.look')} <input type="range" min="-20" max="20" step="1" value="${th.view.look}" data-theme="look"> <b id="look-val">${th.view.look > 0 ? '+' : ''}${th.view.look}°</b></label>
+    <div class="small muted">${t('view.lookHint')}</div>
     <label class="row">${t('view.angle')} <input type="range" min="-45" max="45" step="1" value="${th.view.angle}" data-theme="angle"> <b id="angle-val">${th.view.angle}°</b></label>
     <div class="small muted">${t('view.angleHint')}</div>
     <div class="row wrap">${chip('autooverview', t('view.auto'), th.view.autoOverview)}</div>` : ''}

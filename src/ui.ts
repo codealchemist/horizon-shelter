@@ -51,6 +51,7 @@ export class UI {
   onQuality: (q: 'high' | 'low') => void = () => {};
   onTilt: (deg: number) => void = () => {};
   onAngle: (deg: number) => void = () => {};
+  onLook: (deg: number) => void = () => {};
   modal: Modal = null;
   /** Active tab and filter inside the open modal (reset when another modal opens). */
   modalTab = '';
@@ -389,6 +390,11 @@ export class UI {
       this.onTilt(this.theme.view.tilt);
       const out = document.getElementById('tilt-val');
       if (out) out.textContent = `${el.value}°`;
+    } else if (kind === 'look') {
+      this.theme.view.look = +el.value;
+      this.onLook(this.theme.view.look);
+      const out = document.getElementById('look-val');
+      if (out) out.textContent = `${+el.value > 0 ? '+' : ''}${el.value}°`;
     } else if (kind === 'angle') {
       this.theme.view.angle = +el.value;
       this.onAngle(this.theme.view.angle);

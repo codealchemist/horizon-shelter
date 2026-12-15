@@ -18,10 +18,11 @@ export interface Theme {
   fxIntensity: number;
   /** 3D overview settings. */
   /**
-   * `tilt`: degrees the overview camera looks down (lower shows more of the horizon, higher looks more from above).
+   * `tilt`: the Perspective slider, degrees the framed camera looks down (low: narrow lens from far away, high: wide lens up close).
+   * `look`: degrees the camera is then turned up (+, more sky) or down (-, more ground) from the same spot.
    * `angle`: degrees the camera is turned around the city (negative: from the left, positive: from the right).
    */
-  view: { autoOverview: boolean; quality: 'high' | 'low'; tilt: number; angle: number };
+  view: { autoOverview: boolean; quality: 'high' | 'low'; tilt: number; angle: number; look: number };
 }
 
 const DEFAULT_COLORS: Record<BuildingType, string> = {
@@ -42,7 +43,7 @@ export function defaultTheme(): Theme {
     buildings[b] = { mode: 'vector', emoji: DEFAULT_EMOJI[b], url: '', dataUrl: '', color: DEFAULT_COLORS[b], scale: 1 };
   }
   return { buildings, sectors: { ...DEFAULT_SECTORS }, layers: { grid: true, labels: true, workers: true, coverage: true, satellite: true }, fxIntensity: 1,
-    view: { autoOverview: true, quality: matchMedia?.('(max-width: 760px)').matches ? 'low' : 'high', tilt: 16, angle: -9 } };
+    view: { autoOverview: true, quality: matchMedia?.('(max-width: 760px)').matches ? 'low' : 'high', tilt: 16, angle: -9, look: 0 } };
 }
 
 const KEY = 'hs.theme';

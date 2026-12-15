@@ -42,8 +42,9 @@ export class World3D {
    * `sky`: share of the screen height above the horizon. The horizon lands at that height when tan(pitch) / tan(fov / 2) = 1 - 2 * sky,
    * so `fov` is derived from `pitch` and `sky`; the distance is then the closest that fits the whole city below the horizon.
    * `front`: map y (0 = back edge, WORLD.h = front edge) that must stay on screen; land in front of it may crop at the bottom.
+   * `look`: degrees the camera is turned up (+) or down (-) after framing, from the same spot: more sky or more ground.
    */
-  camCfg = { pitch: 16, yaw: -8.8, sky: 0.2, front: WORLD.h };
+  camCfg = { pitch: 16, yaw: -8.8, sky: 0.2, front: WORLD.h, look: 0 };
   private camBase = new THREE.Vector3();
   private camTarget = new THREE.Vector3(0, 20, -40);
   private sun = new THREE.DirectionalLight('#fff0d4', 2.3);
@@ -166,10 +167,28 @@ export class World3D {
 
   // ── Setup ─────────────────────────────────────────────────────────────────
 
-  /** Camera tilt in degrees (how far it looks down); re-frames the city at once. */
-  setTilt(deg: number) {
+  /**
+   * Perspective: how steeply the framed camera looks down (degrees). The lens widens with it so the sky stays
+   * at the top fifth, and the camera moves in to fit the city: low = narrow lens from far away, high = wide lens up close.
+   */
+  setPerspective(deg: number) {
     this.camCfg.pitch = Math.min(30, Math.max(8, deg));
     this.fitCamera();
+  }
+
+  /** Turn the camera up (+) or down (-) by this many degrees from where it stands; nothing else moves. */
+  setLook(deg: number) {
+    this.camCfg.look = Math.min(20, Math.max(-20, deg));
+    this.aimCamera();
+  }
+
+  /** Point the camera along its framing direction, turned up or down by `look`. */
+  private aimCamera() {
+    const { pitch, yaw, look } = this.camCfg;
+    const p = THREE.MathUtils.degToRad(pitch - look), y = THREE.MathUtils.degToRad(yaw);
+    const dir = new THREE.Vector3(Math.sin(y) * Math.cos(p), Math.sin(p), Math.cos(y) * Math.cos(p));
+    // look a little further out than the camera's own position so the sway in draw() keeps the same aim
+    this.camTarget.copy(this.camBase).addScaledVector(dir, -1000);
   }
 
   /** Camera angle in degrees around the city (0 = straight from the front); re-frames at once. */
@@ -253,9 +272,8 @@ export class World3D {
     while (!fits(hi) && hi < 20000) hi *= 1.5;
     while (hi - lo > 5) { const mid = (lo + hi) / 2; if (fits(mid)) hi = mid; else lo = mid; }
     place(hi);
-    // look a little further out than the camera's own position so the sway in draw() keeps the same aim
-    this.camTarget.copy(this.camera.position).addScaledVector(dir, -1000);
     this.camBase.copy(this.camera.position);
+    this.aimCamera();
   }
 
   private rectLoop(r: { x: number; y: number; w: number; h: number }, inset: number, lift: number) {
