@@ -21,6 +21,19 @@ npm run deploy:draft  # the same, to a draft URL for checking before it goes liv
 * **Icons:** `python3 -I art/make_icons.py` draws them (SVG, rendered with headless Chrome).
 * **Link preview and install screenshot:** in the dev build, set up a good-looking game, close the map, then Dev → Save share images. It writes `public/og-image.jpg` (1200×630, with the title) and `public/screenshots/overview-wide.jpg` (the install dialog's screenshot).
 
+## 3D models: two tools
+
+Models can be built two ways, so we can pick a tool per model and compare the outputs. Blender stays the main path.
+
+* **Blender:** the Python scripts in `art/` (see the code map), run in the sandboxed Blender.
+* **Sculta:** `.sculta` scripts in `art/sculta/models/`, run by `art/sculta/sculta.sh` in a Docker container. The image is a ~4 MB static CLI built from source at a pinned, reviewed commit (v0.4.7, `art/sculta/Dockerfile`). Runs get no network, no host folders and no capabilities. The script goes in on stdin; only the output files named on the command line come out, after a check of type and size.
+  ```bash
+  art/sculta/sculta.sh build                       # once, or after changing the pin
+  art/sculta/sculta.sh spec                        # language reference
+  art/sculta/sculta.sh run art/sculta/models/cargo.sculta art/out/sculta/cargo.glb art/out/sculta/cargo.png -- --scene --view iso
+  ```
+  Write outputs to `art/out/sculta/` (git-ignored) to compare. Copy a model into `public/models/` only once it should replace the Blender one. Sculta can't write glTF extras, so the game's `role`/`color`/`axis`/`speed` data has no Sculta form yet. Before updating the pin, review the new code again.
+
 ## Simulation tests (`sim-tests/`)
 
 Both commands run the real game code in Node with no browser (`setup.ts` stubs `localStorage` and `document`).
@@ -72,6 +85,7 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `art/site.py` | Blender script for construction scaffolding (one tier the game stacks to a building's height, plus a top rail) and three rubble piles the game picks from |
 | `art/main_shelter.py` | Blender script for the Main Shelter (panelled dome, blast door, mast, radar), with ambient occlusion computed by ray casting into its vertex colours |
 | `art/make_icons.py` | Draws the app icons (a shelter dome at dusk) and renders the PNGs with headless Chrome into `public/icons/` |
+| `art/sculta/` | Sculta path: `Dockerfile` (pinned build), `sculta.sh` (isolated runs), `models/*.sculta` (scripts; `cargo.sculta` is a test crate) |
 | `art/scenery_kit.py` | Blender script that builds the scenery kit; run it in the sandboxed Blender MCP, then copy the export with `pull-glb` into `public/models/` |
 
 `window.hs.state` exposes the live state in the browser console. `await hs.dev.setup({ wave: 6, players: 3, phase: 'alert' })` starts a game and fast-forwards it with the bots playing; `hs.dev.run(seconds)` advances it.

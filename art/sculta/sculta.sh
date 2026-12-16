@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Build 3D models with Sculta inside an isolated container (the alternative to the Blender scripts in art/).
+#
+#   art/sculta/sculta.sh build                                  build the image (pinned commit, see Dockerfile)
+#   art/sculta/sculta.sh run MODEL.sculta OUT... [-- ARGS...]   evaluate a script, copy out only OUT files
+#   art/sculta/sculta.sh spec [ARGS...]                         print the language reference
+#
+# OUT files: .glb .obj .stl (mesh), .png (preview render), .svg (blueprint). ARGS go to `sculta eval`
+# (default: --scene). Example:
+#   art/sculta/sculta.sh run art/sculta/models/cargo.sculta art/out/sculta/cargo.glb art/out/sculta/cargo.png
+#
+# Isolation: the container gets no network, no host folders, no capabilities and runs as nobody.
+# The script goes in on stdin; each output is copied out of the stopped container into a temp folder,
+# checked (regular file, size, file signature) and only then moved to the path given here.
+set -euo pipefail
+
+IMAGE="horizon-shelter/sculta:0.4.7"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+MAX_BYTES=$((64 * 1024 * 1024))
+
+die() { echo "sculta.sh: $*" >&2; exit 2; }
+
+sandbox() {  # docker create flags shared by every run
+  echo --network none --cap-drop ALL --security-opt no-new-privileges \
+       --pids-limit 64 --memory 2g --cpus 2 --user 65534:65534
+}
+
+case "${1:-}" in
+  build)
+    docker build -t "$IMAGE" "$HERE"
+    ;;
+
+  spec)
+    shift
+    # shellcheck disable=SC2046
+    docker run --rm $(sandbox) "$IMAGE" spec "$@"
+    ;;
+
+  run)
+    shift
+    [ $# -ge 2 ] || die "usage: run MODEL.sculta OUT... [-- ARGS...]"
+    script="$1"; shift
+    [ -f "$script" ] || die "no script at $script"
+    outs=(); while [ $# -gt 0 ] && [ "$1" != "--" ]; do outs+=("$1"); shift; done
+    [ "${1:-}" = "--" ] && shift
+    extra=("$@"); [ ${#extra[@]} -gt 0 ] || extra=(--scene)
+
+    args=(eval "${extra[@]}")
+    inner=()
+    for i in "${!outs[@]}"; do
+      ext="${outs[$i]##*.}"; ext="$(echo "$ext" | tr '[:upper:]' '[:lower:]')"
+      f="/work/out$i.$ext"; inner+=("$f")
+      case "$ext" in
+        glb|obj|stl|png) args+=(--out "$f") ;;
+        svg) args+=(--draw "$f") ;;
+        *) die "unsupported output type: ${outs[$i]} (use .glb .obj .stl .png .svg)" ;;
+      esac
+    done
+    args+=(-)
+
+    # shellcheck disable=SC2046
+    cid="$(docker create -i $(sandbox) "$IMAGE" "${args[@]}")"
+    stage="$(mktemp -d)"
+    trap 'docker rm -f "$cid" >/dev/null 2>&1 || true; rm -rf "$stage"' EXIT
+
+    status=0; docker start -ai "$cid" < "$script" || status=$?
+    [ $status -eq 0 ] || { echo "sculta.sh: sculta exited with $status; nothing copied" >&2; exit $status; }
+
+    for i in "${!outs[@]}"; do
+      src="${inner[$i]}"; dst="${outs[$i]}"; tmp="$stage/out$i"
+      docker cp -q "$cid:$src" "$tmp" 2>/dev/null || die "sculta did not write ${dst##*/}"
+      { [ -f "$tmp" ] && [ ! -L "$tmp" ]; } || die "${dst##*/}: not a regular file"
+      size=$(wc -c < "$tmp" | tr -d " "); [ "$size" -gt 0 ] && [ "$size" -le $MAX_BYTES ] || die "${dst##*/}: bad size ($size bytes)"
+      head4="$(head -c 4 "$tmp" | od -An -tx1 | tr -d ' \n')"
+      case "${dst##*.}" in
+        glb) [ "$head4" = "676c5446" ] || die "${dst##*/}: not a GLB file" ;;
+        png) [ "$head4" = "89504e47" ] || die "${dst##*/}: not a PNG file" ;;
+        stl|obj) ;;  # text or binary meshes: size check only
+        svg) [ "$(head -c 1 "$tmp")" = "<" ] || die "${dst##*/}: not an SVG file" ;;
+      esac
+      mkdir -p "$(dirname "$dst")"
+      mv -f "$tmp" "$dst"
+      echo "wrote $dst ($size bytes)"
+    done
+    ;;
+
+  *)
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+    exit 2
+    ;;
+esac

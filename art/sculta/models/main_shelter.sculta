@@ -1,0 +1,94 @@
+# Main Shelter: a Sculta port of art/main_shelter.py, for comparing the two tools.
+# Z-up, door facing -Y (glTF +Z), roof hatch at ~48, mast to ~84; units match the Blender script.
+# One part per material (pieces of a part are unioned); lights and the radar are their own parts.
+# Colours are linear (glTF), converted from the Blender script's sRGB hex values.
+
+R = 48
+SQ = 0.72
+BASE = 13
+TOP = BASE + R * SQ
+FY = -48
+MX = -22
+MY = 10
+MAST0 = BASE + R * SQ * sqrt(1 - (MX * MX + MY * MY) / (R * R)) - 4
+RAMP_Y = FY - 26
+DEG = 180 / pi
+
+# box with its base centre at (x, y, z), like B()/box() in the Blender scripts
+def B(w=1, d=1, h=1, x=0, y=0, z=0) = box(w, d, h, at=(x, y, z + h / 2))
+def ramp_z(y=0) = -1 + (y - RAMP_Y) * 0.1
+
+# ── dome rib geometry: a point on the dome at polar angle p, pushed 0.6 out along the normal ──
+def nl(p=0) = 0.6 / sqrt(cos(p) * cos(p) / (R * R) + sin(p) * sin(p) / (R * SQ * R * SQ))
+def rr(p=0) = R * cos(p) + cos(p) / R * nl(p)
+def zz(p=0) = BASE + R * SQ * sin(p) + sin(p) / (R * SQ) * nl(p)
+def rib_at(p0=0, p1=0) = box(2.6, sqrt((rr(p1) - rr(p0)) * (rr(p1) - rr(p0)) + (zz(p1) - zz(p0)) * (zz(p1) - zz(p0))) + 0.4, 2.2, at=(rr((p0 + p1) / 2), 0, zz((p0 + p1) / 2)), rot=(-atan2(zz(p1) - zz(p0), rr(p0) - rr(p1)) * DEG, 0, -90)) | bevel(all, 0.3)
+# one column of 9 ribs pointing +X, turned to the first octagon corner and repeated 8 times round
+_rib_column = [rib_at(k * 1.32 / 9, (k + 1) * 1.32 / 9) for k in range(9)] | flat() | rot(0, 0, 22.5) | radial(8)
+
+# ── buttress wedge (slopes down and away from the dome), standing at corner angle a ──
+def wedge(a=0) = extrude2d([(-6, 0), (6, 0), (-2.4, 16), (-6, 16)], -3.5, 3.5) | rot(90, 0, 0) | move(59, 0, 1.5) | rot(0, 0, a) | bevel(all, 0.5)
+
+# ── vents: a local offset (ox, 0) turned by the vent's angle r ──
+def vx(x=0, r=0, ox=0) = x + ox * cos(r)
+def vy(y=0, r=0, ox=0) = y + ox * sin(r)
+
+# ── pipe chord round the base ring, segment i ──
+def pa(i=0) = (i + 0.3) / 16 * 2 * pi
+def pipe_seg(i=0) = cyl(1.4, 2 * 57.5 * sin(pi / 16), segs=6, axis=x, at=(57.5 * cos(pi / 16) * cos(pa(i)), 57.5 * cos(pi / 16) * sin(pa(i)), 9), rot=(0, 0, pa(i) * DEG + 90))
+
+# ── Foundation, base ring with panel seams ──────────────────────────────────
+base_ring = cone(57, 53, 12, segs=8, z0=1.5, rot=(0, 0, 22.5)) | inset(all, 0.55, depth=-0.3) | mat("concrete_dark_seamed", color=(0.2623, 0.2831, 0.3095), roughness=0.85) | vcolor(color=(0.691, 0.7, 0.721), faces="inner") | vcolor(ao=0.5, multiply=true)
+
+# ── Dome: revolved squashed half-ellipse, panelled ──────────────────────────
+dome = revolve([(0, BASE)] + [(R * cos(j * pi / 12), BASE + R * SQ * sin(j * pi / 12)) for j in range(6)] + [(0, TOP)], segs=16) | rot(0, 0, 11.25) | inset(all, 0.55, depth=-0.3) | mat("concrete", color=(0.3663, 0.3813, 0.4072), roughness=0.85) | vcolor(color=(0.716, 0.743, 0.76), faces="rim") | vcolor(ao=0.5, multiply=true)
+
+concrete_dark = [cone(62, 60, 2.5, segs=8, z0=0, rot=(0, 0, 22.5)) | bevel(all, 0.6),
+  cone(15, 16, 3, segs=12, z0=TOP - 2) | bevel(all, 0.5),
+  B(42, 12, 2.4, 0, FY - 12, 31.5) | bevel(all, 0.6)] + [box(5, 12, 14, at=(x, FY - 14, 7)) | bevel(all, 0.6) for x in [-21, 21]] | flat() | mat("concrete_dark", color=(0.1812, 0.1981, 0.2232), roughness=0.85) | vcolor(ao=0.5, multiply=true)
+
+concrete = [wedge(i * 45) for i in [0, 1, 2, 3, 4, 5, 7]] + [B(36, 18, 33, 0, FY, 0) | bevel(all, 1.2)] | flat() | mat("concrete_parts", color=(0.3663, 0.3813, 0.4072), roughness=0.85) | vcolor(ao=0.5, multiply=true)
+
+# ── Metal ────────────────────────────────────────────────────────────────────
+metal = ([cyl(12.5, 1.6, segs=12, z0=TOP + 1),
+  box(30, 1.2, 1.2, at=(0, FY - 10.4, 23.2)),
+  box(24, 30, 2, at=(0, RAMP_Y, -1), rot=(0.1 * DEG, 0, 0)) | bevel(all, 0.3),
+  cone(2.2, 1.5, 84 - MAST0, segs=6, z0=MAST0, at=(MX, MY, 0))]
+  + [box(1.4, 1.4, 16, at=(x, FY - 16, 20), rot=(-0.5 * DEG, 0, 0)) for x in [-19, 19]]
+  + [B(1.4, 0.8, 1.4, s * 10.6, FY - 11.1, z) for (s, z) in [(-1, 6), (-1, 16), (1, 6), (1, 16)]]
+  + [box(12, 12, 13, at=(x, y, 8), rot=(0, 0, r * DEG)) | bevel(all, 0.5) for (x, y, r) in [(46, -12, 0.2), (-47, 16, pi + 0.3)]]
+  + [B(7.4, 5.4, 0.8, x, FY - 2, 11.5) for x in [-28, 28]]) | flat() | mat("metal", color=(0.1095, 0.1274, 0.1559), roughness=0.85) | vcolor(ao=0.5, multiply=true)
+
+metal_light = ([_rib_column]
+  + [B(0.8, 0.8, 6, 14 * cos(i * pi / 5), 14 * sin(i * pi / 5), TOP + 1) for i in range(10)]
+  + [pipe(14.8, 14.0, 0.8, segs=20, at=(0, 0, TOP + 6.6))]
+  + [B(10.4, 1.6, 22, x, FY - 10.2, 0.6) | bevel(all, 0.3) for x in [-7, 7]]
+  + [box(13, 13, 1.2, at=(x, y, 15.1), rot=(0, 0, r * DEG)) | bevel(all, 0.3) for (x, y, r) in [(46, -12, 0.2), (-47, 16, pi + 0.3)]]
+  + [pipe_seg(i) for i in range(10)]
+  + [B(9 - k * 2, 0.8, 0.8, MX, MY, MAST0 + 8 + k * 10) for k in range(3)]
+  + [B(0.8, 9 - k * 2, 0.8, MX, MY, MAST0 + 8 + k * 10) for k in range(3)]) | flat() | mat("metal_light", color=(0.2664, 0.2961, 0.3372), roughness=0.85) | vcolor(ao=0.5, multiply=true)
+
+# ── Hazard paint, door, white kit ───────────────────────────────────────────
+hazard = ([box(1.6, 0.8, 3.4, at=(-12 + i * 4, FY - 9.4, 26.8), rot=(0, 0.6 * DEG, 0)) for i in range(7)]
+  + [box(9, 0.4, 1.4, at=(s * 7, FY - 11.1, 4 + k * 1.6), rot=(0, s * 0.5 * DEG, 0)) for (s, k) in [(-1, 0), (-1, 2), (1, 0), (1, 2)]]
+  + [B(0.9, 0.9, 7, x, FY - 13 - k * 8.5, ramp_z(FY - 13 - k * 8.5)) for (x, k) in [(-12.5, 0), (-12.5, 1), (-12.5, 2), (-12.5, 3), (12.5, 0), (12.5, 1), (12.5, 2), (12.5, 3)]]
+  + [box(0.9, 28, 0.9, at=(x, RAMP_Y, ramp_z(RAMP_Y) + 7), rot=(0.1 * DEG, 0, 0)) for x in [-12.5, 12.5]]) | flat() | mat("hazard", color=(0.7454, 0.4397, 0.0423), roughness=0.85)
+
+hazard_dark = ([box(1.6, 0.8, 3.4, at=(-10 + i * 4, FY - 9.4, 26.8), rot=(0, 0.6 * DEG, 0)) for i in range(6)]
+  + [B(27, 1.2, 0.8, 0, FY - 9.2, 24.6), B(27, 1.2, 0.8, 0, FY - 9.2, 28.6)]
+  + [box(9, 0.4, 1.4, at=(s * 7, FY - 11.1, 5.6), rot=(0, s * 0.5 * DEG, 0)) for s in [-1, 1]]
+  + [box(1.0, 10, 1.4, at=(vx(x, r, 6.3), vy(y, r, 6.3), 4.7 + k * 2.6), rot=(0, 0, r * DEG)) for (x, y, r, k) in [(46, -12, 0.2, 0), (46, -12, 0.2, 1), (46, -12, 0.2, 2), (46, -12, 0.2, 3), (-47, 16, pi + 0.3, 0), (-47, 16, pi + 0.3, 1), (-47, 16, pi + 0.3, 2), (-47, 16, pi + 0.3, 3)]]) | flat() | mat("hazard_dark", color=(0.0284, 0.0307, 0.0369), roughness=0.85)
+
+door_recess = B(24, 2, 25, 0, FY - 8.6, 0.5) | mat("door_recess", color=(0.0423, 0.0467, 0.0545), roughness=0.85)
+
+white = [B(7, 5, 10, x, FY - 2, 1.5) | bevel(all, 0.4) for x in [-28, 28]] + [B(6, 6, 7, MX, MY, 66) | bevel(all, 0.4)] | flat() | mat("white", color=(0.807, 0.7758, 0.7157), roughness=0.85) | vcolor(ao=0.5, multiply=true)
+
+# ── Lights (named light_<hex>_<where>, see issue #14) ───────────────────────
+light_ffd36b_door = B(20, 1.0, 21, 0, FY - 9.4, 1) | mat("light_ffd36b", color=(1.0, 0.6514, 0.147), emissive=(1.0, 0.6514, 0.147))
+light_ffd36b_hatch = cyl(10.5, 0.8, segs=12, z0=TOP + 2.4) | mat("light_ffd36b", color=(1.0, 0.6514, 0.147), emissive=(1.0, 0.6514, 0.147))
+light_ff4a3d_beacon = B(3, 3, 3, MX, MY, 84) | mat("light_ff4a3d", color=(1.0, 0.0685, 0.0467), emissive=(1.0, 0.0685, 0.0467))
+light_ffd36b_lamps = [B(3.2, 1.6, 2.2, x, FY - 11, 28.4) for x in [-15.5, 15.5]] | flat() | mat("light_ffd36b", color=(1.0, 0.6514, 0.147), emissive=(1.0, 0.6514, 0.147))
+light_7ff3ff_cabinets = [B(4, 0.6, 1.2, x, FY - 4.7, 7.5) for x in [-28, 28]] | flat() | mat("light_7ff3ff", color=(0.2122, 0.8963, 1.0), emissive=(0.2122, 0.8963, 1.0))
+
+# ── Radar (turns in the game), pivot at its foot ────────────────────────────
+spin_y_1_6_radar = [cyl(1.2, 3, segs=6, z0=0), B(10, 1.2, 1.2, 0, 0, 3), cone(6.5, 1.5, 2.4, segs=10, at=(4.5, 0, 4), rot=(0, (pi / 2 - 0.35) * DEG, 0))] | flat() | move(MX, MY, 74) | mat("white", color=(0.807, 0.7758, 0.7157), roughness=0.85) | pivot((MX, MY, 74))
