@@ -326,7 +326,7 @@ export function applyRegions(s: GameState) {
   for (const r of s.regions) {
     r.plots.forEach((p, i) => PLOTS.push({ sector: r.climate, slotIndex: regionSlot(r, i), x: p.x, y: p.y, region: r.id, tags: p.tags }));
   }
-  setGroundRegions(s.regions, s.frontier);
+  setGroundRegions(s.regions);
 }
 
 /** Offer new regions next to the land until `REGIONS.offered` wait to be claimed. */

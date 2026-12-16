@@ -77,7 +77,7 @@ export function buildTerrain(land = { x: 0, y: 0, w: WORLD.w, h: WORLD.h }): THR
     const inside = cx > -40 && cx < WORLD.w + 40 && cz > -40 && cz < WORLD.h + 40;
     const reg = regionAt(cx, cz);
     if (reg) {
-      regionColor(col, reg.r, reg.claimed, cx, cy, cz, slope);
+      regionColor(col, reg, cx, cy, cz, slope);
     } else if (slope < 0.72 && cy > -4) {
       col.copy(STRATA[Math.abs(Math.floor(cy / 9)) % STRATA.length]);
     } else if (cy < RIVER_LEVEL + 1) {
@@ -106,13 +106,13 @@ export function buildTerrain(land = { x: 0, y: 0, w: WORLD.w, h: WORLD.h }): THR
   return mesh;
 }
 
-/** The region (claimed or offered) a point lies in, if any. */
+/** The claimed region a point lies in, if any. */
 function regionAt(x: number, y: number) {
-  return groundRegions().find(({ r }) => { const q = regionRect(r); return x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h; });
+  return groundRegions().find((r) => { const q = regionRect(r); return x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h; });
 }
 
 /** Ground colour inside a region: soil by climate, bare rock up mountains, acid stains round geysers, lake beds. */
-function regionColor(col: THREE.Color, r: Parameters<typeof lakeLevel>[0], claimed: boolean, x: number, h: number, y: number, slope: number) {
+function regionColor(col: THREE.Color, r: Parameters<typeof lakeLevel>[0], x: number, h: number, y: number, slope: number) {
   const level = REGION_LEVEL[r.climate];
   const soil = r.climate === 'north_ridge' ? GROUND.mesa : r.climate === 'lowlands' ? GROUND.lowlands : GROUND.perimeter;
   if (h > level + 40) col.copy(slope < 0.6 ? STRATA[Math.abs(Math.floor(h / 11)) % STRATA.length] : GROUND.rock);
@@ -127,7 +127,6 @@ function regionColor(col: THREE.Color, r: Parameters<typeof lakeLevel>[0], claim
       if (k > 0.55) col.copy(GROUND.acidCrust); else if (k > 0.1) col.lerp(GROUND.acid, Math.min(1, k * 1.6));
     }
   }
-  if (!claimed) col.lerp(GROUND.desert, 0.3); // offered land looks a little washed out until it is claimed
 }
 
 /** Ring of jagged mountains on the horizon. */

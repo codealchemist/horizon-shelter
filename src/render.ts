@@ -25,7 +25,7 @@ export const AREAS: Area[] = [
 ];
 /** The starting map's areas, then one per claimed region. */
 export const areaList = (): Area[] => [...AREAS, ...LAND.regions.map((r) => ({ sector: r.climate, wing: -1, region: r.id }))];
-const regionById = (id: string) => [...LAND.regions, ...LAND.frontier].find((r) => r.id === id);
+const regionById = (id: string) => LAND.regions.find((r) => r.id === id);
 export const areaRect = (a: Area) => {
   const r = a.region ? regionById(a.region) : undefined;
   return r ? regionRect(r) : SECTOR_RECTS[a.sector][Math.max(0, a.wing)];
@@ -51,8 +51,6 @@ export class Renderer {
   /** A tap on the map: the person under it (if any, they win), else the plot. */
   /** A tap on the map: the plot under it, or null. Robots are not picked on the map. */
   onTap: (plot: Plot | null) => void = () => {};
-  /** A tap on an offered region (outside any plot). */
-  onTapRegion: (id: string) => void = () => {};
   /** The land to frame when no area is open (the whole map grows with new regions). */
   bounds = { x: 0, y: 0, w: WORLD.w, h: WORLD.h };
   /** When set, the map shows only this area and the camera stays inside it. */
@@ -238,9 +236,7 @@ export class Renderer {
         const h = PLOT_SIZE / 2;
         const p = PLOTS.find((pl) => Math.abs(pl.x - w.x) <= h && Math.abs(pl.y - w.y) <= h
           && (!this.area || inRect(areaRect(this.area), pl.x, pl.y))) ?? null;
-        const offered = !p && LAND.frontier.find((r) => { const q = regionRect(r); return inRect(q, w.x, w.y); });
-        if (offered) this.onTapRegion(offered.id);
-        else this.onTap(p);
+        this.onTap(p);
       }
       if (this.pointers.size === 0) this.drag = null;
       else if (this.pointers.size === 1) {
@@ -286,7 +282,6 @@ export class Renderer {
     }
 
     this.drawRisk(s, time);
-    this.drawFrontier(s, time);
     if (this.theme.layers.grid) this.drawPlots(s);
     this.drawPowerLines(s, time);
     if (this.theme.layers.coverage) this.drawCoverage(s);
@@ -343,34 +338,6 @@ export class Renderer {
     }
     ctx.shadowBlur = 0;
     ctx.setLineDash([]);
-  }
-
-  /** Offered regions: a dashed outline with the name, tap to see it and claim it. */
-  private drawFrontier(s: GameState, time: number) {
-    const { ctx } = this;
-    const pulse = s.claims > 0 ? 0.55 + 0.35 * Math.sin(time * 3) : 0.45;
-    for (const r of LAND.frontier) {
-      const q = regionRect(r);
-      ctx.fillStyle = 'rgba(10,14,20,0.28)';
-      ctx.fillRect(q.x, q.y, q.w, q.h);
-      ctx.setLineDash([18, 12]);
-      ctx.lineWidth = 5;
-      ctx.strokeStyle = `rgba(255,211,107,${pulse})`;
-      ctx.strokeRect(q.x + 8, q.y + 8, q.w - 16, q.h - 16);
-      ctx.setLineDash([]);
-      ctx.font = 'bold 30px system-ui';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      const label = `${regionName(r)}`;
-      const sub = s.claims > 0 ? t('land.tapToClaim') : t('land.offered');
-      const w = Math.max(ctx.measureText(label).width, 200) + 40;
-      ctx.fillStyle = 'rgba(0,0,0,0.6)';
-      ctx.beginPath(); ctx.roundRect(q.x + q.w / 2 - w / 2, q.y + q.h / 2 - 40, w, 80, 12); ctx.fill();
-      ctx.fillStyle = '#ffd36b';
-      ctx.fillText(label, q.x + q.w / 2, q.y + q.h / 2 - 12);
-      ctx.font = '20px system-ui';
-      ctx.fillStyle = 'rgba(255,255,255,0.85)';
-      ctx.fillText(sub, q.x + q.w / 2, q.y + q.h / 2 + 20);
-    }
   }
 
   private drawSelection(time: number) {

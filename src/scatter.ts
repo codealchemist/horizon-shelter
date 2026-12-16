@@ -34,7 +34,7 @@ export const MAX_SLOPE = 0.45;
 
 /** Area scattered, in game coordinates: the playable map (and regions shown) and the ground the camera sees around it. */
 function area() {
-  const rects = [{ x: 0, y: 0, w: WORLD.w, h: WORLD.h }, ...groundRegions().map(({ r }) => regionRect(r))];
+  const rects = [{ x: 0, y: 0, w: WORLD.w, h: WORLD.h }, ...groundRegions().map(regionRect)];
   return {
     x0: Math.min(...rects.map((q) => q.x)) - 420, x1: Math.max(...rects.map((q) => q.x + q.w)) + 420,
     y0: Math.min(...rects.map((q) => q.y)) - 420, y1: Math.max(...rects.map((q) => q.y + q.h)) + 300,
@@ -72,8 +72,6 @@ function rng(seed: number) {
 export function nearestPlot(x: number, y: number) {
   let d = Infinity;
   for (const p of PLOTS) d = Math.min(d, Math.hypot(p.x - x, p.y - y));
-  // offered regions' plots too: they stay clear for when the land is claimed
-  for (const { r, claimed } of groundRegions()) if (!claimed) for (const p of r.plots) d = Math.min(d, Math.hypot(p.x - x, p.y - y));
   return d;
 }
 
@@ -97,13 +95,13 @@ const NEAR: Partial<Record<Feature['kind'], Table>> = {
 };
 
 function zone(x: number, y: number, plot: number, river: number): Table {
-  const reg = groundRegions().find(({ r }) => { const q = regionRect(r); return x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h; });
+  const reg = groundRegions().find((r) => { const q = regionRect(r); return x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h; });
   if (reg) {
-    for (const f of reg.r.features) {
+    for (const f of reg.features) {
       const d = Math.hypot(x - f.x, y - f.y);
-      if (d < f.r * (f.kind === 'lake' ? 1.4 : 2)) return NEAR[f.kind] ?? REGION_FILL[reg.r.climate];
+      if (d < f.r * (f.kind === 'lake' ? 1.4 : 2)) return NEAR[f.kind] ?? REGION_FILL[reg.climate];
     }
-    return REGION_FILL[reg.r.climate] ?? REGION_FILL.perimeter;
+    return REGION_FILL[reg.climate] ?? REGION_FILL.perimeter;
   }
   const inside = x > 0 && x < WORLD.w && y > 0 && y < WORLD.h;
   if (!inside) return DESERT;
@@ -125,7 +123,7 @@ export function scatterProps(seed = 1): PropSpot[] {
       const x = gx + r() * CELL, y = gy + r() * CELL;
       const roll = r(), rot = r() * Math.PI * 2, sc = 0.8 + r() * 0.5;
       const plot = nearestPlot(x, y);
-      const inRegion = regs.some(({ r: g }) => { const q = regionRect(g); return x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h; });
+      const inRegion = regs.some((g) => { const q = regionRect(g); return x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h; });
       const river = inRegion ? Infinity : Math.abs(y - riverY(x));
       if (plot < PLOT_CLEAR || river < RIVER_CLEAR || slopeAt(x, y) > MAX_SLOPE || underWater(x, y)) continue;
       let acc = 0;
@@ -139,13 +137,13 @@ export function scatterProps(seed = 1): PropSpot[] {
       out.push({ kind, x, y, h: h - 0.5, rot, scale: sc });
     }
   }
-  for (const { r: g } of regs) out.push(...featureProps(g));
+  for (const g of regs) out.push(...featureProps(g));
   return out;
 }
 
 /** Inside a lake's water. */
 function underWater(x: number, y: number) {
-  for (const { r } of groundRegions()) for (const f of r.features) {
+  for (const r of groundRegions()) for (const f of r.features) {
     if (f.kind === 'lake' && Math.hypot(x - f.x, y - f.y) < f.r * 1.15 && heightAt(x, y) < lakeLevel(r) + 1) return true;
   }
   return false;

@@ -29,6 +29,9 @@ import { loadBuildingModels, loadPieceModels } from './buildingModels';
 
 export type Quality = 'high' | 'low';
 
+/** Seconds the overview camera takes to fly to another area (World3D.flyTo). */
+const FLIGHT_SEC = 1.1;
+
 interface Entry { b: Building; model: Model; scaffold: THREE.Group | null; root: THREE.Group; smokeT: number; tilt: number }
 interface Holo { sector: SectorId; fence: THREE.Mesh; mat: THREE.ShaderMaterial; outline: Line2; region?: string }
 
@@ -119,10 +122,13 @@ export class World3D {
   private ready = false;
 
   onSectorTap: (sector: SectorId, x: number, y: number) => void = () => {};
-  /** A tap on an offered region in the overview. */
-  onRegionTap: (id: string) => void = () => {};
-  /** The land shown (starting map, claimed and offered regions): the camera frames it, the ground covers it. */
+  /** The land that exists (starting map and claimed regions): the ground covers it. Offered land is not drawn. */
   private land = { x: 0, y: 0, w: WORLD.w, h: WORLD.h };
+  /** What the overview frames: the starting land ('home') or one claimed region (by id). See flyTo. */
+  focusId = 'home';
+  private focus = { x: 0, y: 0, w: WORLD.w, h: WORLD.h };
+  /** A camera move between two framings, eased over FLIGHT_SEC. */
+  private flight: { from: THREE.Vector3; to: THREE.Vector3; t: number } | null = null;
   private landKey = '';
   private terrain: THREE.Mesh;
   private scenery: THREE.Group | null = null;
@@ -326,6 +332,7 @@ export class World3D {
 
   /** Frame the city: the closest camera that fits it below the band of sky, with its front edge near the bottom of the screen. */
   fitCamera() {
+    this.flight = null;
     const { pitch, yaw, sky } = this.camCfg;
     // While the map is open the overview only shows in the corner preview, so it is framed for the preview's shape.
     const pip = this.pip?.canvas;
@@ -390,8 +397,23 @@ export class World3D {
 
   /** The land to frame, in scene coordinates; `front` (Graphics) trims the near edge as it does on the starting map. */
   private frame() {
-    const L = this.land;
-    return { x0: L.x - OX, x1: L.x + L.w - OX, z0: L.y - OZ, z1: L.y + L.h - OZ - (WORLD.h - this.camCfg.front) };
+    const L = this.focus;
+    const trim = this.focusId === 'home' ? WORLD.h - this.camCfg.front : 0;
+    return { x0: L.x - OX, x1: L.x + L.w - OX, z0: L.y - OZ, z1: L.y + L.h - OZ - trim };
+  }
+
+  /**
+   * Frame the starting land ('home') or a claimed region in the overview, flying the camera there. The ground,
+   * buildings and props everywhere else stay as they are; only the camera moves.
+   */
+  flyTo(id: string, rect: { x: number; y: number; w: number; h: number }) {
+    const from = this.camBase.clone();
+    this.focusId = id;
+    this.focus = rect;
+    this.fitCamera();
+    this.flight = { from, to: this.camBase.clone(), t: 0 };
+    this.camBase.copy(from);
+    this.aimCamera();
   }
 
   private rectLoop(r: { x: number; y: number; w: number; h: number }, inset: number, lift: number) {
@@ -507,10 +529,8 @@ export class World3D {
       }
       const x = p.x + OX, y = p.z + OZ;
       const inBox = (q: { x: number; y: number; w: number; h: number }) => x >= q.x && y >= q.y && x <= q.x + q.w && y <= q.y + q.h;
-      const offered = LAND.frontier.find((r) => inBox(regionRect(r)));
-      if (offered) return { x, y, sector: offered.climate, offered: offered.id };
       if (!inBox({ x: 0, y: 0, w: WORLD.w, h: WORLD.h }) && !LAND.regions.some((r) => inBox(regionRect(r)))) return null;
-      return { x, y, sector: sectorAt(x, y), offered: null as string | null };
+      return { x, y, sector: sectorAt(x, y) };
     };
     let down: { x: number; y: number } | null = null;
     this.canvas.addEventListener('pointerdown', (e) => (down = { x: e.clientX, y: e.clientY }));
@@ -525,8 +545,7 @@ export class World3D {
       if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) { down = null; return; }
       down = null;
       const hit = pick(e);
-      if (hit?.offered) this.onRegionTap(hit.offered);
-      else if (hit) this.onSectorTap(hit.sector, hit.x, hit.y);
+      if (hit) this.onSectorTap(hit.sector, hit.x, hit.y);
     });
   }
 
@@ -566,7 +585,16 @@ export class World3D {
       lines.forEach((l, wing) => (l.visible = this.hover === sec || (this.highlight?.sector === sec && this.highlight.wing === wing)));
     }
 
-    // camera: gentle idle drift + shake
+    // camera: a flight between framings, then gentle idle drift + shake
+    if (this.flight && dt > 0) {
+      const f = this.flight;
+      f.t = Math.min(1, f.t + dt / FLIGHT_SEC);
+      const e = f.t * f.t * (3 - 2 * f.t);
+      // arc up a little on the way, so the camera rises over the land between
+      this.camBase.lerpVectors(f.from, f.to, e).setY(this.camBase.y + Math.sin(Math.PI * e) * f.from.distanceTo(f.to) * 0.15);
+      this.aimCamera();
+      if (f.t >= 1) { this.camBase.copy(f.to); this.aimCamera(); this.flight = null; }
+    }
     const sh = this.fx.shake;
     const shake = sh > 0 && dt > 0 ? new THREE.Vector3((Math.random() - 0.5) * 16 * sh, (Math.random() - 0.5) * 10 * sh, 0) : new THREE.Vector3();
     this.camera.position.copy(this.camBase).add(shake);
@@ -994,16 +1022,15 @@ export class World3D {
   // ── New land ──────────────────────────────────────────────────────────────
 
   private placeRegionLabel(s: GameState, id: string, el: HTMLElement, box: DOMRect) {
-    const reg = s.regions.find((x) => x.id === id) ?? s.frontier.find((x) => x.id === id);
+    const reg = s.regions.find((x) => x.id === id);
     if (!reg) { el.style.display = 'none'; return; }
     const q = regionRect(reg);
     const x = q.x + q.w / 2, y = q.y + q.h * 0.8;
     const p = new THREE.Vector3(x - OX, heightAt(x, y) + 8, y - OZ).project(this.camera);
     el.style.display = p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05 ? '' : 'none';
     el.style.transform = `translate(-50%, -50%) translate(${((p.x + 1) / 2) * box.width}px, ${((1 - p.y) / 2) * box.height}px)`;
-    const offered = !s.regions.includes(reg);
     const n = s.buildings.filter((b) => plotOf(b).region === id).length;
-    const text = offered ? `🧭 ${regionName(reg)}${s.claims > 0 ? ` · ${t('land.claim')}` : ''}` : `${regionName(reg)} · ${n}`;
+    const text = `${regionName(reg)} · ${n}`;
     if (el.dataset.text !== text) { el.dataset.text = text; el.innerHTML = iconize(text); }
   }
 
@@ -1023,12 +1050,15 @@ export class World3D {
    * vents, red threat fences and labels for the regions, and frame the camera on the new land.
    */
   private syncLand(s: GameState) {
-    const key = [...s.regions.map((r) => r.id), '|', ...s.frontier.map((r) => r.id)].join(',');
+    const key = s.regions.map((r) => r.id).join(',') || '-';
     if (key === this.landKey) return;
     const first = this.landKey === '';
     this.landKey = key;
-    this.land = landBounds(s);
-    if (!first || s.regions.length || s.frontier.length) {
+    this.land = landBounds(s, false);
+    // a loaded game may not have the focused region; a new game starts at home
+    const focused = s.regions.find((r) => r.id === this.focusId);
+    if (!focused) { this.focusId = 'home'; this.focus = { x: 0, y: 0, w: WORLD.w, h: WORLD.h }; }
+    if (!first || s.regions.length) {
       this.scene.remove(this.terrain);
       this.terrain.geometry.dispose();
       this.terrain = buildTerrain(this.land);
@@ -1048,7 +1078,7 @@ export class World3D {
     this.vents = [];
     const water = new THREE.MeshToonMaterial({ color: '#3f6f86', gradientMap: toonGradient(), transparent: true, opacity: 0.86 });
     const acid = new THREE.MeshBasicMaterial({ color: '#b8f04a', transparent: true, opacity: 0.85 });
-    for (const r of [...s.regions, ...s.frontier]) {
+    for (const r of s.regions) {
       for (const f of r.features) {
         if (f.kind === 'lake') {
           const m = new THREE.Mesh(new THREE.CircleGeometry(f.r * 1.12, 40).rotateX(-Math.PI / 2), water);
@@ -1073,18 +1103,15 @@ export class World3D {
     this.holos = this.holos.filter((x) => !x.region);
     for (const r of s.regions) this.addHolo(r.climate, regionRect(r), r.id);
     for (const [k, el] of this.labels) if (k.startsWith('r:')) { el.remove(); this.labels.delete(k); }
-    for (const r of [...s.regions, ...s.frontier]) this.addRegionLabel(r, s.frontier.includes(r));
+    for (const r of s.regions) this.addRegionLabel(r);
     this.seenHazards = s.hazards.length ? s.hazards[s.hazards.length - 1].at : 0;
     this.fitCamera();
   }
 
-  private addRegionLabel(r: Region, offered: boolean) {
+  private addRegionLabel(r: Region) {
     const el = document.createElement('button');
-    el.className = `sector-label${offered ? ' offered' : ''}`;
-    el.addEventListener('click', () => {
-      if (offered) this.onRegionTap(r.id);
-      else { const q = regionRect(r); this.onSectorTap(r.climate, q.x + q.w / 2, q.y + q.h / 2); }
-    });
+    el.className = 'sector-label';
+    el.addEventListener('click', () => { const q = regionRect(r); this.onSectorTap(r.climate, q.x + q.w / 2, q.y + q.h / 2); });
     this.labelLayer.appendChild(el);
     this.labels.set(`r:${r.id}`, el);
   }

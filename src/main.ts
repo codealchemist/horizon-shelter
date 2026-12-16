@@ -1,6 +1,8 @@
 import './style.css';
 import { runBots } from './bots';
-import { getLang, setLang } from './i18n';
+import { getLang, setLang, t } from './i18n';
+import { iconize } from './icons';
+import { HOME, Minimap } from './minimap';
 import { Renderer } from './render';
 import { AUTOSAVE, saveSlot } from './save';
 import { activeEvents, advanceClock, tick } from './sim';
@@ -16,6 +18,7 @@ let running = false;
 let lastWave = 1;
 const theme = loadTheme();
 const renderer = new Renderer(document.getElementById('map') as HTMLCanvasElement, theme);
+const minimap = new Minimap(document.querySelector('#minimap canvas') as HTMLCanvasElement);
 
 const ui = new UI(
   () => state,
@@ -34,6 +37,7 @@ const ui = new UI(
     running = true;
   },
 );
+minimap.onOffer = (id) => ui.openOffer(id);
 
 // The 3D world: the overview, and the map under the information canvas (render.ts).
 let world: World3D | null = null;
@@ -51,8 +55,9 @@ import('./three/world')
     world.setAngle(theme.view.angle);
     world.setCameraMove({ zoom: theme.view.zoom, side: theme.view.side, forward: theme.view.forward, height: theme.view.height });
     world.onSectorTap = (sector, x, y) => ui.openSector(sector, x, y);
-    world.onRegionTap = (id) => ui.openOffer(id);
     ui.capture = (w, h) => world!.capture(w, h);
+    minimap.onFocus = (id, rect) => world?.flyTo(id, rect);
+    ui.onHome = () => world?.flyTo('home', HOME);
     world.setPreview(document.getElementById('pip') as HTMLCanvasElement);
     renderer.people = world.peopleSpots;
     ui.onQuality = (q) => world?.setQuality(q);
@@ -115,6 +120,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 
 let lastFrame = performance.now();
 let uiAccum = 0;
+let miniAccum = 0;
 let wasStriking = false;
 function frame(now: number) {
   const realDt = Math.min(0.1, (now - lastFrame) / 1000);
@@ -134,7 +140,7 @@ function frame(now: number) {
   if (striking && !wasStriking && theme.view.autoOverview) ui.setView('overview');
   wasStriking = striking;
   const onMap = ui.view === 'map';
-  renderer.bounds = landBounds(state);
+  renderer.bounds = landBounds(state, false);
   if (world) {
     if (onMap) renderer.clampCam(); // the 3D map follows the map camera: settle it first
     world.highlight = onMap ? renderer.area : null;
@@ -144,6 +150,17 @@ function frame(now: number) {
   }
   // after the world, so markers sit on where people are drawn this frame
   if (onMap) renderer.draw(state, dt);
+  // the minimap, in the overview only, a few times a second (it is small and low-res)
+  miniAccum += realDt;
+  if (!onMap && miniAccum >= 0.1) {
+    miniAccum = 0;
+    const focus = world?.focusId ?? 'home';
+    minimap.draw(state, focus, ui.offer, now / 1000);
+    const home = document.getElementById('minimap-home')!;
+    home.hidden = focus === 'home';
+    const label = `🏠 ${t('minimap.home')}`;
+    if (home.dataset.label !== label) { home.dataset.label = label; home.innerHTML = iconize(label); }
+  }
   uiAccum += realDt;
   if (uiAccum >= 0.2) { uiAccum = 0; ui.update(); }
   requestAnimationFrame(frame);

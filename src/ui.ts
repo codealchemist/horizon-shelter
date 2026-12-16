@@ -99,7 +99,6 @@ export class UI {
       this.offer = null;
       if (plot) { this.setTab('build'); this.drawer(true); }
     };
-    renderer.onTapRegion = (id) => this.openOffer(id);
     const drawerBtn = document.getElementById('drawer-btn')!;
     drawerBtn.innerHTML = ic('layout-sidebar-right');
     this.renderRotate();
@@ -344,11 +343,9 @@ export class UI {
           if (reg) this.openArea({ sector: reg.climate, wing: -1, region: reg.id });
         }
         break;
-      case 'landlook': {
-        const reg = s.frontier.find((r) => r.id === arg);
-        if (reg) { this.offer = arg; this.openArea({ sector: reg.climate, wing: -1, region: reg.id }); }
-        break;
-      }
+      // offered land is not drawn: show where it is on the overview's minimap, where its box glows
+      case 'landlook': if (s.frontier.some((r) => r.id === arg)) { this.offer = arg; this.setView('overview'); this.drawer(false); } break;
+      case 'home': this.onHome(); break;
       case 'land': this.openOffer(arg || s.frontier[0]?.id || ''); break;
       case 'reinforce': this.reinforced = !this.reinforced; break;
       case 'quality': this.theme.view.quality = arg as 'high' | 'low'; saveTheme(this.theme); this.onQuality(this.theme.view.quality); this.graphicsDirty = true; break;
@@ -450,6 +447,8 @@ export class UI {
   }
 
   /** Dev build only: write the current Graphics settings to src/theme.defaults.json as the game's defaults. */
+  /** Set by main once the 3D world is up: fly the overview back to the starting land. */
+  onHome: () => void = () => {};
   /** Set by main once the 3D world is up: the overview at a fixed size (for the share images). */
   capture: ((w: number, h: number) => HTMLCanvasElement) | null = null;
 

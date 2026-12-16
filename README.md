@@ -47,6 +47,7 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/theme.ts` | Graphics and Dev theme (building colours, layers, camera), persisted to localStorage; defaults are the built-in values plus `src/theme.defaults.json` |
 | `vite.config.ts` | Dev server: `POST /__dev/theme-defaults` writes `src/theme.defaults.json` (Dev → Save as game defaults); `POST /__dev/share-image` writes the share images. Build: fills in the site address for the preview tags and writes `dist/sw.js` |
 | `src/sw.js` | Service worker template (offline play of the installed game); the build fills in its version and file list |
+| `src/minimap.ts` | The overview's minimap: all the land at low resolution (starting land by sector, claimed regions with features and buildings, offered regions dashed); taps fly the overview to an area or show an offered region's card |
 | `src/poster.ts` | Dev build only: the share images (link preview with the title, install screenshot) from the overview |
 | `src/ui.ts` | `UI` class: HUD, forecast, view bar, menu (saves), modal state, click dispatch (`data-act` switch), theme editing |
 | `src/ui/helpers.ts` | Shared HTML helpers (`mxFrame`, `stackBar`, `meter`, `sparkline`, `miniBars`, `chip`, `tabsRow`, `filterRow`, `insight`, `ruleCards`, `trendDelta`, `pStatus`…) and the `InfoCtx` panels receive |

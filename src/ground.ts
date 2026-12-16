@@ -49,10 +49,10 @@ function hillMask(x: number, y: number) {
 
 // ── New land ────────────────────────────────────────────────────────────────
 
-/** Regions shown on the map (claimed and offered), set by state.applyRegions. */
-let REG: { r: Region; claimed: boolean }[] = [];
-export function setGroundRegions(claimed: Region[], offered: Region[]) {
-  REG = [...claimed.map((r) => ({ r, claimed: true })), ...offered.map((r) => ({ r, claimed: false }))];
+/** Claimed regions: the only new land that exists in the world (offered land is not drawn). Set by state.applyRegions. */
+let REG: Region[] = [];
+export function setGroundRegions(claimed: Region[]) {
+  REG = claimed;
 }
 export const groundRegions = () => REG;
 
@@ -93,7 +93,7 @@ export function heightAt(x: number, y: number): number {
   const h0 = baseHeightAt(x, y);
   if (!REG.length) return h0;
   let acc = 0, w = 0;
-  for (const { r } of REG) {
+  for (const r of REG) {
     const q = { x: r.gx * CELL.w, y: r.gy * CELL.h };
     const inside = Math.min(x - q.x, q.x + CELL.w - x, y - q.y, q.y + CELL.h - y);
     if (inside < -45) continue;
