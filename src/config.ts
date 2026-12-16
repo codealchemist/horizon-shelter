@@ -249,6 +249,45 @@ export const PLOT_GRID: Record<SectorId, [number, number][]> = {
   lowlands: [[5, 2]],
 };
 
+// ── New land: regions, terrain hazards and rewards ──────────────────────────
+/**
+ * The map grows in regions of `cell` size on a grid: the starting map covers cells (0..1, 0..1). Each region has
+ * 16 plots on a 5×4 lattice; the other 4 lattice spots hold its terrain features (mountains, lakes, acid geysers,
+ * boulder fields, ruins). `offered` frontier regions wait to be claimed; one claim is earned after each wave.
+ */
+export const REGIONS = {
+  cell: { w: 750, h: 525 },
+  cols: 5, rows: 4,
+  plots: 16,
+  offered: 3,
+  /** Slot numbers of region plots start here (each region takes the next 16). */
+  slotBase: 100,
+  /** How far from a feature's edge a plot gets its tag. */
+  acidReach: 150, rockfallReach: 95, oreReach: 125, shoreReach: 75, salvageReach: 90,
+};
+/** Reinforced construction: costs more, has more HP, and stands up to acid and rockfalls. Required on acid plots. */
+export const REINFORCED = { costMult: 1.6, hpMult: 1.4 };
+/** Terrain hazards and rewards (see REGIONS for which plots they touch). */
+export const TERRAIN = {
+  /** Acid geysers erupt every `eruptionH` game hours (random in range) and splash the plots around them. */
+  eruptionH: [10, 18] as [number, number],
+  eruptionHp: 30,
+  /** Unstable mountains drop rocks every `rockfallH` hours on the plots at their foot. */
+  rockfallH: [12, 22] as [number, number],
+  rockfallHp: 45,
+  /** Damage left on a reinforced building: acid splash, rockfall. */
+  reinforcedAcid: 0.3,
+  reinforcedRock: 0.5,
+  /** Damage left on a building a working defense dome covers, from a rockfall. */
+  domeRock: 0.4,
+  /** Floods hit shore plots harder. */
+  shoreFlood: 1.5,
+  /** Rewards: extractors on ore plots, power plants on geothermal (acid) plots; salvage once per plot. */
+  oreExtractor: 0.4,
+  geothermalGenerator: 0.5,
+  salvage: 60,
+};
+
 // ── Robots, shelters, repairs, defenses ─────────────────────────────────────
 // The city's workforce is robots (still `Person` / `people` in code).
 

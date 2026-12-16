@@ -6,22 +6,35 @@
  */
 import { iconImage, IconName } from './icons';
 import { DisasterId, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, WORLD } from './config';
+import { PlotTag, regionRect } from './regions';
 import { t } from './i18n';
 import { activeEvents, energy, forecast } from './sim';
 import { defenseRadius, insideAt, repairStations, reservedAt } from './people';
 import {
-  Building, buildingAtPlot, emergencyRepair, flat, GameState, isActive, isBuilt, lacksCrew, lowBattery, occupants, places, Plot, plotAt, PLOTS, protection,
+  Building, buildingAtPlot, emergencyRepair, flat, GameState, isActive, isBuilt, LAND, lacksCrew, lowBattery, occupants, places, Plot, plotAt, PLOTS, protection,
+  sectorRects,
 } from './state';
+import { regionName } from './sim';
 import { Theme } from './theme';
 
-/** One area of the map: a sector, or one wing of the split Perimeter. */
-export interface Area { sector: SectorId; wing: number }
+/** One area of the map: a sector, one wing of the split Perimeter, or a region of new land (`region`, wing −1). */
+export interface Area { sector: SectorId; wing: number; region?: string }
 export const AREAS: Area[] = [
   { sector: 'north_ridge', wing: 0 }, { sector: 'perimeter', wing: 0 }, { sector: 'center', wing: 0 },
   { sector: 'perimeter', wing: 1 }, { sector: 'lowlands', wing: 0 },
 ];
-export const areaRect = (a: Area) => SECTOR_RECTS[a.sector][a.wing];
-export const areaKey = (a: Area) => `${a.sector}:${a.wing}`;
+/** The starting map's areas, then one per claimed region. */
+export const areaList = (): Area[] => [...AREAS, ...LAND.regions.map((r) => ({ sector: r.climate, wing: -1, region: r.id }))];
+const regionById = (id: string) => [...LAND.regions, ...LAND.frontier].find((r) => r.id === id);
+export const areaRect = (a: Area) => {
+  const r = a.region ? regionById(a.region) : undefined;
+  return r ? regionRect(r) : SECTOR_RECTS[a.sector][Math.max(0, a.wing)];
+};
+export const areaKey = (a: Area) => (a.region ? `r:${a.region}` : `${a.sector}:${a.wing}`);
+const TAG_IMG: Record<PlotTag, [IconName, string]> = {
+  acid: ['biohazard', '#b6f03c'], geothermal: ['flame', '#ff9a3c'], rockfall: ['mountain', '#e0b07a'], ore: ['diamond', '#8fd3ff'],
+  shore: ['ripple', '#6fc3ff'], salvage: ['package', '#ffd36b'],
+};
 export const inRect = (r: { x: number; y: number; w: number; h: number }, x: number, y: number) =>
   x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 
@@ -38,6 +51,10 @@ export class Renderer {
   /** A tap on the map: the person under it (if any, they win), else the plot. */
   /** A tap on the map: the plot under it, or null. Robots are not picked on the map. */
   onTap: (plot: Plot | null) => void = () => {};
+  /** A tap on an offered region (outside any plot). */
+  onTapRegion: (id: string) => void = () => {};
+  /** The land to frame when no area is open (the whole map grows with new regions). */
+  bounds = { x: 0, y: 0, w: WORLD.w, h: WORLD.h };
   /** When set, the map shows only this area and the camera stays inside it. */
   area: Area | null = null;
   /** Where the 3D world draws each person outside (map x and y, as x and z): markers and taps follow them. */
@@ -110,7 +127,7 @@ export class Renderer {
   /** Zoom that fits the current area (or the whole world) in the canvas. */
   private fitZoom() {
     const v = this.viewBox();
-    if (!this.area) return Math.min(v.W / WORLD.w, v.H / WORLD.h) * 0.96;
+    if (!this.area) return Math.min(v.W / this.bounds.w, v.H / this.bounds.h) * 0.96;
     const r = areaRect(this.area);
     return Math.min(3, Math.min((v.right - v.left) / r.w, (v.bottom - v.top) / r.h));
   }
@@ -120,7 +137,7 @@ export class Renderer {
     const v = this.viewBox();
     if (v.W < 2) return;
     this.cam.zoom = this.fitZoom();
-    const r = this.area ? areaRect(this.area) : { x: 0, y: 0, w: WORLD.w, h: WORLD.h };
+    const r = this.area ? areaRect(this.area) : this.bounds;
     // centre the area inside the free view box, not the whole canvas
     this.cam.x = r.x + r.w / 2 - ((v.left + v.right) / 2 - v.W / 2) / this.cam.zoom;
     this.cam.y = r.y + r.h / 2 - ((v.top + v.bottom) / 2 - v.H / 2) / this.cam.zoom;
@@ -221,7 +238,9 @@ export class Renderer {
         const h = PLOT_SIZE / 2;
         const p = PLOTS.find((pl) => Math.abs(pl.x - w.x) <= h && Math.abs(pl.y - w.y) <= h
           && (!this.area || inRect(areaRect(this.area), pl.x, pl.y))) ?? null;
-        this.onTap(p);
+        const offered = !p && LAND.frontier.find((r) => { const q = regionRect(r); return inRect(q, w.x, w.y); });
+        if (offered) this.onTapRegion(offered.id);
+        else this.onTap(p);
       }
       if (this.pointers.size === 0) this.drag = null;
       else if (this.pointers.size === 1) {
@@ -267,6 +286,7 @@ export class Renderer {
     }
 
     this.drawRisk(s, time);
+    this.drawFrontier(s, time);
     if (this.theme.layers.grid) this.drawPlots(s);
     this.drawPowerLines(s, time);
     if (this.theme.layers.coverage) this.drawCoverage(s);
@@ -291,7 +311,7 @@ export class Renderer {
     ctx.strokeStyle = `rgba(255,70,70,${a})`;
     ctx.fillStyle = `rgba(255,60,60,${a * 0.18})`;
     ctx.lineWidth = 8;
-    for (const sec of fc.riskSectors) for (const r of SECTOR_RECTS[sec]) {
+    for (const sec of fc.riskSectors) for (const r of sectorRects(sec)) {
       ctx.fillRect(r.x, r.y, r.w, r.h);
       ctx.strokeRect(r.x + 4, r.y + 4, r.w - 8, r.h - 8);
     }
@@ -310,11 +330,47 @@ export class Renderer {
     ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 4;
     for (const p of PLOTS) {
       if (s.buildings.some((b) => b.sector === p.sector && b.slotIndex === p.slotIndex)) continue;
+      ctx.strokeStyle = p.tags.includes('acid') ? 'rgba(182,240,60,0.8)' : 'rgba(255,255,255,0.6)';
       ctx.strokeRect(p.x - h, p.y - h, PLOT_SIZE, PLOT_SIZE);
-      ctx.fillText('+', p.x, p.y);
+      ctx.fillText('+', p.x, p.y - (p.tags.length ? 10 : 0));
+      // what the plot is like: one small icon per tag along its bottom edge
+      const sz = 20, gap = 3, w = p.tags.length * (sz + gap) - gap;
+      p.tags.forEach((tag, i) => {
+        const [name, color] = TAG_IMG[tag];
+        const img = iconImage(name, color);
+        if (img) ctx.drawImage(img, p.x - w / 2 + i * (sz + gap), p.y + h - sz - 8, sz, sz);
+      });
     }
     ctx.shadowBlur = 0;
     ctx.setLineDash([]);
+  }
+
+  /** Offered regions: a dashed outline with the name, tap to see it and claim it. */
+  private drawFrontier(s: GameState, time: number) {
+    const { ctx } = this;
+    const pulse = s.claims > 0 ? 0.55 + 0.35 * Math.sin(time * 3) : 0.45;
+    for (const r of LAND.frontier) {
+      const q = regionRect(r);
+      ctx.fillStyle = 'rgba(10,14,20,0.28)';
+      ctx.fillRect(q.x, q.y, q.w, q.h);
+      ctx.setLineDash([18, 12]);
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = `rgba(255,211,107,${pulse})`;
+      ctx.strokeRect(q.x + 8, q.y + 8, q.w - 16, q.h - 16);
+      ctx.setLineDash([]);
+      ctx.font = 'bold 30px system-ui';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const label = `${regionName(r)}`;
+      const sub = s.claims > 0 ? t('land.tapToClaim') : t('land.offered');
+      const w = Math.max(ctx.measureText(label).width, 200) + 40;
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.beginPath(); ctx.roundRect(q.x + q.w / 2 - w / 2, q.y + q.h / 2 - 40, w, 80, 12); ctx.fill();
+      ctx.fillStyle = '#ffd36b';
+      ctx.fillText(label, q.x + q.w / 2, q.y + q.h / 2 - 12);
+      ctx.font = '20px system-ui';
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.fillText(sub, q.x + q.w / 2, q.y + q.h / 2 + 20);
+    }
   }
 
   private drawSelection(time: number) {
@@ -332,11 +388,12 @@ export class Renderer {
     const { ctx } = this;
     ctx.font = 'bold 22px system-ui';
     ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-    const list = this.area ? [{ sec: this.area.sector, r: areaRect(this.area) }] : SECTORS.map((sec) => ({ sec, r: SECTOR_RECTS[sec][0] }));
-    for (const { sec, r } of list) {
+    const named = (a: Area) => (a.region ? regionName(regionById(a.region)!) : t(a.sector === 'perimeter' ? `area.perimeter.${a.wing}` : `area.${a.sector}`));
+    const list = this.area ? [{ label: named(this.area), r: areaRect(this.area) }]
+      : [...SECTORS.map((sec) => ({ label: t('s.' + sec), r: SECTOR_RECTS[sec][0] })), ...LAND.regions.map((g) => ({ label: regionName(g), r: regionRect(g) }))];
+    for (const { label: name, r } of list) {
       ctx.fillStyle = 'rgba(0,0,0,0.45)';
-      const a = this.area;
-      const label = (a ? t(a.sector === 'perimeter' ? `area.perimeter.${a.wing}` : `area.${a.sector}`) : t('s.' + sec)).toUpperCase();
+      const label = name.toUpperCase();
       const w = ctx.measureText(label).width;
       ctx.fillRect(r.x + 10, r.y + 8, w + 16, 30);
       ctx.fillStyle = 'rgba(255,255,255,0.85)';

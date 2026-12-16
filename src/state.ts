@@ -1,9 +1,11 @@
 import {
   BATTERY, BUILDINGS, BuildingType, CAPS, CLOCK, COOP, DISASTER_DEFS, DisasterId, DRONES, FACTORY, SEWER, WEAR, SHELTER, SHELTER_DEFAULT, PHASES, PhaseId, PLOT_GRID, SECTOR_RECTS, SECTORS, SectorId,
-  START, TechId, THREAT_PER_WAVE, waveDuration, WAVE_INTRO,
+  REGIONS, REINFORCED, START, WORLD, TechId, THREAT_PER_WAVE, waveDuration, WAVE_INTRO,
 } from './config';
+import { setGroundRegions } from './ground';
+import { frontierCells, generateRegion, PlotTag, Region, regionRect, regionSlot } from './regions';
 
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 export interface Building {
   uid: string;
@@ -29,6 +31,8 @@ export interface Building {
   make: number;
   /** Broken down: stops working until a crew repairs it (self-running buildings only). */
   defect: boolean;
+  /** Built with reinforced materials: more HP, stands up to acid and rockfalls (required on acid plots). */
+  reinforced: boolean;
   /** Emergency repair ordered during a strike: the crew works through it, exposed (cleared when the strike ends). */
   emergency: boolean;
 }
@@ -87,6 +91,9 @@ export interface Plot {
   slotIndex: number;
   x: number; // centre in world coords
   y: number;
+  /** Region id for plots on claimed land (none on the starting map), and what the plot is like there. */
+  region?: string;
+  tags: PlotTag[];
 }
 
 export interface LogEntry { t: number; wave: number; msg: string; kind: 'info' | 'good' | 'bad' | 'bot' }
@@ -195,8 +202,18 @@ export interface GameState {
   };
   /** Random defects: game time the current period ends, and when its defects strike. */
   defects: { periodEnd: number | null; queue: number[] };
+  /** New land: claimed regions, the regions offered to claim next, claims earned (one per wave), regions made so far. */
+  regions: Region[];
+  frontier: Region[];
+  claims: number;
+  regionSeq: number;
+  /** Plots (`sector:slot`) whose ruins were already salvaged. */
+  salvaged: string[];
+  /** Recent eruptions and rockfalls, for the 3D effects (not needed in saves). */
+  hazards: { kind: 'eruption' | 'rockfall'; x: number; y: number; at: number }[];
 }
 
+/** Every plot: the starting map's, then claimed regions' (see applyRegions). */
 export const PLOTS: Plot[] = buildPlots();
 
 function buildPlots(): Plot[] {
@@ -209,7 +226,7 @@ function buildPlots(): Plot[] {
       const gy = r.h / rows;
       for (let row = 0; row < rows; row++) {
         for (let col = 0; col < cols; col++) {
-          plots.push({ sector, slotIndex: slot++, x: r.x + gx * (col + 0.5), y: r.y + gy * (row + 0.5) + 12 });
+          plots.push({ sector, slotIndex: slot++, x: r.x + gx * (col + 0.5), y: r.y + gy * (row + 0.5) + 12, tags: [] });
         }
       }
     });
@@ -226,6 +243,10 @@ export function plotOf(b: Building): Plot {
 }
 
 export function sectorAt(x: number, y: number): SectorId {
+  for (const r of LAND.regions) {
+    const q = regionRect(r);
+    if (x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h) return r.climate;
+  }
   for (const s of SECTORS) {
     for (const r of SECTOR_RECTS[s]) if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return s;
   }
@@ -267,7 +288,10 @@ export function createState(playersCount: number, botAllies = true): GameState {
     time: 0, popTimer: 0, botTimer: 0, uidSeq: 0, personSeq: 0, log: [], manualImpact: null,
     drones: { deliveries: 0, nextAt: null, landedAt: null, last: null },
     defects: { periodEnd: null, queue: [] },
+    regions: [], frontier: [], claims: 0, regionSeq: 0, salvaged: [], hazards: [],
   };
+  refillFrontier(s);
+  applyRegions(s);
   const main = newBuilding('b_shelter', 'main_shelter', 'center', 1, 0);
   main.progress = 1;
   main.spares = BATTERY.spareMain;
@@ -284,9 +308,65 @@ export function newBuilding(uid: string, type: BuildingType, sector: SectorId, s
   const def = BUILDINGS[type];
   return {
     uid, type, sector, slotIndex: slot, hp: def.maxHp, maxHp: def.maxHp, progress: 0, workers: 0, present: 0,
-    repairing: false, builtBy: by, output: 0, spares: 0, charging: [], make: -1, defect: false, emergency: false,
+    repairing: false, builtBy: by, output: 0, spares: 0, charging: [], make: -1, defect: false, emergency: false, reinforced: false,
   };
 }
+
+// ── New land ────────────────────────────────────────────────────────────────
+
+/** The land the current game uses, for code that has no state at hand (plots, areas, ground height). */
+export const LAND: { regions: Region[]; frontier: Region[] } = { regions: [], frontier: [] };
+
+/** Point the plots, areas and ground at this game's regions. Call after creating or loading a game, and after a claim. */
+export function applyRegions(s: GameState) {
+  LAND.regions = s.regions;
+  LAND.frontier = s.frontier;
+  PLOTS.length = 0;
+  PLOTS.push(...buildPlots());
+  for (const r of s.regions) {
+    r.plots.forEach((p, i) => PLOTS.push({ sector: r.climate, slotIndex: regionSlot(r, i), x: p.x, y: p.y, region: r.id, tags: p.tags }));
+  }
+  setGroundRegions(s.regions, s.frontier);
+}
+
+/** Offer new regions next to the land until `REGIONS.offered` wait to be claimed. */
+export function refillFrontier(s: GameState) {
+  while (s.frontier.length < REGIONS.offered) {
+    const cells = frontierCells(s.regions, s.frontier);
+    if (!cells.length) return;
+    const [gx, gy] = cells[Math.floor(Math.random() * cells.length)];
+    s.frontier.push(generateRegion(++s.regionSeq, gx, gy, Math.floor(Math.random() * 2 ** 31)));
+  }
+}
+
+/** Claim an offered region (uses one claim). Its plots open for building; its hazards start their clocks. */
+export function claimRegion(s: GameState, id: string): Region | null {
+  const r = s.frontier.find((x) => x.id === id);
+  if (!r || s.claims <= 0) return null;
+  s.claims--;
+  s.frontier = s.frontier.filter((x) => x !== r);
+  s.regions.push(r);
+  applyRegions(s);
+  return r;
+}
+
+/** Map rectangles of an area: its part of the starting map, and the claimed regions that share its climate. */
+export const sectorRects = (sector: SectorId) => [...SECTOR_RECTS[sector], ...LAND.regions.filter((r) => r.climate === sector).map(regionRect)];
+
+/** The region a plot belongs to, if it is on claimed land. */
+export const regionOf = (s: GameState, p: Plot) => (p.region ? s.regions.find((r) => r.id === p.region) : undefined);
+
+/** The map area to frame: the starting map plus claimed (and, with `offered`, offered) regions. */
+export function landBounds(s: GameState, offered = true) {
+  const rects = [{ x: 0, y: 0, w: WORLD.w, h: WORLD.h }, ...s.regions.map(regionRect), ...(offered ? s.frontier.map(regionRect) : [])];
+  const x0 = Math.min(...rects.map((r) => r.x)), y0 = Math.min(...rects.map((r) => r.y));
+  const x1 = Math.max(...rects.map((r) => r.x + r.w)), y1 = Math.max(...rects.map((r) => r.y + r.h));
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/** Build cost on a plot: reinforced construction costs more. */
+export const plotBuildCost = (s: GameState, type: BuildingType, reinforced: boolean) =>
+  Math.ceil(buildCost(s, type) * (reinforced ? REINFORCED.costMult : 1));
 
 /** Add a robot standing at (x, y), by default next to the Main Shelter, fully charged. */
 export function addPerson(s: GameState, at?: { x: number; y: number }): Person {

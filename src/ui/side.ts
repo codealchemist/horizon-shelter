@@ -1,11 +1,12 @@
-import { BATTERY, BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PEOPLE, REPAIR, SectorId, TECHS, TechId, WEAR } from '../config';
+import { BATTERY, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PEOPLE, REPAIR, SectorId, TECHS, TechId, WEAR } from '../config';
 import { t } from '../i18n';
 import { chargePlugs, chargersAt, defenseRadius, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, reservedAt, workerCap } from '../people';
 import { eventNames } from '../report';
-import { canBuild, energy, repairCost, techAvailable, underStrike } from '../sim';
+import { canBuild, energy, needsReinforced, regionName, repairCost, techAvailable, underStrike } from '../sim';
+import { landPanel, tagLines } from './land';
 import {
-  batteryStock, Building, buildCost, buildingAtPlot, flat, GameState, hasTech, lacksCrew, idleWorkers, isBuilt, lowBattery, occupants,
-  operational, padOf, padOpen, Person, places, protection, robotCost, standing, totalPlaces,
+  batteryStock, Building, buildingAtPlot, flat, GameState, hasTech, lacksCrew, idleWorkers, isBuilt, lowBattery, occupants,
+  operational, padOf, padOpen, Person, places, plotAt, plotBuildCost, protection, regionOf, robotCost, standing, totalPlaces,
 } from '../state';
 import { Theme } from '../theme';
 import { bLabel, chip, energyBar, esc, fmt, hrs, pStatus, r0, STATUS_COLOR, STATUS_ICON } from './helpers';
@@ -86,12 +87,22 @@ export function personPanel(s: GameState, p: Person): string {
     <p class="muted small">${t('ps.hint')}</p>`;
 }
 
-export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: number | null = null): string {
+/** Build-panel options kept on the UI: build reinforced, and the offered region tapped on the map. */
+export interface LandOpts { reinforced: boolean; offer: string | null }
+
+/** Where a plot is: its area, or its region's name, and its number there. */
+function plotTitle(s: GameState, sel: NonNullable<Selection>): string {
+  const p = plotAt(sel.sector, sel.slot);
+  const reg = p && regionOf(s, p);
+  return reg ? `${regionName(reg)} · #${reg.plots.findIndex((q) => q.x === p!.x && q.y === p!.y) + 1}` : `${t('s.' + sel.sector)} · #${sel.slot + 1}`;
+}
+
+export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: number | null = null, land: LandOpts = { reinforced: false, offer: null }): string {
   const picked = person !== null ? s.people.find((p) => p.id === person) : undefined;
   if (picked) return personPanel(s, picked);
   if (!sel) {
     const en = energy(s);
-    return `<p class="muted">${t('selectPlot')}</p>
+    return `${land.offer || s.claims > 0 ? landPanel(s, land.offer) : ''}<p class="muted">${t('selectPlot')}</p>
       <div class="stats">
         <div>${t('energy')}: ${r0(en.generated)} / ${r0(en.consumed)} ${en.ratio < 1 ? `<span class="bad">· ${t('powerLow')} (${Math.round(en.ratio * 100)}%)</span>` : ''}</div>
         <div>${t('population')}: ${s.people.length} (${idleWorkers(s)} ${t('idleWorkers')})</div>
@@ -100,23 +111,32 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
         <div>✈ ${droneLine(s)}</div>
         <div>${t('maxWave')}: ${s.metrics.maxWave} · ${t('collapses')}: ${s.metrics.collapses} · ${t('mitigated')}: ${r0(s.metrics.damageMitigated)}</div>
       </div>
-      <p class="muted small">${t('fatigueHint')}</p>`;
+      <p class="muted small">${t('fatigueHint')}</p>
+      ${!land.offer && s.claims === 0 && s.frontier.length ? landPanel(s, null) : ''}`;
   }
   const b = buildingAtPlot(s, sel.sector, sel.slot);
-  const head = `<div class="row between"><b>${t('s.' + sel.sector)} · #${sel.slot + 1}</b><button class="x" data-act="deselect">✕</button></div>`;
+  const head = `<div class="row between"><b>${plotTitle(s, sel)}</b><button class="x" data-act="deselect">✕</button></div>`;
   if (!b) {
+    const tags = plotAt(sel.sector, sel.slot)?.tags ?? [];
+    const forced = needsReinforced(sel.sector, sel.slot);
+    const reinf = forced || land.reinforced;
+    const toggle = `<div class="reinf ${forced ? 'forced' : ''}">
+      <button class="${reinf ? 'toggled' : ''}" data-act="reinforce" ${forced ? 'disabled' : ''}>🏰 ${t('reinf.build')}</button>
+      <span class="muted small">${forced ? t('reinf.forced') : t('reinf.hint').replace('{c}', String(Math.round((REINFORCED.costMult - 1) * 100))).replace('{h}', String(Math.round((REINFORCED.hpMult - 1) * 100)))}</span>
+    </div>`;
     // cheapest first
     const items = BUILDING_TYPES.filter((ty) => BUILDINGS[ty].buildable)
       .sort((a, b) => BUILDINGS[a].cost - BUILDINGS[b].cost).map((ty) => {
       const def = BUILDINGS[ty];
-      const bonus = SECTOR_BONUS[ty] === sel.sector ? '<span class="good">★</span>' : '';
-      return `<button class="bitem" data-act="build:${ty}" ${canBuild(s, ty) ? '' : 'disabled'}>
+      const bonus = SECTOR_BONUS[ty] === sel.sector || (ty === 'generator' && tags.includes('geothermal')) || (ty === 'extractor' && tags.includes('ore'))
+        ? '<span class="good">★</span>' : '';
+      return `<button class="bitem" data-act="build:${ty}" ${canBuild(s, ty, reinf) ? '' : 'disabled'}>
         <span class="dot" style="background:${theme.buildings[ty].color}"></span>
         <span class="name">${t('b.' + ty)} ${bonus}<small>${t('bd.' + ty)}</small></span>
-        <span class="meta">🧱${buildCost(s, ty)} · ⚡${def.energy > 0 ? '+' : ''}${def.energy} · ${def.buildTime}s${def.unique && s.buildings.some((x) => x.type === ty) ? ` · ${t('onlyOne')}` : ''}</span>
+        <span class="meta">🧱${plotBuildCost(s, ty, reinf)} · ⚡${def.energy > 0 ? '+' : ''}${def.energy} · ${def.buildTime}s${def.unique && s.buildings.some((x) => x.type === ty) ? ` · ${t('onlyOne')}` : ''}</span>
       </button>`;
     }).join('');
-    return `${head}<div class="muted">${t('emptyPlot')}</div><div class="blist">${items}</div>`;
+    return `${head}${tags.length ? `<div class="tags">${tagLines(tags)}</div>` : ''}<div class="muted">${t('emptyPlot')}</div>${toggle}<div class="blist">${items}</div>`;
   }
   const def = BUILDINGS[b.type];
   const built = isBuilt(b);
@@ -166,7 +186,7 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
   return `<div class="bcard">
     <header class="bc-head">
       <span class="bc-swatch" style="background:${theme.buildings[b.type].color}"></span>
-      <div class="bc-title"><b>${t('b.' + b.type)}</b><span class="muted small">${t('s.' + sel.sector)} · #${sel.slot + 1}</span></div>
+      <div class="bc-title"><b>${t('b.' + b.type)}${b.reinforced ? ` <span title="${t('reinf.on')}">🏰</span>` : ''}</b><span class="muted small">${plotTitle(s, sel)}</span></div>
       <button class="x" data-act="deselect">✕</button>
     </header>
     <div class="sbar thin bc-hp"><div style="width:${Math.max(0, hpPct) * 100}%;background:${hpPct < 0.35 ? 'var(--bad)' : hpPct < 0.75 ? 'var(--warn)' : 'var(--good)'}"></div></div>

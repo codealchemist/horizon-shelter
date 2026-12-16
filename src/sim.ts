@@ -1,6 +1,6 @@
 import {
   BATTERY, BUNKER, BUILDINGS, BuildingType, CLOCK, DEFECT_TYPES, DEFECTS, DISASTER_DEFS, DisasterId, FACTORY, IMPACT, INJURY, PEOPLE, PHASES, PRODUCTION,
-  SectorId, TECH_EFFECTS, TECHS, TechId, WARNING, waveDuration,
+  REGIONS, REINFORCED, SectorId, TECH_EFFECTS, TECHS, TechId, TERRAIN, WARNING, waveDuration,
 } from './config';
 import { t } from './i18n';
 import {
@@ -10,8 +10,9 @@ import { finalizeReport, startReport } from './report';
 import {
   activeEvents, addPerson, Building, buildCost, canWork, Person, buildingAtPlot, coopSpeed, emergencyRepair, eventsForWave, GameState, hasTech,
   hpEfficiency, hpFrac, isActive, isBuilt, log, materialCap, newBuilding, sewerGuard, operational, phaseAt, plotOf, protection, sectorAt, sheltered, standing,
-  robotCost, startPopulation, struckSectors, threat, totalPlaces,
+  robotCost, startPopulation, struckSectors, threat, totalPlaces, applyRegions, claimRegion, plotAt, plotBuildCost, refillFrontier,
 } from './state';
+import type { Region } from './regions';
 
 export { activeEvents };
 
@@ -38,6 +39,7 @@ export function energy(s: GameState): EnergyInfo {
       if (!isActive(b)) continue; // broken down
       let out = def.energy;
       if (b.sector === 'north_ridge') out *= 1 + PRODUCTION.northRidgeGenDetBonus;
+      if (plotOf(b).tags.includes('geothermal')) out *= 1 + TERRAIN.geothermalGenerator;
       if (hasTech(s, 'pwr_1')) out *= 1 + TECH_EFFECTS.pwr1GeneratorBonus;
       out *= hpEfficiency(b);
       out *= 1 - penalty;
@@ -109,15 +111,25 @@ const crewFactor = (output: number) => (output <= 0 ? 0 : output < 1 ? output : 
 
 // ── Player actions ──────────────────────────────────────────────────────────
 
-export function canBuild(s: GameState, type: BuildingType): boolean {
+export function canBuild(s: GameState, type: BuildingType, reinforced = false): boolean {
   if (BUILDINGS[type].unique && s.buildings.some((b) => b.type === type)) return false;
-  return BUILDINGS[type].buildable && s.resources.materials >= buildCost(s, type);
+  return BUILDINGS[type].buildable && s.resources.materials >= plotBuildCost(s, type, reinforced);
 }
 
-export function build(s: GameState, type: BuildingType, sector: SectorId, slot: number, by = 0): Building | null {
-  if (!canBuild(s, type) || buildingAtPlot(s, sector, slot)) return null;
-  s.resources.materials -= buildCost(s, type);
+/** Plots by acid geysers take only reinforced buildings. */
+export const needsReinforced = (sector: SectorId, slot: number) => !!plotAt(sector, slot)?.tags.includes('acid');
+
+/**
+ * Start a building on a plot. Reinforced construction costs more and gives more HP; it is required on acid plots
+ * (forced on there).
+ */
+export function build(s: GameState, type: BuildingType, sector: SectorId, slot: number, by = 0, reinforced = false): Building | null {
+  if (!plotAt(sector, slot)) return null;
+  reinforced ||= needsReinforced(sector, slot);
+  if (!canBuild(s, type, reinforced) || buildingAtPlot(s, sector, slot)) return null;
+  s.resources.materials -= plotBuildCost(s, type, reinforced);
   const b = newBuilding(`b_${++s.uidSeq}`, type, sector, slot, by);
+  if (reinforced) { b.reinforced = true; b.maxHp = Math.round(b.maxHp * REINFORCED.hpMult); b.hp = b.maxHp; }
   s.buildings.push(b);
   for (let i = 0; i < PEOPLE.autoAssignOnBuild; i++) assignJob(s, b);
   return b;
@@ -194,6 +206,70 @@ export function startWave(s: GameState, n: number) {
   s.coverOrderedAt = s.cover ? 0 : null;
   s.metrics.maxWave = Math.max(s.metrics.maxWave, n);
   log(s, `${t('waveStart')} ${n}`, 'info');
+  if (n > 1) {
+    // a wave survived: one more region can be claimed, and new land is offered so three wait to be claimed
+    s.claims++;
+    refillFrontier(s);
+    applyRegions(s);
+    log(s, `🗺 ${t('land.claimEarned')}`, 'good');
+  }
+}
+
+// ── New land: claims, terrain hazards and salvage ────────────────────────────
+
+/** Claim an offered region: its 16 plots open for building. */
+export function claimLand(s: GameState, id: string, who = ''): boolean {
+  const r = claimRegion(s, id);
+  if (!r) return false;
+  log(s, `${who}🗺 ${t('land.claimed')}: ${regionName(r)}`, 'good');
+  return true;
+}
+
+/** A region's name in the current language. */
+export const regionName = (r: Region) => t('rg.name').replace('{a}', t('rg.a.' + r.name[0])).replace('{n}', t('rg.n.' + r.name[1]));
+
+/** Ruins next to the plot: the first building finished there salvages materials from them, once. */
+function salvage(s: GameState, b: Building) {
+  const pl = plotOf(b);
+  const key = `${pl.sector}:${pl.slotIndex}`;
+  if (!pl.tags.includes('salvage') || s.salvaged.includes(key)) return;
+  s.salvaged.push(key);
+  const got = Math.min(TERRAIN.salvage, materialCap(s) - s.resources.materials);
+  s.resources.materials += Math.max(0, got);
+  log(s, `📦 ${t('land.salvaged').replace('{n}', String(Math.round(Math.max(0, got))))}`, 'good');
+}
+
+const randIn = ([a, b]: [number, number]) => a + Math.random() * (b - a);
+
+/**
+ * On claimed land, acid geysers erupt and unstable mountains drop rocks every so often. Each hits the buildings on
+ * the plots around it: reinforced buildings take less; under a defense dome a rockfall does less.
+ */
+export function updateHazards(s: GameState) {
+  for (const r of s.regions) {
+    for (const f of r.features) {
+      if (f.kind !== 'geyser' && f.kind !== 'mountain') continue;
+      const acid = f.kind === 'geyser';
+      const every = acid ? TERRAIN.eruptionH : TERRAIN.rockfallH;
+      if (f.nextAt === null) { f.nextAt = s.time + randIn(every) * CLOCK.hourSec; continue; }
+      if (s.time < f.nextAt) continue;
+      f.nextAt = s.time + randIn(every) * CLOCK.hourSec;
+      const reach = acid ? REGIONS.acidReach : REGIONS.rockfallReach;
+      let hit = 0;
+      for (const b of s.buildings) {
+        const pl = plotOf(b);
+        if (pl.region !== r.id || Math.hypot(pl.x - f.x, pl.y - f.y) - f.r >= reach) continue;
+        let d = (acid ? TERRAIN.eruptionHp : TERRAIN.rockfallHp) * (0.7 + Math.random() * 0.6);
+        if (b.reinforced) d *= acid ? TERRAIN.reinforcedAcid : TERRAIN.reinforcedRock;
+        if (!acid && coverageAt(s, pl.x, pl.y, 1) > 0) d *= TERRAIN.domeRock;
+        b.hp = Math.max(0, b.hp - d);
+        hit++;
+      }
+      s.hazards.push({ kind: acid ? 'eruption' : 'rockfall', x: f.x, y: f.y, at: s.time });
+      if (s.hazards.length > 8) s.hazards.shift();
+      log(s, `${acid ? '☣' : '⛰'} ${t(acid ? 'land.eruption' : 'land.rockfall')}: ${regionName(r)}${hit ? ` · ${hit} ${t('land.hit')}` : ''}`, hit ? 'bad' : 'info');
+    }
+  }
 }
 
 export function skipPhase(s: GameState) {
@@ -260,6 +336,7 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
       let factor = factorAt(b.sector);
       if (factor <= 0) continue;
       if (def.vulnerable.includes(b.type)) factor *= 1.6;
+      if (flood && plotOf(b).tags.includes('shore')) factor *= TERRAIN.shoreFlood;
       if (!isBuilt(b)) factor *= 1.3;
       const pl = plotOf(b);
       const d0 = def.hpDamage * pulse * th * factor * (0.6 + Math.random() * 0.8);
@@ -499,6 +576,7 @@ function stepSim(s: GameState, dt: number) {
   updatePeople(s, dt, s.activeReport);
   updateDrones(s, activeEvents(s).length === 0);
   updateDefects(s);
+  updateHazards(s);
   syncBuildings(s);
   economy(s, dt);
 
@@ -519,7 +597,8 @@ export function materialRate(b: Building, crew: number, ratio: number): number {
   if (!isBuilt(b) || b.hp <= 0 || crew <= 0) return 0;
   const hpF = 0.4 + 0.6 * hpFrac(b);
   if (b.type === 'extractor') {
-    const bonus = b.sector === 'lowlands' ? 1 + PRODUCTION.lowlandsExtractorBonus : 1;
+    const bonus = (b.sector === 'lowlands' ? 1 + PRODUCTION.lowlandsExtractorBonus : 1)
+      * (plotOf(b).tags.includes('ore') ? 1 + TERRAIN.oreExtractor : 1);
     return crew * PRODUCTION.extractorPerWorker * bonus * ratio * hpF;
   }
   if (b.type === 'main_shelter') return crew * PRODUCTION.shelterScavengePerWorker * hpF;
@@ -561,6 +640,7 @@ function economy(s: GameState, dt: number) {
       if (b.progress >= 1) {
         log(s, `${t('b.' + b.type)} ${t('built')}`, b.builtBy ? 'bot' : 'good');
         if (b.type === 'charging_bay') b.spares += BATTERY.sparePerBay; // each bay adds a battery to the supply
+        salvage(s, b);
         trimCrew(s, b);
       }
     } else if (b.repairing && b.present > 0) {

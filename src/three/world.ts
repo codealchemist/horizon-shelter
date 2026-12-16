@@ -15,10 +15,14 @@ import { defenseRadius } from '../people';
 import { activeEvents, forecast } from '../sim';
 import {
   Building, emergencyRepair, GameState, hpFrac, isActive, isBuilt, sewerGuard, personColor, dronePose, flat, plotOf, sectorAt, struckSectors,
+  landBounds, LAND,
 } from '../state';
+import { lakeLevel, REGION_LEVEL } from '../ground';
+import { Region, regionRect } from '../regions';
+import { regionName } from '../sim';
 import { DisasterFX, glowSprite, glowTexture } from './fx';
 import { glow, LIGHT_OFF, makeCargo, makeDrone, makeModel, makeRubble, makeScaffold, Model, spinnersOf, PieceKind } from './models';
-import { buildClouds, buildMountains, buildSky, buildTerrain, heightAt, OX, OZ, padHeight } from './terrain';
+import { buildClouds, buildMountains, buildSky, buildTerrain, heightAt, OX, OZ, padHeight, toonGradient } from './terrain';
 import { loadScenery } from './scenery';
 import { Crowd } from './crowd';
 import { loadBuildingModels, loadPieceModels } from './buildingModels';
@@ -26,7 +30,7 @@ import { loadBuildingModels, loadPieceModels } from './buildingModels';
 export type Quality = 'high' | 'low';
 
 interface Entry { b: Building; model: Model; scaffold: THREE.Group | null; root: THREE.Group; smokeT: number; tilt: number }
-interface Holo { sector: SectorId; fence: THREE.Mesh; mat: THREE.ShaderMaterial; outline: Line2 }
+interface Holo { sector: SectorId; fence: THREE.Mesh; mat: THREE.ShaderMaterial; outline: Line2; region?: string }
 
 const DRONE_COLORS = ['#4ee1c1', '#ffb347', '#ff6b9d'];
 const MAX_PEOPLE = 220;
@@ -115,6 +119,20 @@ export class World3D {
   private ready = false;
 
   onSectorTap: (sector: SectorId, x: number, y: number) => void = () => {};
+  /** A tap on an offered region in the overview. */
+  onRegionTap: (id: string) => void = () => {};
+  /** The land shown (starting map, claimed and offered regions): the camera frames it, the ground covers it. */
+  private land = { x: 0, y: 0, w: WORLD.w, h: WORLD.h };
+  private landKey = '';
+  private terrain: THREE.Mesh;
+  private scenery: THREE.Group | null = null;
+  private horizon: THREE.Group;
+  /** Lakes, acid pools and steam vents of the regions shown. */
+  private landDecor = new THREE.Group();
+  private vents: { x: number; y: number; h: number; t: number }[] = [];
+  private steam: THREE.Points;
+  private steamState: { p: THREE.Vector3; v: THREE.Vector3; life: number; acid: boolean }[] = [];
+  private seenHazards = 0;
   /** Area shown on the map, outlined in the overview (e.g. in the corner preview). */
   highlight: { sector: SectorId; wing: number } | null = null;
 
@@ -127,12 +145,11 @@ export class World3D {
 
     const sc = this.scene;
     sc.fog = new THREE.FogExp2('#aeb8b6', 0.00011);
-    sc.add(this.sky.mesh, buildMountains(), this.clouds, this.hemi);
-    const terrain = buildTerrain();
-    sc.add(terrain);
-    loadScenery()
-      .then((g) => sc.add(g))
-      .catch((e) => console.warn('Scenery not loaded; the overview shows bare ground.', e));
+    this.horizon = buildMountains();
+    sc.add(this.sky.mesh, this.horizon, this.clouds, this.hemi, this.landDecor);
+    this.terrain = buildTerrain();
+    sc.add(this.terrain);
+    this.loadScenery();
     loadBuildingModels((type) => this.swapModels(type));
     loadPieceModels((kind) => this.swapPieces(kind));
 
@@ -189,6 +206,15 @@ export class World3D {
     this.smoke = new THREE.Points(sg, new THREE.PointsMaterial({ color: '#3b3733', size: 30, map: glowTexture(), transparent: true, opacity: 0.55, depthWrite: false }));
     this.smoke.frustumCulled = false;
     sc.add(this.smoke);
+    // steam from acid geysers (and their eruptions), pale green
+    const sn = 240;
+    const stp = new Float32Array(sn * 3);
+    for (let i = 0; i < sn; i++) { this.steamState.push({ p: new THREE.Vector3(), v: new THREE.Vector3(), life: 0, acid: true }); stp[i * 3 + 1] = -999; }
+    const stg = new THREE.BufferGeometry();
+    stg.setAttribute('position', new THREE.BufferAttribute(stp, 3));
+    this.steam = new THREE.Points(stg, new THREE.PointsMaterial({ color: '#cfe9a0', size: 34, map: glowTexture(), transparent: true, opacity: 0.5, depthWrite: false }));
+    this.steam.frustumCulled = false;
+    sc.add(this.steam);
     for (let i = 0; i < 12; i++) { const f = glowSprite('#ff7a2e', 50, 0.85); f.visible = false; sc.add(f); this.fire.push(f); }
 
     this.buildHolograms();
@@ -232,7 +258,8 @@ export class World3D {
     const flatBack = new THREE.Vector3(Math.sin(y), 0, Math.cos(y));
     const right = new THREE.Vector3(flatBack.z, 0, -flatBack.x);
     // zoom: move straight towards the middle of the city (zoom 2 = halfway there), keeping the view direction
-    const mid = new THREE.Vector3(0, 0, (this.camCfg.front - 2 * OZ) / 2);
+    const L = this.frame();
+    const mid = new THREE.Vector3((L.x0 + L.x1) / 2, 0, (L.z0 + L.z1) / 2);
     this.camBase.copy(mid).addScaledVector(this.camFit.clone().sub(mid), 1 / zoom)
       .addScaledVector(right, side)
       .addScaledVector(flatBack, -forward);
@@ -309,14 +336,15 @@ export class World3D {
     const dir = new THREE.Vector3(Math.sin(rad(yaw)) * Math.cos(rad(pitch)), Math.sin(rad(pitch)), Math.cos(rad(yaw)) * Math.cos(rad(pitch)));
     const top = horizonY - 0.05; // keep the city just under the horizon
     const corners: THREE.Vector3[] = [];
-    for (const x of [-OX, OX]) for (const z of [-OZ, this.camCfg.front - OZ]) for (const y of [0, 120]) corners.push(new THREE.Vector3(x, y, z));
+    const L = this.frame();
+    for (const x of [L.x0, L.x1]) for (const z of [L.z0, L.z1]) for (const y of [0, 120]) corners.push(new THREE.Vector3(x, y, z));
     // On tall (portrait) screens let the outer edges crop so the city isn't tiny; the map has the detail.
     const sideCrop = this.camera.aspect < 1 ? 1 + (1 - this.camera.aspect) * 1.1 : 1;
     const bottom = -0.95;
     // For each horizontal distance d: centre the city sideways, then pick the height that puts the lowest
     // front point (the nearer corner when the camera is turned) on `bottom`. Then move in as close as the city allows.
     const halfTan = Math.tan(rad(this.camera.fov / 2));
-    const front = new THREE.Vector3(0, 0, this.camCfg.front - OZ);
+    const front = new THREE.Vector3((L.x0 + L.x1) / 2, 0, L.z1);
     const back = new THREE.Vector3(Math.sin(rad(yaw)), 0, Math.cos(rad(yaw)));
     const right = new THREE.Vector3(back.z, 0, -back.x);
     const look = () => {
@@ -325,7 +353,7 @@ export class World3D {
       this.camera.updateMatrixWorld();
       this.camera.updateProjectionMatrix();
     };
-    const fl = new THREE.Vector3(-OX, 0, front.z), fr = new THREE.Vector3(OX, 0, front.z);
+    const fl = new THREE.Vector3(L.x0, 0, front.z), fr = new THREE.Vector3(L.x1, 0, front.z);
     const lowest = () => Math.min(fl.clone().project(this.camera).y, fr.clone().project(this.camera).y, front.clone().project(this.camera).y);
     const place = (d: number) => {
       this.camera.position.copy(front).addScaledVector(back, d).setY(d * Math.tan(rad(pitch) + Math.atan(-bottom * halfTan)));
@@ -360,6 +388,12 @@ export class World3D {
     this.moveCamera();
   }
 
+  /** The land to frame, in scene coordinates; `front` (Graphics) trims the near edge as it does on the starting map. */
+  private frame() {
+    const L = this.land;
+    return { x0: L.x - OX, x1: L.x + L.w - OX, z0: L.y - OZ, z1: L.y + L.h - OZ - (WORLD.h - this.camCfg.front) };
+  }
+
   private rectLoop(r: { x: number; y: number; w: number; h: number }, inset: number, lift: number) {
     const pts: number[] = [];
     const path: [number, number][] = [];
@@ -375,8 +409,13 @@ export class World3D {
   }
 
   private buildHolograms() {
-    for (const sector of SECTORS) {
-      for (const r of SECTOR_RECTS[sector]) {
+    for (const sector of SECTORS) for (const r of SECTOR_RECTS[sector]) this.addHolo(sector, r);
+  }
+
+  /** The red fence that rises round an area under threat (and its hover outline). */
+  private addHolo(sector: SectorId, r: { x: number; y: number; w: number; h: number }, region?: string) {
+    {
+      {
         const { pts, path } = this.rectLoop(r, 14, 2);
         // fence: vertical ribbon along the outline, fading upward
         const pos: number[] = [], uv: number[] = [], idx: number[] = [];
@@ -409,7 +448,8 @@ export class World3D {
         const outline = this.line(pts, '#ff5a4a', 3);
         outline.visible = false;
         this.scene.add(outline);
-        this.holos.push({ sector, fence, mat, outline });
+        this.holos.push({ sector, fence, mat, outline, region });
+        if (region) return;
         // hover outline
         const hover = this.line(this.rectLoop(r, 6, 3).pts, '#7ff3ff', 2.5);
         hover.visible = false;
@@ -466,8 +506,11 @@ export class World3D {
         h = heightAt(p.x + OX, p.z + OZ);
       }
       const x = p.x + OX, y = p.z + OZ;
-      if (x < 0 || y < 0 || x > WORLD.w || y > WORLD.h) return null;
-      return { x, y, sector: sectorAt(x, y) };
+      const inBox = (q: { x: number; y: number; w: number; h: number }) => x >= q.x && y >= q.y && x <= q.x + q.w && y <= q.y + q.h;
+      const offered = LAND.frontier.find((r) => inBox(regionRect(r)));
+      if (offered) return { x, y, sector: offered.climate, offered: offered.id };
+      if (!inBox({ x: 0, y: 0, w: WORLD.w, h: WORLD.h }) && !LAND.regions.some((r) => inBox(regionRect(r)))) return null;
+      return { x, y, sector: sectorAt(x, y), offered: null as string | null };
     };
     let down: { x: number; y: number } | null = null;
     this.canvas.addEventListener('pointerdown', (e) => (down = { x: e.clientX, y: e.clientY }));
@@ -482,7 +525,8 @@ export class World3D {
       if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) { down = null; return; }
       down = null;
       const hit = pick(e);
-      if (hit) this.onSectorTap(hit.sector, hit.x, hit.y);
+      if (hit?.offered) this.onRegionTap(hit.offered);
+      else if (hit) this.onSectorTap(hit.sector, hit.x, hit.y);
     });
   }
 
@@ -492,6 +536,7 @@ export class World3D {
     if (!this.ready || this.canvas.clientWidth < 2) return; // hidden (e.g. no preview on phones)
     this.clock += dt;
     const time = this.clock;
+    this.syncLand(s);
     const events = [...new Set([...activeEvents(s), ...this.getPreviewFx()])];
     this.fxLevel += ((events.length ? 1 : 0) - this.fxLevel) * Math.min(1, dt * 1.2);
     const fc = forecast(s);
@@ -506,6 +551,7 @@ export class World3D {
     this.syncBeams(s, time, fc.revealed && !s.wave.impactEnded);
     this.syncHolograms(s, time, fc.revealed && !s.wave.impactEnded ? fc.riskSectors : [], events);
     this.updateSmoke(dt);
+    this.updateSteam(s, dt);
 
     const foreshadow = fc.revealed && !s.wave.impactTriggered ? s.wave.events : [];
     this.fx.floodGuard = sewerGuard(s);
@@ -927,6 +973,7 @@ export class World3D {
     const events = activeEvents(s);
     const striking = new Set(events.flatMap((e) => DISASTER_DEFS[e].sectors));
     for (const [key, el] of this.labels) {
+      if (key.startsWith('r:')) { this.placeRegionLabel(s, key.slice(2), el, r); continue; }
       const [sector, wing] = key.split(':') as [SectorId, string];
       const rect = SECTOR_RECTS[sector][Number(wing)];
       // anchor near the front edge of the sector, toward the camera
@@ -936,12 +983,141 @@ export class World3D {
       el.style.display = visible ? '' : 'none';
       el.style.transform = `translate(-50%, -50%) translate(${((p.x + 1) / 2) * r.width}px, ${((1 - p.y) / 2) * r.height}px)`;
       const danger = striking.has(sector) || (fc.revealed && fc.riskSectors.includes(sector) && !s.wave.impactEnded);
-      const n = s.buildings.filter((b) => b.sector === sector).length;
+      const n = s.buildings.filter((b) => b.sector === sector && !plotOf(b).region).length;
       const text = `${danger ? '⚠ ' : ''}${t('s.' + sector)} · ${n}`;
       if (el.dataset.text !== text) { el.dataset.text = text; el.innerHTML = iconize(text); }
       el.classList.toggle('danger', danger);
       el.classList.toggle('hover', this.hover === sector);
     }
+  }
+
+  // ── New land ──────────────────────────────────────────────────────────────
+
+  private placeRegionLabel(s: GameState, id: string, el: HTMLElement, box: DOMRect) {
+    const reg = s.regions.find((x) => x.id === id) ?? s.frontier.find((x) => x.id === id);
+    if (!reg) { el.style.display = 'none'; return; }
+    const q = regionRect(reg);
+    const x = q.x + q.w / 2, y = q.y + q.h * 0.8;
+    const p = new THREE.Vector3(x - OX, heightAt(x, y) + 8, y - OZ).project(this.camera);
+    el.style.display = p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05 ? '' : 'none';
+    el.style.transform = `translate(-50%, -50%) translate(${((p.x + 1) / 2) * box.width}px, ${((1 - p.y) / 2) * box.height}px)`;
+    const offered = !s.regions.includes(reg);
+    const n = s.buildings.filter((b) => plotOf(b).region === id).length;
+    const text = offered ? `🧭 ${regionName(reg)}${s.claims > 0 ? ` · ${t('land.claim')}` : ''}` : `${regionName(reg)} · ${n}`;
+    if (el.dataset.text !== text) { el.dataset.text = text; el.innerHTML = iconize(text); }
+  }
+
+  /** Scenery props for the land shown (the kit loads once; the props are placed again when the land changes). */
+  private loadScenery() {
+    loadScenery()
+      .then((g) => {
+        if (this.scenery) { this.scene.remove(this.scenery); this.scenery.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); }
+        this.scenery = g;
+        this.scene.add(g);
+      })
+      .catch((e) => console.warn('Scenery not loaded; the overview shows bare ground.', e));
+  }
+
+  /**
+   * When regions are offered or claimed: grow the ground, place the props again, add lakes, acid pools and steam
+   * vents, red threat fences and labels for the regions, and frame the camera on the new land.
+   */
+  private syncLand(s: GameState) {
+    const key = [...s.regions.map((r) => r.id), '|', ...s.frontier.map((r) => r.id)].join(',');
+    if (key === this.landKey) return;
+    const first = this.landKey === '';
+    this.landKey = key;
+    this.land = landBounds(s);
+    if (!first || s.regions.length || s.frontier.length) {
+      this.scene.remove(this.terrain);
+      this.terrain.geometry.dispose();
+      this.terrain = buildTerrain(this.land);
+      this.scene.add(this.terrain);
+      this.loadScenery();
+    }
+    // shadows cover the whole land
+    const sh = this.sun.shadow.camera;
+    const L = this.frame();
+    const half = Math.max(1050, (L.x1 - L.x0) / 2 + 150, (L.z1 - L.z0) / 2 + 150);
+    sh.left = -half; sh.right = half; sh.top = half * 0.86; sh.bottom = -half * 0.86;
+    sh.updateProjectionMatrix();
+    this.horizon.scale.setScalar(Math.max(1, Math.hypot(this.land.w, this.land.h) / 1700));
+
+    // water, acid pools and vents
+    for (const c of [...this.landDecor.children]) { this.landDecor.remove(c); (c as THREE.Mesh).geometry?.dispose(); }
+    this.vents = [];
+    const water = new THREE.MeshToonMaterial({ color: '#3f6f86', gradientMap: toonGradient(), transparent: true, opacity: 0.86 });
+    const acid = new THREE.MeshBasicMaterial({ color: '#b8f04a', transparent: true, opacity: 0.85 });
+    for (const r of [...s.regions, ...s.frontier]) {
+      for (const f of r.features) {
+        if (f.kind === 'lake') {
+          const m = new THREE.Mesh(new THREE.CircleGeometry(f.r * 1.12, 40).rotateX(-Math.PI / 2), water);
+          m.position.set(f.x - OX, lakeLevel(r), f.y - OZ);
+          m.receiveShadow = true;
+          this.landDecor.add(m);
+        } else if (f.kind === 'geyser') {
+          const floor = REGION_LEVEL[r.climate] - 13;
+          const m = new THREE.Mesh(new THREE.CircleGeometry(f.r * 0.62, 24).rotateX(-Math.PI / 2), acid);
+          m.position.set(f.x - OX, floor + 4, f.y - OZ);
+          this.landDecor.add(m);
+          const g = glowSprite('#c6ff4a', f.r * 3, 0.35);
+          g.position.set(f.x - OX, floor + 12, f.y - OZ);
+          this.landDecor.add(g);
+          this.vents.push({ x: f.x, y: f.y, h: floor + 6, t: Math.random() });
+        }
+      }
+    }
+
+    // threat fences and labels for regions
+    for (const h of this.holos.filter((x) => x.region)) { this.scene.remove(h.fence, h.outline); h.fence.geometry.dispose(); }
+    this.holos = this.holos.filter((x) => !x.region);
+    for (const r of s.regions) this.addHolo(r.climate, regionRect(r), r.id);
+    for (const [k, el] of this.labels) if (k.startsWith('r:')) { el.remove(); this.labels.delete(k); }
+    for (const r of [...s.regions, ...s.frontier]) this.addRegionLabel(r, s.frontier.includes(r));
+    this.seenHazards = s.hazards.length ? s.hazards[s.hazards.length - 1].at : 0;
+    this.fitCamera();
+  }
+
+  private addRegionLabel(r: Region, offered: boolean) {
+    const el = document.createElement('button');
+    el.className = `sector-label${offered ? ' offered' : ''}`;
+    el.addEventListener('click', () => {
+      if (offered) this.onRegionTap(r.id);
+      else { const q = regionRect(r); this.onSectorTap(r.climate, q.x + q.w / 2, q.y + q.h / 2); }
+    });
+    this.labelLayer.appendChild(el);
+    this.labels.set(`r:${r.id}`, el);
+  }
+
+  /** Steam over acid geysers, a burst when one erupts; dust where a rockfall comes down. */
+  private updateSteam(s: GameState, dt: number) {
+    if (dt > 0) {
+      for (const v of this.vents) {
+        v.t -= dt;
+        if (v.t <= 0) { v.t = 0.25 + Math.random() * 0.4; this.emitSteam(v.x, v.y, v.h, 1); }
+      }
+      for (const hz of s.hazards) {
+        if (hz.at <= this.seenHazards) continue;
+        this.seenHazards = hz.at;
+        if (hz.kind === 'eruption') for (let i = 0; i < 40; i++) this.emitSteam(hz.x, hz.y, heightAt(hz.x, hz.y), 4);
+        else for (let i = 0; i < 30; i++) this.emitSmoke(new THREE.Vector3(hz.x - OX + (Math.random() - 0.5) * 160, heightAt(hz.x, hz.y) * 0.5, hz.y - OZ + 60 + Math.random() * 60));
+      }
+    }
+    const a = this.steam.geometry.getAttribute('position');
+    const arr = a.array as Float32Array;
+    this.steamState.forEach((d, i) => {
+      if (d.life > 0 && dt > 0) { d.life -= dt; d.p.addScaledVector(d.v, dt); }
+      arr[i * 3] = d.p.x; arr[i * 3 + 1] = d.life > 0 ? d.p.y : -999; arr[i * 3 + 2] = d.p.z;
+    });
+    a.needsUpdate = true;
+  }
+
+  private emitSteam(x: number, y: number, h: number, power: number) {
+    const d = this.steamState.find((q) => q.life <= 0);
+    if (!d) return;
+    d.life = 2 + Math.random() * 1.5;
+    d.p.set(x - OX + (Math.random() - 0.5) * 14, h, y - OZ + (Math.random() - 0.5) * 14);
+    d.v.set((Math.random() - 0.5) * 10 * power, (22 + Math.random() * 16) * power, (Math.random() - 0.5) * 10 * power);
   }
 
   /** Snapshot of the current frame (for report cards). */

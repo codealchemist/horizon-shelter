@@ -62,6 +62,19 @@ METAL = ("metal", "#5d646e")
 BARREL_RED = ("barrel_red", "#a5473a")
 BARREL_BLUE = ("barrel_blue", "#3f6e9e")
 SAND = ("sandbag", "#b8a37a")
+ACID = ("acid", "#b8f04a")
+CRYSTAL = ("crystal", "#d8e04a")
+CRYSTAL_DARK = ("crystal_dark", "#9fb83a")
+REED = ("reed", "#8a9a4a")
+MUSHROOM = ("mushroom", "#c9b48a")
+MUSHROOM_GLOW = ("mushroom_glow", "#a8e05a")
+CACTUS = ("cactus", "#6f8a4a")
+CONCRETE = ("concrete", "#9a958c")
+CONCRETE_DARK = ("concrete_dark", "#77736c")
+HAZARD = ("hazard", "#e0b42a")
+WHITE = ("white", "#d8d6cf")
+ORE = ("ore", "#6fc7ff")
+SIGN = ("sign", "#e0b42a")
 
 
 class Prop:
@@ -237,6 +250,166 @@ props.append(p)
 p = Prop("prop_tires")
 for i, (x, y, z) in enumerate(((0, 0, 0), (0.6, 0.3, 2.1), (-0.4, 0.2, 4.2), (8, 2, 0))):
     p.add(torus(3.2, 1.2, 10, 5), RUBBER, T((x, y, z + 1.2)))
+props.append(p)
+
+# ── New land: mountains ──────────────────────────────────────────────────────
+p = Prop("prop_rock_spire")                                   # tall jagged needle on a mountain
+p.add(cone(9, 1.5, 46, 5), ROCK_DARK, Rz(0.3), jitter=1.6)
+p.add(cone(6, 1, 28, 5), ROCK, T((8, 4, 0)) @ Ry(0.15), jitter=1.2)
+rock(p, 6, 1.3, 1, 0.7, ROCK, at=(-7, -5, 0))
+props.append(p)
+p = Prop("prop_scree")                                        # fan of fallen stones
+for i in range(9):
+    a = random.uniform(-0.7, 0.7); d = random.uniform(2, 16)
+    rock(p, random.uniform(1.4, 3.4), 1.3, 1, 0.6, random.choice([ROCK, ROCK_DARK]), at=(math.cos(a) * d, math.sin(a) * d, 0), rot=a)
+props.append(p)
+p = Prop("prop_mine_entrance")                                # timber frame in a rock face, rails out
+rock(p, 14, 1.6, 0.9, 1.0, ROCK_DARK, at=(0, 6, 0))
+p.add(cube(1), GLASS, T((0, -5, 7)) @ S(12, 4, 13))          # the dark mouth
+for x in (-7, 7):
+    p.add(cube(1), WOOD_DARK, T((x, -7, 7.5)) @ S(2, 2, 15))
+p.add(cube(1), WOOD_DARK, T((0, -7, 15)) @ S(17, 2.4, 2.2))
+for x in (-2.5, 2.5):
+    p.add(cube(1), METAL, T((x, -18, 0.4)) @ S(0.8, 22, 0.8))
+for y in range(-26, -8, 4):
+    p.add(cube(1), WOOD, T((0, y, 0.2)) @ S(7, 1.2, 0.5))
+p.add(cube(1), RUST, T((1, -24, 3.5)) @ S(6, 8, 4))            # ore cart
+props.append(p)
+p = Prop("prop_pylon_wreck")                                  # toppled cable-car pylon
+for x, y in ((-3, -3), (3, -3), (-3, 3), (3, 3)):
+    p.add(cube(1), RUST, T((x, y, 0)) @ Ry(1.35) @ T((0, 0, 17)) @ S(1.2, 1.2, 34))
+p.add(cube(1), RUST, T((-30, 0, 4)) @ S(6, 12, 2))
+p.add(cube(1), PAINT, T((14, 10, 4)) @ Rz(0.4) @ S(10, 7, 7), jitter=0.4)   # fallen cabin
+props.append(p)
+p = Prop("prop_warning_sign")
+p.add(cube(1), METAL, T((0, 0, 6)) @ S(0.8, 0.8, 12))
+p.add(cone(4.6, 4.6, 0.6, 3), SIGN, T((0, 0.5, 13)) @ Rx(math.pi / 2) @ Rz(math.pi / 2))
+props.append(p)
+
+# ── Lakes ────────────────────────────────────────────────────────────────────
+p = Prop("prop_reeds")
+for i in range(12):
+    a = random.random() * math.tau; d = random.uniform(0, 5)
+    p.add(cone(0.5, 0.1, random.uniform(8, 13), 3), REED, T((math.cos(a) * d, math.sin(a) * d, 0)) @ Rx(random.uniform(-0.2, 0.2)) @ Ry(random.uniform(-0.2, 0.2)))
+    if i % 3 == 0:
+        p.add(cube(1), BARK, T((math.cos(a) * d, math.sin(a) * d, 11)) @ S(0.9, 0.9, 2.4))
+props.append(p)
+p = Prop("prop_boat_hull")                                    # rusted hull, half sunk and listing
+p.add(ico(2, 1), RUST, T((0, 0, 0)) @ Rx(0.35) @ S(22, 8, 5), jitter=0.5)
+p.add(cube(1), PAINT, T((4, 0, 5)) @ Rx(0.35) @ S(8, 6, 5))
+p.add(cube(1), RUST, T((-6, 0, 8)) @ Rx(0.35) @ S(1, 1, 10))
+props.append(p)
+p = Prop("prop_pier")                                         # broken jetty: planks on posts, a gap
+for i, y in enumerate((0, 8, 16, 24, 34, 42)):
+    for x in (-4, 4):
+        p.add(cube(1), WOOD_DARK, T((x, y, 2)) @ S(1.4, 1.4, 8))
+    if i != 3:
+        p.add(cube(1), WOOD, T((0, y, 5.6)) @ Rz(random.uniform(-0.08, 0.08)) @ S(10, 7.2, 0.8))
+p.add(cube(1), WOOD, T((3, 29, 3.6)) @ Ry(0.5) @ S(9, 6, 0.8))         # plank fallen in
+props.append(p)
+
+# ── Acid geysers ─────────────────────────────────────────────────────────────
+p = Prop("prop_acid_crystals")
+for i in range(6):
+    a = random.random() * math.tau; d = random.uniform(0, 5)
+    h = random.uniform(5, 11)
+    p.add(cone(1.6, 0, h, 5), random.choice([CRYSTAL, CRYSTAL_DARK]), T((math.cos(a) * d, math.sin(a) * d, 0)) @ Rx(random.uniform(-0.4, 0.4)) @ Ry(random.uniform(-0.4, 0.4)))
+p.add(cone(5, 4, 1, 7), ACID, T((0, 0, -0.4)), jitter=0.6)
+props.append(p)
+p = Prop("prop_vehicle_skeleton")                             # car eaten to the frame by acid
+p.add(cube(1), RUST, T((0, 0, 4)) @ S(34, 1.6, 1.6))
+for y in (-6, 6):
+    p.add(cube(1), RUST, T((0, y, 4)) @ S(34, 1.2, 1.2))
+for x in (-14, -2, 10):
+    p.add(cube(1), RUST, T((x, 0, 4)) @ S(1.2, 13, 1.2))
+for x in (-6, 4):
+    for y in (-6, 6):
+        p.add(cube(1), METAL, T((x, y, 9)) @ S(1, 1, 10))
+p.add(cube(1), METAL, T((-1, 0, 14)) @ S(11, 13, 0.8))
+p.add(torus(3.2, 1.1, 10, 5), RUBBER, T((12, -9, 1.2)))
+props.append(p)
+p = Prop("prop_hazard_barrels")
+for x, y, tilt in ((0, 0, 0), (6, 1, 0), (2, 6, 0), (-6, 4, math.pi / 2)):
+    m = Rx(tilt) @ T((0, 0, -4)) if tilt else Matrix.Identity(4)
+    z = 2.6 if tilt else 0
+    p.add(cone(2.6, 2.6, 8, 8), HAZARD, T((x, y, z)) @ m)
+    p.add(cone(2.7, 2.7, 1.2, 8), GLASS, T((x, y, z)) @ m @ T((0, 0, 3.4)))
+p.add(cone(5, 4, 0.6, 8), ACID, T((-5, 9, 0)), jitter=0.5)         # spill
+props.append(p)
+p = Prop("prop_mushrooms")                                    # ring of pale and glowing caps
+for i in range(7):
+    a = i / 7 * math.tau; d = 5 + random.uniform(-1, 1)
+    h = random.uniform(2.5, 5)
+    m = MUSHROOM_GLOW if i % 2 else MUSHROOM
+    p.add(cone(0.6, 0.5, h, 5), WHITE, T((math.cos(a) * d, math.sin(a) * d, 0)))
+    p.add(ico(1, 1), m, T((math.cos(a) * d, math.sin(a) * d, h)) @ S(2.2, 2.2, 1.1))
+props.append(p)
+
+# ── Rock fields ──────────────────────────────────────────────────────────────
+p = Prop("prop_standing_stone")
+p.add(cube(1), ROCK_DARK, Ry(0.06) @ T((0, 0, 9)) @ S(5, 3, 18), jitter=0.6)
+rock(p, 2.4, 1.2, 1, 0.7, ROCK, at=(4, 3, 0))
+props.append(p)
+p = Prop("prop_ore_vein")                                     # rock split by glowing blue crystals
+rock(p, 8, 1.4, 1, 0.8, ROCK_DARK)
+for i in range(5):
+    a = i / 5 * math.tau
+    p.add(cone(1.2, 0, random.uniform(4, 8), 4), ORE, T((math.cos(a) * 4, math.sin(a) * 4, 5)) @ Rx(math.cos(a) * 0.7) @ Ry(math.sin(a) * 0.7))
+props.append(p)
+p = Prop("prop_rock_arch")
+for x in (-14, 14):
+    p.add(cube(1), ROCK, T((x, 0, 9)) @ S(7, 8, 18), jitter=1.4)
+p.add(ico(1, 1), ROCK_DARK, T((0, 0, 21)) @ S(20, 6, 5), jitter=1.0)
+props.append(p)
+
+# ── Ruins ────────────────────────────────────────────────────────────────────
+p = Prop("prop_overpass_ruin")                                # broken motorway span on pillars
+for x in (-26, 0):
+    p.add(cube(1), CONCRETE, T((x, 0, 10)) @ S(4, 6, 20))
+p.add(cube(1), CONCRETE_DARK, T((-14, 0, 21)) @ S(40, 16, 3))
+p.add(cube(1), CONCRETE_DARK, T((22, 0, 10)) @ Ry(0.55) @ S(30, 16, 3), jitter=0.6)    # fallen span
+p.add(cube(1), RUST, T((-14, 8, 23.5)) @ S(40, 0.6, 2))
+for i in range(4):
+    rock(p, random.uniform(2, 4), 1.2, 1, 0.8, CONCRETE, at=(random.uniform(8, 36), random.uniform(-10, 10), 0))
+props.append(p)
+p = Prop("prop_turbine_wreck")                                # wind turbine snapped and lying down
+p.add(cone(3, 2, 18, 8), WHITE, Matrix.Identity(4))
+p.add(cone(2, 1.4, 34, 8), WHITE, T((4, 0, 2)) @ Ry(1.5))
+p.add(cube(1), WHITE, T((38, 0, 3)) @ S(8, 5, 5))
+for a in (0.3, 2.4, 4.5):
+    p.add(cube(1), WHITE, T((42, 0, 3)) @ Rx(a) @ T((0, 0, 14)) @ S(1, 3.4, 28))
+props.append(p)
+p = Prop("prop_dish_wreck")                                   # crashed satellite dish
+p.add(cube(1), METAL, T((0, 0, 6)) @ S(4, 4, 12))
+p.add(ico(2, 1), WHITE, T((6, 0, 14)) @ Ry(1.0) @ S(16, 16, 4))
+p.add(cube(1), METAL, T((10, 0, 18)) @ Ry(1.0) @ S(0.8, 0.8, 12))
+props.append(p)
+p = Prop("prop_bus_wreck")                                    # bus half buried in the ground
+p.add(cube(1), HAZARD, T((0, 0, 3)) @ Ry(-0.25) @ S(46, 13, 13), jitter=0.5)
+p.add(cube(1), GLASS, T((0, 0, 5)) @ Ry(-0.25) @ S(42, 13.4, 4))
+p.add(cube(1), RUST, T((0, 0, 9.8)) @ Ry(-0.25) @ S(44, 12, 0.8))
+props.append(p)
+p = Prop("prop_fuel_tanks")
+for i, (x, y) in enumerate(((-9, 0), (9, 2))):
+    p.add(cone(7, 7, 16, 12), WHITE if i == 0 else RUST, T((x, y, 0)))
+    p.add(cone(7, 2, 3, 12), METAL, T((x, y, 16)))
+p.add(cube(1), METAL, T((0, 1, 9)) @ S(6, 1.2, 1.2))
+p.add(cone(7, 7, 16, 12), RUST, T((2, -14, 7)) @ Rx(math.pi / 2) @ T((0, 0, -8)))
+props.append(p)
+p = Prop("prop_radio_mast")                                   # lattice mast, leaning
+lean = Ry(0.12)
+for x, y in ((-2.5, -2.5), (2.5, -2.5), (0, 2.8)):
+    p.add(cube(1), RUST, lean @ T((x, y, 24)) @ S(0.8, 0.8, 48))
+for z in range(4, 48, 6):
+    p.add(cone(3.6, 3.6, 0.5, 3), RUST, lean @ T((0, 0, z)))
+p.add(cube(1), WHITE, lean @ T((0, 0, 49)) @ S(1.6, 1.6, 3))
+props.append(p)
+p = Prop("prop_cactus")                                       # mutated cactus clump
+for i, (x, y, h) in enumerate(((0, 0, 14), (5, 2, 9), (-4, 3, 7))):
+    p.add(cone(1.8, 1.4, h, 7), CACTUS, T((x, y, 0)))
+    if i == 0:
+        p.add(cone(1, 0.8, 5, 6), CACTUS, T((1.5, 0, 7)) @ Ry(-1.1))
+        p.add(cone(0.9, 0.7, 5, 6), CACTUS, T((-1.5, 0, 9)) @ Ry(1.0))
 props.append(p)
 
 x = 0.0

@@ -2,11 +2,12 @@ import { BuildingType, DISASTER_DEFS, DisasterId, PHASES, SECTOR_RECTS, SectorId
 import { getLang, Lang, setLang, t } from './i18n';
 import { ic, iconize } from './icons';
 import { assignJob, backToWork, orderCharge, releasePerson, sendForService, serviceWorn, setUntilFlat, unassignJob } from './people';
-import { Area, areaKey, areaRect, AREAS, inRect, Renderer } from './render';
+import { Area, areaKey, areaList, areaRect, inRect, Renderer } from './render';
+import { regionRect } from './regions';
 import { shareReport } from './report';
 import { AUTOSAVE, deleteSlot, exportGame, importGame, loadSlot, saveSlot, slotInfo, SLOTS } from './save';
 import {
-  activeEvents, build, collapse, demolish, energy, forecast, regroup, repair, setCover, skipPhase, startResearch, startWave, triggerManual,
+  activeEvents, build, claimLand, collapse, demolish, regionName, energy, forecast, regroup, repair, setCover, skipPhase, startResearch, startWave, triggerManual,
   warningLevel,
 } from './sim';
 import { addPerson, buildingAtPlot, clock, flat, fmtClock, GameState, idleWorkers, lowBattery, materialCap, plotOf, snapshot, totalPlaces, coverSectors } from './state';
@@ -63,6 +64,9 @@ export class UI {
   private graphicsDirty = true;
   gameStarted = false;
   private flash = '';
+  /** Build panel: build the next building reinforced; the offered region last tapped on the map. */
+  reinforced = false;
+  offer: string | null = null;
   private last: Record<string, string> = {};
   private els: Record<string, HTMLElement> = {};
 
@@ -92,8 +96,10 @@ export class UI {
       if (this.modal) return;
       renderer.selectedPerson = null;
       renderer.selected = plot ? { sector: plot.sector, slot: plot.slotIndex } : null;
+      this.offer = null;
       if (plot) { this.setTab('build'); this.drawer(true); }
     };
+    renderer.onTapRegion = (id) => this.openOffer(id);
     const drawerBtn = document.getElementById('drawer-btn')!;
     drawerBtn.innerHTML = ic('layout-sidebar-right');
     this.renderRotate();
@@ -114,10 +120,22 @@ export class UI {
   /** Open the interactive map framed on one sector (wing) picked in the overview. */
   openSector(sector: SectorId, x: number, y: number) {
     if (this.modal) return;
+    const reg = this.getState().regions.find((r) => inRect(regionRect(r), x, y));
+    if (reg) { this.openArea({ sector: reg.climate, wing: -1, region: reg.id }); this.setTab('build'); return; }
     const rects = SECTOR_RECTS[sector];
     const wing = Math.max(0, rects.findIndex((q) => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h));
     this.openArea({ sector, wing });
     this.setTab('build');
+  }
+
+  /** An offered region: its card in the Build tab, with the claim button. */
+  openOffer(id: string) {
+    if (this.modal) return;
+    this.offer = id;
+    this.renderer.selected = null;
+    this.renderer.selectedPerson = null;
+    this.setTab('build');
+    this.drawer(true);
   }
 
   /** Show one area on the map (switching to the map view if needed). */
@@ -138,10 +156,11 @@ export class UI {
     const fc = forecast(s);
     const risk = new Set([...(fc.revealed && !s.wave.impactEnded ? fc.riskSectors : []), ...activeEvents(s).flatMap((e) => DISASTER_DEFS[e].sectors)]);
     const cur = this.renderer.area;
-    const chips = AREAS.map((a) => {
+    const chips = areaList().map((a) => {
       const on = cur !== null && areaKey(cur) === areaKey(a);
-      const label = t(a.sector === 'perimeter' ? `area.perimeter.${a.wing}` : `area.${a.sector}`);
-      return `<button class="${on ? 'on' : ''} ${risk.has(a.sector) ? 'risk' : ''}" data-act="area:${a.sector}.${a.wing}">${risk.has(a.sector) ? '⚠ ' : ''}${label}</button>`;
+      const reg = a.region ? this.getState().regions.find((r) => r.id === a.region) : undefined;
+      const label = reg ? regionName(reg) : t(a.sector === 'perimeter' ? `area.perimeter.${a.wing}` : `area.${a.sector}`);
+      return `<button class="${on ? 'on' : ''} ${risk.has(a.sector) ? 'risk' : ''}" data-act="area:${a.region ? `region.${a.region}` : `${a.sector}.${a.wing}`}">${risk.has(a.sector) ? '⚠ ' : ''}${label}</button>`;
     }).join('');
     return `<button data-act="view:overview" title="${t('view.overview')}">🌍</button><span class="sep"></span>${chips}`;
   }
@@ -311,11 +330,31 @@ export class UI {
       // game
       case 'tab': this.setTab(arg as Tab); break;
       case 'view': if (arg === 'map') this.openArea(this.renderer.area ?? { sector: 'center', wing: 0 }); else this.setView('overview'); break;
-      case 'area': { const [sec, wing] = arg.split('.'); this.openArea({ sector: sec as SectorId, wing: +wing }); break; }
+      case 'area': {
+        const [sec, wing] = arg.split('.');
+        const reg = sec === 'region' ? s.regions.find((r) => r.id === wing) : undefined;
+        if (reg) this.openArea({ sector: reg.climate, wing: -1, region: reg.id });
+        else if (sec !== 'region') this.openArea({ sector: sec as SectorId, wing: +wing });
+        break;
+      }
+      case 'claim':
+        if (claimLand(s, arg)) {
+          this.offer = null;
+          const reg = s.regions.find((r) => r.id === arg);
+          if (reg) this.openArea({ sector: reg.climate, wing: -1, region: reg.id });
+        }
+        break;
+      case 'landlook': {
+        const reg = s.frontier.find((r) => r.id === arg);
+        if (reg) { this.offer = arg; this.openArea({ sector: reg.climate, wing: -1, region: reg.id }); }
+        break;
+      }
+      case 'land': this.openOffer(arg || s.frontier[0]?.id || ''); break;
+      case 'reinforce': this.reinforced = !this.reinforced; break;
       case 'quality': this.theme.view.quality = arg as 'high' | 'low'; saveTheme(this.theme); this.onQuality(this.theme.view.quality); this.graphicsDirty = true; break;
       case 'autooverview': this.theme.view.autoOverview = !this.theme.view.autoOverview; saveTheme(this.theme); this.graphicsDirty = true; break;
       case 'cover': setCover(s, !s.cover); break;
-      case 'build': if (sel) build(s, arg as BuildingType, sel.sector, sel.slot); break;
+      case 'build': if (sel) build(s, arg as BuildingType, sel.sector, sel.slot, 0, this.reinforced); break;
       case 'workers': if (selB) { if (arg === '+') assignJob(s, selB); else unassignJob(s, selB); } break;
       case 'repair': if (selB) repair(s, selB); break;
       case 'mtab': this.modalTab = arg; this.modalFilter = 'all'; this.renderModal(); break;
@@ -331,8 +370,9 @@ export class UI {
         if (!b) break;
         this.renderer.selectedPerson = null;
         if (this.view === 'map' && this.renderer.area && !inRect(areaRect(this.renderer.area), plotOf(b).x, plotOf(b).y)) {
-          const wing = SECTOR_RECTS[b.sector].findIndex((r) => inRect(r, plotOf(b).x, plotOf(b).y));
-          this.openArea({ sector: b.sector, wing: Math.max(0, wing) });
+          const pl = plotOf(b);
+          const wing = SECTOR_RECTS[b.sector].findIndex((r) => inRect(r, pl.x, pl.y));
+          this.openArea(pl.region ? { sector: b.sector, wing: -1, region: pl.region } : { sector: b.sector, wing: Math.max(0, wing) });
         }
         this.renderer.selected = { sector: b.sector, slot: b.slotIndex };
         break;
@@ -494,7 +534,7 @@ export class UI {
       if (pre) pre.textContent = JSON.stringify(snapshot(s), null, 2);
       return;
     }
-    const html = this.tab === 'build' ? buildPanel(s, this.renderer.selected, this.theme, this.renderer.selectedPerson)
+    const html = this.tab === 'build' ? buildPanel(s, this.renderer.selected, this.theme, this.renderer.selectedPerson, { reinforced: this.reinforced, offer: this.offer })
       : this.tab === 'research' ? researchPanel(s)
       : this.tab === 'reports' ? reportsPanel(s)
       : logPanel(s);
@@ -519,6 +559,7 @@ export class UI {
       <button class="hblock ${en.ratio < 1 ? 'bad' : ''}" data-act="info:energy" title="${t('energy')}">⚡ <b>${r0(en.generated)}</b>/${r0(en.consumed)}</button>
       <button class="hblock" data-act="info:population" title="${t('population')}">🤖 <b>${idleWorkers(s)}</b> ${t('idleWorkers')} · ${s.people.length} · 🛏 ${Math.min(s.people.length, totalPlaces(s))}/${totalPlaces(s)}${injured ? ` <span class="bad">✚${injured}</span>` : ''}${dead ? ` <span class="bad">🪫${dead}</span>` : low ? ` <span class="warn">🔋${low}</span>` : ''}</button>
       <button class="hblock ${stabCls}" data-act="info:stability" title="${t('stability')}">🛡 <b>${r0(s.resources.stability)}%</b></button>
+      ${s.claims > 0 ? `<button class="hblock land-chip" data-act="land:" title="${t('land.claimTitle')}">🧭 <b>${s.claims}</b> ${t(s.claims === 1 ? 'land.chip1' : 'land.chip')}</button>` : ''}
       <button class="cover-btn ${s.cover ? 'on' : activeEvents(s).length ? 'urgent' : ''}" data-act="cover" title="${t('coverAreas')}: ${[...coverSectors(s)].map((x) => t('s.' + x)).join(', ')}">${s.cover ? `⛏ ${t('backToWorkBtn')}` : `🛡 ${t('takeCover')}`}</button>`);
     const segs = PHASES.map((p) => `<div class="seg ph-${p.id}" style="flex:${p.end - p.start}"></div>`).join('');
     this.set('phasebar', `${segs}<div class="cursor" style="left:${(frac * 100).toFixed(2)}%"></div>`);

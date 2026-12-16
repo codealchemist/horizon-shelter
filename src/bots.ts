@@ -1,11 +1,12 @@
 import { BATTERY, BUILDINGS, BuildingType, COOP, SectorId, TECHS, TechId, WEAR } from './config';
 import { t } from './i18n';
 import { assignJob, chargePlugs, coverageAt, defenseRadius, freeStations, sendForService, serviceCandidates, unassignJob, workerCap } from './people';
-import { build, energy, forecast, repair, repairCost, setCover, startResearch, techAvailable } from './sim';
+import { build, claimLand, energy, forecast, repair, repairCost, setCover, startResearch, techAvailable } from './sim';
 import {
-  activeEvents, buildCost, buildingAtPlot, GameState, idleWorkers, isBuilt, log, materialCap, plotOf, PLOTS,
+  activeEvents, buildingAtPlot, GameState, idleWorkers, isBuilt, log, materialCap, Plot, plotBuildCost, plotOf, PLOTS,
   standing, totalPlaces,
 } from './state';
+import { Region } from './regions';
 
 /** Preferred sectors per building type (first free plot wins). */
 const PREFERRED: Record<BuildingType, SectorId[]> = {
@@ -28,13 +29,30 @@ const TECH_ORDER: TechId[] = ['det_1', 'eng_1', 'pwr_1', 'det_2', 'eng_2', 'pwr_
 /** Positions of the co-op drones (for rendering): bot index → world target. */
 export const droneTargets: { x: number; y: number }[] = [];
 
+/** Plots a bot builds on: free ones, never acid ground (its buildings must be reinforced), rockslide plots last. */
+const usable = (s: GameState, pl: Plot) => !pl.tags.includes('acid') && !buildingAtPlot(s, pl.sector, pl.slotIndex);
+const PLOT_BONUS: Partial<Record<BuildingType, Plot['tags'][number]>> = { extractor: 'ore', generator: 'geothermal' };
+
 function freePlot(s: GameState, type: BuildingType) {
   if (type === 'defense') return bestDefensePlot(s);
-  for (const sector of PREFERRED[type]) {
-    const p = PLOTS.find((pl) => pl.sector === sector && !buildingAtPlot(s, pl.sector, pl.slotIndex));
-    if (p) return p;
+  const bonus = PLOT_BONUS[type];
+  const rich = bonus && PLOTS.find((pl) => pl.tags.includes(bonus) && usable(s, pl) && !pl.tags.includes('rockfall'));
+  if (rich) return rich;
+  for (const safe of [true, false]) {
+    for (const sector of PREFERRED[type]) {
+      const p = PLOTS.find((pl) => pl.sector === sector && usable(s, pl) && safe !== pl.tags.includes('rockfall'));
+      if (p) return p;
+    }
   }
   return null;
+}
+
+/** The offered region a bot would claim: the most plots that pay off, the fewest risky ones. */
+function bestRegion(s: GameState): Region | undefined {
+  const score = (r: Region) => r.plots.reduce((n, p) => n + (p.tags.length === 0 ? 1 : 0)
+    + (p.tags.includes('ore') || p.tags.includes('geothermal') ? 1.5 : 0) + (p.tags.includes('salvage') ? 0.5 : 0)
+    - (p.tags.includes('acid') ? 1 : 0) - (p.tags.includes('rockfall') ? 0.5 : 0), 0);
+  return [...s.frontier].sort((a, b) => score(b) - score(a))[0];
 }
 
 /** Defense goes where it covers the most buildings not yet covered by another defense. */
@@ -45,7 +63,7 @@ function bestDefensePlot(s: GameState) {
   let best = null;
   let bestScore = -1;
   for (const pl of PLOTS) {
-    if (buildingAtPlot(s, pl.sector, pl.slotIndex)) continue;
+    if (!usable(s, pl)) continue;
     const r = 300 * (pl.sector === 'perimeter' ? 1.2 : 1);
     const score = uncovered.filter((bp) => Math.hypot(bp.x - pl.x, bp.y - pl.y) <= r).length + (pl.sector === 'perimeter' ? 0.5 : 0);
     if (score > bestScore) { bestScore = score; best = pl; }
@@ -65,10 +83,12 @@ function count(s: GameState, type: BuildingType) {
 }
 
 function tryBuild(s: GameState, bot: number, type: BuildingType): boolean {
-  if (s.resources.materials < buildCost(s, type) + 15) return false;
   const p = freePlot(s, type);
   if (!p) return false;
-  const b = build(s, type, p.sector, p.slotIndex, bot);
+  // on rockslide plots, reinforced when it can afford it
+  const reinforced = p.tags.includes('rockfall') && s.resources.materials >= plotBuildCost(s, type, true) + 15;
+  if (s.resources.materials < plotBuildCost(s, type, reinforced) + 15) return false;
+  const b = build(s, type, p.sector, p.slotIndex, bot, reinforced);
   if (!b) return false;
   if (bot > 0) droneTargets[bot - 1] = { x: p.x, y: p.y };
   log(s, `${bot > 0 ? `${t('bot')} ${bot}: ` : ''}${t('build')} ${t('b.' + type)} → ${t('s.' + p.sector)}`, 'bot');
@@ -122,6 +142,11 @@ export function decide(s: GameState, bot: number, tasks: Task[] = ALL_TASKS): bo
   // 0. Taking cover is the player's call: allies never order it. Only the solo autopilot (balance runs,
   // standing in for the player) does.
   if (bot === 0 && playerCover(s)) return true;
+  // Claiming land is the player's call too: only the solo autopilot claims, the best region on offer.
+  if (bot === 0 && s.claims > 0) {
+    const r = bestRegion(s);
+    if (r && claimLand(s, r.id)) return true;
+  }
 
   // 1. Repairs: broken-down buildings first, then the most damaged (outside impact so it's not wasted).
   if ((has('defense') || has('economy')) && (!s.wave.impactTriggered || s.wave.impactEnded)) {

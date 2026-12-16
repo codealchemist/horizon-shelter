@@ -3,7 +3,10 @@ import { ok } from './setup.ts';
 const sc = await import('../src/scatter.ts');
 const ground = await import('../src/ground.ts');
 const { WORLD } = await import('../src/config.ts');
+const state = await import('../src/state.ts');
 
+// the starting map alone (no regions shown)
+ground.setGroundRegions([], []);
 const props = sc.scatterProps();
 const again = sc.scatterProps();
 const inside = props.filter((p) => p.x > 0 && p.x < WORLD.w && p.y > 0 && p.y < WORLD.h);
@@ -17,3 +20,13 @@ const kinds = new Set(props.map((p) => p.kind));
 ok(`every prop in the kit is used (${kinds.size} kinds)`, kinds.size === 13);
 const town = props.filter((p) => ['crates', 'barrels', 'tires', 'sandbags', 'fence'].includes(p.kind));
 ok(`junk lies near the buildings (${town.length})`, town.length > 10 && town.every((p) => sc.nearestPlot(p.x, p.y) < 160 || p.x < 0 || p.x > WORLD.w || p.y < 0 || p.y > WORLD.h));
+
+// new land: offered regions get their own props and set pieces, never on a plot or in a lake
+const g = state.createState(1);
+const all = sc.scatterProps();
+const pieces = g.frontier.flatMap((r) => sc.featureProps(r));
+ok(`offered land has set pieces (${pieces.length})`, pieces.length >= g.frontier.length * 4);
+ok('no prop on a plot of new land', all.every((p) => sc.nearestPlot(p.x, p.y) >= sc.PLOT_CLEAR));
+const kinds2 = new Set(all.map((p) => p.kind));
+ok(`new land brings new kinds of props (${kinds2.size})`, kinds2.size > kinds.size);
+ok('set pieces are the same each time', JSON.stringify(pieces) === JSON.stringify(g.frontier.flatMap((r) => sc.featureProps(r))));

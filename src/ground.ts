@@ -1,6 +1,9 @@
 // Terrain shape shared by the 3D world and the scenery placement (scatter.ts, tested in Node): plain math, no Three.js.
 // North Ridge is a mesa, the Protected Center a raised plateau, the Perimeter open ground and the Lowlands a basin with a river.
-import { WORLD } from './config';
+import { REGIONS, WORLD } from './config';
+import type { Feature, Region } from './regions';
+
+const CELL = REGIONS.cell;
 
 export const MESA_H = 118;
 export const HILL_H = 58;
@@ -44,8 +47,67 @@ function hillMask(x: number, y: number) {
   return Math.min(smooth(372, 400, x + n), smooth(1128, 1100, x + n), smooth(742, 716, y + n));
 }
 
+// ── New land ────────────────────────────────────────────────────────────────
+
+/** Regions shown on the map (claimed and offered), set by state.applyRegions. */
+let REG: { r: Region; claimed: boolean }[] = [];
+export function setGroundRegions(claimed: Region[], offered: Region[]) {
+  REG = [...claimed.map((r) => ({ r, claimed: true })), ...offered.map((r) => ({ r, claimed: false }))];
+}
+export const groundRegions = () => REG;
+
+/** Ground level of a region before its features: ridge country is mesa-high, the lowlands low. */
+export const REGION_LEVEL: Record<string, number> = { north_ridge: MESA_H, lowlands: LOW_H, perimeter: 0, center: HILL_H };
+/** Water surface of a lake, below its region's ground level. */
+export const lakeLevel = (r: Region) => REGION_LEVEL[r.climate] - 9;
+
+/** What a feature adds to (or takes from) the ground at a point. */
+function featureHeight(f: Feature, x: number, y: number): number {
+  const d = Math.hypot(x - f.x, y - f.y);
+  switch (f.kind) {
+    case 'mountain': {
+      const t = 1 - d / (f.r * 1.45);
+      if (t <= 0) return 0;
+      const ridges = 0.75 + 0.5 * fbm(x / 34 + f.x, y / 34);
+      return (f.big ? 170 : 110) * Math.pow(t, 1.25) * ridges;
+    }
+    case 'lake': return -24 * smooth(f.r * 1.15, f.r * 0.7, d);
+    case 'geyser': return 9 * Math.exp(-(((d - f.r) / 11) ** 2)) - 16 * smooth(f.r * 0.95, f.r * 0.35, d);
+    case 'rocks': return Math.max(0, (fbm(x / 20 + 3, y / 20) - 0.42) * 30) * smooth(f.r * 1.5, f.r * 0.5, d);
+    default: return (fbm(x / 30, y / 30 + 7) - 0.5) * 4 * smooth(f.r * 1.4, f.r * 0.6, d); // ruins: rubbly ground
+  }
+}
+
+/** Ground height inside a region: its level, its features, and flat pads under its plots. */
+function regionHeight(r: Region, x: number, y: number): number {
+  const base = REGION_LEVEL[r.climate] + (fbm(x / 90, y / 90) - 0.5) * 6;
+  let h = base;
+  for (const f of r.features) h += featureHeight(f, x, y);
+  let pad = 0;
+  for (const p of r.plots) pad = Math.max(pad, smooth(82, 54, Math.hypot(x - p.x, y - p.y)));
+  return h + (base - h) * pad;
+}
+
 /** Ground height at a game-space point. */
 export function heightAt(x: number, y: number): number {
+  const h0 = baseHeightAt(x, y);
+  if (!REG.length) return h0;
+  let acc = 0, w = 0;
+  for (const { r } of REG) {
+    const q = { x: r.gx * CELL.w, y: r.gy * CELL.h };
+    const inside = Math.min(x - q.x, q.x + CELL.w - x, y - q.y, q.y + CELL.h - y);
+    if (inside < -45) continue;
+    const m = smooth(-45, 45, inside);
+    acc += m * regionHeight(r, x, y);
+    w += m;
+  }
+  if (w <= 0) return h0;
+  const rest = Math.max(0, 1 - w);
+  return (acc + rest * h0) / (w + rest);
+}
+
+/** The starting map's ground (and the desert around it). */
+function baseHeightAt(x: number, y: number): number {
   const n = fbm(x / 90, y / 90);
   const mesa = MESA_H * mesaMask(x, y) + (n - 0.5) * 5;
   const hill = HILL_H * hillMask(x, y) + (n - 0.5) * 3;

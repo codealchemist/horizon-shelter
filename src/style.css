@@ -598,3 +598,20 @@ h4 .ic, .schip .ic, .hstat .ic, .legend .ic, .chip .ic { width: 1.05em; height: 
 .bc-orders, .bc-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .bc-orders button { font-size: 13px; }
 button.toggled { border-color: var(--accent); background: rgba(78, 225, 193, 0.14); }
+
+/* New land: offered regions, plot traits, reinforced builds */
+.land { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.land-head { font-weight: 700; }
+.land-head.good { color: var(--good); }
+.land-card { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); }
+.land-card.on { border-color: #ffd36b; box-shadow: 0 0 0 1px #ffd36b inset; }
+.land-card .chips, .tags .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.land-card button.big:not(:disabled) { border-color: #ffd36b; color: #ffd36b; }
+.tags { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.tagline { display: flex; flex-direction: column; padding: 6px 8px; border-radius: 8px; background: var(--panel2); border-left: 3px solid var(--line); }
+.tagline.tag-acid, .tagline.tag-rockfall, .tagline.tag-shore { border-left-color: var(--warn); }
+.tagline.tag-geothermal, .tagline.tag-ore, .tagline.tag-salvage { border-left-color: var(--good); }
+.reinf { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+.reinf.forced button { opacity: 1; border-color: var(--warn); }
+.land-chip { border-color: #ffd36b !important; color: #ffd36b; }
+.sector-label.offered { border-style: dashed; border-color: #ffd36b; color: #ffd36b; }

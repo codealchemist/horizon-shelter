@@ -1,4 +1,4 @@
-import { createState, GameState, SAVE_VERSION } from './state';
+import { applyRegions, createState, GameState, SAVE_VERSION } from './state';
 
 const FORMAT = 'horizon-shelter-save';
 const SLOT_KEY = (slot: string) => `hs.save.${slot}`;
@@ -37,6 +37,7 @@ export function fromSaveFile(data: unknown): GameState {
   };
   if (!merged.buildings.some((b) => b.type === 'main_shelter')) throw new Error('Save has no Main Shelter');
   merged.version = SAVE_VERSION;
+  applyRegions(merged); // v5 saves have no new land yet: they get the fresh game's offered regions
   return merged;
 }
 

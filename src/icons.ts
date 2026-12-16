@@ -62,6 +62,14 @@ import zzz from '@tabler/icons/outline/zzz.svg?raw';
 import deviceMobileRotated from '@tabler/icons/outline/device-mobile-rotated.svg?raw';
 import layoutSidebarRight from '@tabler/icons/outline/layout-sidebar-right.svg?raw';
 import deviceFloppy from '@tabler/icons/outline/device-floppy.svg?raw';
+import biohazard from '@tabler/icons/outline/biohazard.svg?raw';
+import mountain from '@tabler/icons/outline/mountain.svg?raw';
+import ripple from '@tabler/icons/outline/ripple.svg?raw';
+import flame from '@tabler/icons/outline/flame.svg?raw';
+import diamond from '@tabler/icons/outline/diamond.svg?raw';
+import buildingFortress from '@tabler/icons/outline/building-fortress.svg?raw';
+import mapPlus from '@tabler/icons/outline/map-plus.svg?raw';
+import steam from '@tabler/icons/outline/steam.svg?raw';
 
 const RAW = {
   'alert-triangle': alertTriangle,
@@ -124,6 +132,14 @@ const RAW = {
   'layout-sidebar-right': layoutSidebarRight,
   'device-floppy': deviceFloppy,
   'home-shield': homeShield,
+  'biohazard': biohazard,
+  'mountain': mountain,
+  'ripple': ripple,
+  'flame': flame,
+  'diamond': diamond,
+  'building-fortress': buildingFortress,
+  'map-plus': mapPlus,
+  'steam': steam,
 } as const;
 export type IconName = keyof typeof RAW;
 
@@ -179,6 +195,14 @@ export const EMOJI_ICON: Record<string, IconName> = {
   '❔': 'help',
   '⚖': 'scale',
   '★': 'star',
+  '☣': 'biohazard',
+  '⛰': 'mountain',
+  '🌊': 'ripple',
+  '♨': 'flame',
+  '💎': 'diamond',
+  '🏰': 'building-fortress',
+  '🧭': 'map-plus',
+  '💨': 'steam',
   '⏱': 'clock',
   '✕': 'x',
   '☰': 'menu-2',

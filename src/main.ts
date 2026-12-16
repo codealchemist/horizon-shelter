@@ -4,7 +4,7 @@ import { getLang, setLang } from './i18n';
 import { Renderer } from './render';
 import { AUTOSAVE, saveSlot } from './save';
 import { activeEvents, advanceClock, tick } from './sim';
-import { createState, GameState } from './state';
+import { createState, GameState, landBounds } from './state';
 import { loadTheme } from './theme';
 import type { World3D } from './three/world';
 import { UI } from './ui';
@@ -51,6 +51,7 @@ import('./three/world')
     world.setAngle(theme.view.angle);
     world.setCameraMove({ zoom: theme.view.zoom, side: theme.view.side, forward: theme.view.forward, height: theme.view.height });
     world.onSectorTap = (sector, x, y) => ui.openSector(sector, x, y);
+    world.onRegionTap = (id) => ui.openOffer(id);
     world.setPreview(document.getElementById('pip') as HTMLCanvasElement);
     renderer.people = world.peopleSpots;
     ui.onQuality = (q) => world?.setQuality(q);
@@ -124,6 +125,7 @@ function frame(now: number) {
   if (striking && !wasStriking && theme.view.autoOverview) ui.setView('overview');
   wasStriking = striking;
   const onMap = ui.view === 'map';
+  renderer.bounds = landBounds(state);
   if (world) {
     if (onMap) renderer.clampCam(); // the 3D map follows the map camera: settle it first
     world.highlight = onMap ? renderer.area : null;
