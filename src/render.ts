@@ -5,7 +5,7 @@
  * badges, power lines, coverage, risk, the selection and markers on people.
  */
 import { iconImage, IconName } from './icons';
-import { DisasterId, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, WORLD } from './config';
+import { DisasterId, HOME, inRect, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, WORLD } from './config';
 import { PlotTag, regionRect } from './regions';
 import { t } from './i18n';
 import { activeEvents, energy, forecast } from './sim';
@@ -35,8 +35,7 @@ const TAG_IMG: Record<PlotTag, [IconName, string]> = {
   acid: ['biohazard', '#b6f03c'], geothermal: ['flame', '#ff9a3c'], rockfall: ['mountain', '#e0b07a'], ore: ['diamond', '#8fd3ff'],
   shore: ['ripple', '#6fc3ff'], salvage: ['package', '#ffd36b'],
 };
-export const inRect = (r: { x: number; y: number; w: number; h: number }, x: number, y: number) =>
-  x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+export { inRect } from './config';
 
 export class Renderer {
   canvas: HTMLCanvasElement;
@@ -52,7 +51,7 @@ export class Renderer {
   /** A tap on the map: the plot under it, or null. Robots are not picked on the map. */
   onTap: (plot: Plot | null) => void = () => {};
   /** The land to frame when no area is open (the whole map grows with new regions). */
-  bounds = { x: 0, y: 0, w: WORLD.w, h: WORLD.h };
+  bounds = { ...HOME };
   /** When set, the map shows only this area and the camera stays inside it. */
   area: Area | null = null;
   /** Where the 3D world draws each person outside (map x and y, as x and z): markers and taps follow them. */

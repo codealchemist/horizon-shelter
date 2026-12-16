@@ -1,7 +1,7 @@
 // Where the 3D overview's scenery props go: plain math, no Three.js, so the rules can be tested in Node.
 // The props themselves come from public/models/scenery.glb (made in Blender by art/scenery_kit.py).
-import { WORLD } from './config';
-import { groundRegions, heightAt, lakeLevel, riverY } from './ground';
+import { HOME, WORLD } from './config';
+import { groundRegions, heightAt, lakeLevel, regionAt, riverY } from './ground';
 import { Feature, Region, regionRect } from './regions';
 import { PLOTS } from './state';
 
@@ -34,7 +34,7 @@ export const MAX_SLOPE = 0.45;
 
 /** Area scattered, in game coordinates: the playable map (and regions shown) and the ground the camera sees around it. */
 function area() {
-  const rects = [{ x: 0, y: 0, w: WORLD.w, h: WORLD.h }, ...groundRegions().map(regionRect)];
+  const rects = [HOME, ...groundRegions().map(regionRect)];
   return {
     x0: Math.min(...rects.map((q) => q.x)) - 420, x1: Math.max(...rects.map((q) => q.x + q.w)) + 420,
     y0: Math.min(...rects.map((q) => q.y)) - 420, y1: Math.max(...rects.map((q) => q.y + q.h)) + 300,
@@ -95,7 +95,7 @@ const NEAR: Partial<Record<Feature['kind'], Table>> = {
 };
 
 function zone(x: number, y: number, plot: number, river: number): Table {
-  const reg = groundRegions().find((r) => { const q = regionRect(r); return x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h; });
+  const reg = regionAt(x, y);
   if (reg) {
     for (const f of reg.features) {
       const d = Math.hypot(x - f.x, y - f.y);
@@ -123,7 +123,7 @@ export function scatterProps(seed = 1): PropSpot[] {
       const x = gx + r() * CELL, y = gy + r() * CELL;
       const roll = r(), rot = r() * Math.PI * 2, sc = 0.8 + r() * 0.5;
       const plot = nearestPlot(x, y);
-      const inRegion = regs.some((g) => { const q = regionRect(g); return x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h; });
+      const inRegion = !!regionAt(x, y);
       const river = inRegion ? Infinity : Math.abs(y - riverY(x));
       if (plot < PLOT_CLEAR || river < RIVER_CLEAR || slopeAt(x, y) > MAX_SLOPE || underWater(x, y)) continue;
       let acc = 0;

@@ -1,8 +1,7 @@
 import './style.css';
 import { runBots } from './bots';
-import { getLang, setLang, t } from './i18n';
-import { iconize } from './icons';
-import { HOME, Minimap } from './minimap';
+import { getLang, setLang } from './i18n';
+import { Minimap } from './minimap';
 import { Renderer } from './render';
 import { AUTOSAVE, saveSlot } from './save';
 import { activeEvents, advanceClock, tick } from './sim';
@@ -18,29 +17,28 @@ let running = false;
 let lastWave = 1;
 const theme = loadTheme();
 const renderer = new Renderer(document.getElementById('map') as HTMLCanvasElement, theme);
-const minimap = new Minimap(document.querySelector('#minimap canvas') as HTMLCanvasElement);
+const minimap = new Minimap(document.querySelector('#minimap canvas') as HTMLCanvasElement, document.getElementById('minimap-home')!);
+let world: World3D | null = null;
+
+/** A new or loaded game: play it, frame the whole map, and show it from the starting land. */
+function startGame(s: GameState) {
+  state = s;
+  lastWave = s.wave.number;
+  renderer.fit();
+  world?.reset();
+  running = true;
+}
 
 const ui = new UI(
   () => state,
   renderer,
   theme,
-  (players, bots) => {
-    state = createState(players, bots);
-    lastWave = 1;
-    renderer.fit();
-    running = true;
-  },
-  (loaded) => {
-    state = loaded;
-    lastWave = loaded.wave.number;
-    renderer.fit();
-    running = true;
-  },
+  (players, bots) => startGame(createState(players, bots)),
+  startGame,
 );
 minimap.onOffer = (id) => ui.openOffer(id);
 
 // The 3D world: the overview, and the map under the information canvas (render.ts).
-let world: World3D | null = null;
 ui.setView('overview');
 import('./three/world')
   .then(({ World3D }) => {
@@ -56,8 +54,8 @@ import('./three/world')
     world.setCameraMove({ zoom: theme.view.zoom, side: theme.view.side, forward: theme.view.forward, height: theme.view.height });
     world.onSectorTap = (sector, x, y) => ui.openSector(sector, x, y);
     ui.capture = (w, h) => world!.capture(w, h);
-    minimap.onFocus = (id, rect) => world?.flyTo(id, rect);
-    ui.onHome = () => world?.flyTo('home', HOME);
+    minimap.onFocus = (id) => world?.flyTo(id);
+    ui.onHome = () => world?.flyTo('home');
     world.setPreview(document.getElementById('pip') as HTMLCanvasElement);
     renderer.people = world.peopleSpots;
     ui.onQuality = (q) => world?.setQuality(q);
@@ -78,10 +76,7 @@ const dev = {
   async setup(opts: { wave?: number; players?: number; bots?: boolean; phase?: 'prep' | 'alert' | 'impact' | 'recovery'; lang?: 'en' | 'es' } = {}) {
     const { wave = 1, players = 1, bots = true, phase = 'prep', lang } = opts;
     if (lang) setLang(lang);
-    state = createState(players, bots);
-    lastWave = 1;
-    renderer.fit();
-    running = true;
+    startGame(createState(players, bots));
     ui.gameStarted = true;
     const step = (dt: number) => { runBots(state, dt); advanceClock(state, dt, true); };
     let guard = 0;
@@ -142,7 +137,7 @@ function frame(now: number) {
   if (striking && !wasStriking && theme.view.autoOverview) ui.setView('overview');
   wasStriking = striking;
   const onMap = ui.view === 'map';
-  renderer.bounds = landBounds(state, false);
+  renderer.bounds = landBounds(state);
   if (world) {
     if (onMap) renderer.clampCam(); // the 3D map follows the map camera: settle it first
     world.highlight = onMap ? renderer.area : null;
@@ -157,12 +152,7 @@ function frame(now: number) {
   miniClock += dt;
   if (!onMap && miniAccum >= 0.1) {
     miniAccum = 0;
-    const focus = world?.focusId ?? 'home';
-    minimap.draw(state, focus, ui.offer, miniClock);
-    const home = document.getElementById('minimap-home')!;
-    home.hidden = focus === 'home';
-    const label = `🏠 ${t('minimap.home')}`;
-    if (home.dataset.label !== label) { home.dataset.label = label; home.innerHTML = iconize(label); }
+    minimap.draw(state, world?.focusId ?? 'home', ui.offer, miniClock);
   }
   uiAccum += realDt;
   if (uiAccum >= 0.2) { uiAccum = 0; ui.update(); }

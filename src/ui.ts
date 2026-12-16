@@ -64,7 +64,7 @@ export class UI {
   private graphicsDirty = true;
   gameStarted = false;
   private flash = '';
-  /** Build panel: build the next building reinforced; the offered region last tapped on the map. */
+  /** Build panel: build the next building reinforced; the offered region picked in the claim list (it glows on the minimap). */
   reinforced = false;
   offer: string | null = null;
   private last: Record<string, string> = {};

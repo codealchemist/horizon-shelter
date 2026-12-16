@@ -1,7 +1,4 @@
-import {
-  BATTERY, BUILDINGS, BuildingType, CAPS, CLOCK, COOP, DISASTER_DEFS, DisasterId, DRONES, FACTORY, SEWER, WEAR, SHELTER, SHELTER_DEFAULT, PHASES, PhaseId, PLOT_GRID, SECTOR_RECTS, SECTORS, SectorId,
-  REGIONS, REINFORCED, START, WORLD, TechId, THREAT_PER_WAVE, waveDuration, WAVE_INTRO,
-} from './config';
+import { BATTERY, BUILDINGS, BuildingType, CAPS, CLOCK, COOP, DISASTER_DEFS, DisasterId, DRONES, FACTORY, HOME, PhaseId, PHASES, PLOT_GRID, REGIONS, REINFORCED, SECTOR_RECTS, SectorId, SECTORS, SEWER, SHELTER, SHELTER_DEFAULT, START, TechId, THREAT_PER_WAVE, WAVE_INTRO, waveDuration, WEAR } from './config';
 import { setGroundRegions } from './ground';
 import { frontierCells, generateRegion, PlotTag, Region, regionRect, regionSlot } from './regions';
 
@@ -357,8 +354,8 @@ export const sectorRects = (sector: SectorId) => [...SECTOR_RECTS[sector], ...LA
 export const regionOf = (s: GameState, p: Plot) => (p.region ? s.regions.find((r) => r.id === p.region) : undefined);
 
 /** The map area to frame: the starting map plus claimed (and, with `offered`, offered) regions. */
-export function landBounds(s: GameState, offered = true) {
-  const rects = [{ x: 0, y: 0, w: WORLD.w, h: WORLD.h }, ...s.regions.map(regionRect), ...(offered ? s.frontier.map(regionRect) : [])];
+export function landBounds(s: GameState, offered = false) {
+  const rects = [HOME, ...s.regions.map(regionRect), ...(offered ? s.frontier.map(regionRect) : [])];
   const x0 = Math.min(...rects.map((r) => r.x)), y0 = Math.min(...rects.map((r) => r.y));
   const x1 = Math.max(...rects.map((r) => r.x + r.w)), y1 = Math.max(...rects.map((r) => r.y + r.h));
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };

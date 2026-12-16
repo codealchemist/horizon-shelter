@@ -234,6 +234,9 @@ export const WORLD = { w: 1500, h: 1050 };
 export const PLOT_SIZE = 104;
 
 export interface Rect { x: number; y: number; w: number; h: number }
+/** The starting land: the whole original map. */
+export const HOME: Rect = { x: 0, y: 0, w: WORLD.w, h: WORLD.h };
+export const inRect = (r: Rect, x: number, y: number) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 /** Sector areas; perimeter is split into west + east wings. */
 export const SECTOR_RECTS: Record<SectorId, Rect[]> = {
   north_ridge: [{ x: 0, y: 0, w: 1500, h: 330 }],

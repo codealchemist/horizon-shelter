@@ -2,11 +2,10 @@
 // sector layout. North Ridge is a mesa, the Protected Center a raised plateau,
 // the Perimeter open ground and the Lowlands a basin with a river.
 import * as THREE from 'three';
-import { WORLD } from '../config';
+import { HOME, WORLD } from '../config';
 
 export { clamp01, fbm, HILL_H, heightAt, LOW_H, MESA_H, OX, OZ, padHeight, RIVER_LEVEL, riverY, smooth } from '../ground';
-import { fbm, groundRegions, HILL_H, heightAt, lakeLevel, MESA_H, OX, OZ, REGION_LEVEL, RIVER_LEVEL, riverY } from '../ground';
-import { regionRect } from '../regions';
+import { fbm, HILL_H, heightAt, lakeLevel, MESA_H, OX, OZ, regionAt, REGION_LEVEL, RIVER_LEVEL, riverY } from '../ground';
 
 // ── Toon helpers ────────────────────────────────────────────────────────────
 
@@ -43,7 +42,7 @@ function axis(min: number, max: number, inMin: number, inMax: number, fine: numb
 }
 
 /** The ground mesh around `land` (the starting map plus any regions shown): fine over the land, coarse beyond. */
-export function buildTerrain(land = { x: 0, y: 0, w: WORLD.w, h: WORLD.h }): THREE.Mesh {
+export function buildTerrain(land = HOME): THREE.Mesh {
   const big = land.w * land.h > WORLD.w * WORLD.h * 1.5;
   const xs = axis(land.x - 1700, land.x + land.w + 1700, land.x - 160, land.x + land.w + 160, big ? 17 : 14, 70);
   const ys = axis(land.y - 1500, land.y + land.h + 1300, land.y - 160, land.y + land.h + 160, big ? 17 : 14, 70);
@@ -104,11 +103,6 @@ export function buildTerrain(land = { x: 0, y: 0, w: WORLD.w, h: WORLD.h }): THR
   mesh.receiveShadow = true;
   mesh.name = 'terrain';
   return mesh;
-}
-
-/** The claimed region a point lies in, if any. */
-function regionAt(x: number, y: number) {
-  return groundRegions().find((r) => { const q = regionRect(r); return x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h; });
 }
 
 /** Ground colour inside a region: soil by climate, bare rock up mountains, acid stains round geysers, lake beds. */

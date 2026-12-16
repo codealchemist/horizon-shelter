@@ -8,7 +8,7 @@ import { OutlineEffect } from 'three/examples/jsm/effects/OutlineEffect.js';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
-import { BuildingType, DISASTER_DEFS, DisasterId, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, WORLD } from '../config';
+import { BuildingType, DISASTER_DEFS, DisasterId, HOME, inRect, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, WORLD } from '../config';
 import { droneTargets } from '../bots';
 import { t } from '../i18n';
 import { defenseRadius } from '../people';
@@ -17,7 +17,7 @@ import {
   Building, emergencyRepair, GameState, hpFrac, isActive, isBuilt, sewerGuard, personColor, dronePose, flat, plotOf, sectorAt, struckSectors,
   landBounds, LAND,
 } from '../state';
-import { lakeLevel, REGION_LEVEL } from '../ground';
+import { lakeLevel, REGION_LEVEL, smooth } from '../ground';
 import { Region, regionRect } from '../regions';
 import { regionName } from '../sim';
 import { DisasterFX, glowSprite, glowTexture } from './fx';
@@ -123,15 +123,12 @@ export class World3D {
 
   onSectorTap: (sector: SectorId, x: number, y: number) => void = () => {};
   /** The land that exists (starting map and claimed regions): the ground covers it. Offered land is not drawn. */
-  private land = { x: 0, y: 0, w: WORLD.w, h: WORLD.h };
+  private land = HOME;
   /** What the overview frames: the starting land ('home') or one claimed region (by id). See flyTo. */
   focusId = 'home';
-  private focus = { x: 0, y: 0, w: WORLD.w, h: WORLD.h };
   /** A camera move between two framings, eased over FLIGHT_SEC. */
   private flight: { from: THREE.Vector3; to: THREE.Vector3; t: number } | null = null;
   private landKey = '';
-  /** The game whose land is built (a new or loaded game is another object). */
-  private landGame: GameState | null = null;
   private terrain: THREE.Mesh;
   private scenery: THREE.Group | null = null;
   private horizon: THREE.Group;
@@ -399,7 +396,8 @@ export class World3D {
 
   /** The land to frame, in scene coordinates; `front` (Graphics) trims the near edge as it does on the starting map. */
   private frame() {
-    const L = this.focus;
+    const reg = this.focusId === 'home' ? undefined : LAND.regions.find((r) => r.id === this.focusId);
+    const L = reg ? regionRect(reg) : HOME;
     const trim = this.focusId === 'home' ? WORLD.h - this.camCfg.front : 0;
     return { x0: L.x - OX, x1: L.x + L.w - OX, z0: L.y - OZ, z1: L.y + L.h - OZ - trim };
   }
@@ -408,10 +406,9 @@ export class World3D {
    * Frame the starting land ('home') or a claimed region in the overview, flying the camera there. The ground,
    * buildings and props everywhere else stay as they are; only the camera moves.
    */
-  flyTo(id: string, rect: { x: number; y: number; w: number; h: number }) {
+  flyTo(id: string) {
     const from = this.camBase.clone();
     this.focusId = id;
-    this.focus = rect;
     this.fitCamera();
     this.flight = { from, to: this.camBase.clone(), t: 0 };
     this.camBase.copy(from);
@@ -530,8 +527,7 @@ export class World3D {
         h = heightAt(p.x + OX, p.z + OZ);
       }
       const x = p.x + OX, y = p.z + OZ;
-      const inBox = (q: { x: number; y: number; w: number; h: number }) => x >= q.x && y >= q.y && x <= q.x + q.w && y <= q.y + q.h;
-      if (!inBox({ x: 0, y: 0, w: WORLD.w, h: WORLD.h }) && !LAND.regions.some((r) => inBox(regionRect(r)))) return null;
+      if (!inRect(HOME, x, y) && !LAND.regions.some((r) => inRect(regionRect(r), x, y))) return null;
       return { x, y, sector: sectorAt(x, y) };
     };
     let down: { x: number; y: number } | null = null;
@@ -591,7 +587,7 @@ export class World3D {
     if (this.flight && dt > 0) {
       const f = this.flight;
       f.t = Math.min(1, f.t + dt / FLIGHT_SEC);
-      const e = f.t * f.t * (3 - 2 * f.t);
+      const e = smooth(0, 1, f.t);
       // arc up a little on the way, so the camera rises over the land between
       this.camBase.lerpVectors(f.from, f.to, e).setY(this.camBase.y + Math.sin(Math.PI * e) * f.from.distanceTo(f.to) * 0.15);
       this.aimCamera();
@@ -1048,22 +1044,25 @@ export class World3D {
   }
 
   /**
-   * When regions are offered or claimed: grow the ground, place the props again, add lakes, acid pools and steam
+   * A new or loaded game (main calls this): frame the starting land and build this game's land on the next draw.
+   * Region ids restart at r1 in every game, so the land is rebuilt even when the ids match the last game's.
+   */
+  reset() {
+    this.focusId = 'home';
+    this.landKey = 'stale';
+  }
+
+  /**
+   * When regions are claimed: grow the ground, place the props again, add lakes, acid pools and steam
    * vents, red threat fences and labels for the regions, and frame the camera on the new land.
    */
   private syncLand(s: GameState) {
-    // ids restart at r1 in every game: key on where each region is and its seed, so a new or loaded game rebuilds
-    const key = s.regions.map((r) => `${r.id}:${r.gx},${r.gy}:${r.seed}`).join('|') || '-';
-    if (key === this.landKey && this.landGame === s) return;
+    const key = s.regions.map((r) => r.id).join(',') || '-';
+    if (key === this.landKey) return;
     const first = this.landKey === '';
     this.landKey = key;
-    this.land = landBounds(s, false);
-    // within one game keep framing the focused region (claims only add land); a new or loaded game starts at home
-    const sameGame = this.landGame === s;
-    this.landGame = s;
-    const focused = sameGame ? s.regions.find((r) => r.id === this.focusId) : undefined;
-    if (focused) this.focus = regionRect(focused);
-    else { this.focusId = 'home'; this.focus = { x: 0, y: 0, w: WORLD.w, h: WORLD.h }; }
+    this.land = landBounds(s);
+    if (!s.regions.some((r) => r.id === this.focusId)) this.focusId = 'home';
     if (!first || s.regions.length) {
       this.scene.remove(this.terrain);
       this.terrain.geometry.dispose();

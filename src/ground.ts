@@ -1,7 +1,7 @@
 // Terrain shape shared by the 3D world and the scenery placement (scatter.ts, tested in Node): plain math, no Three.js.
 // North Ridge is a mesa, the Protected Center a raised plateau, the Perimeter open ground and the Lowlands a basin with a river.
-import { REGIONS, WORLD } from './config';
-import type { Feature, Region } from './regions';
+import { inRect, REGIONS, WORLD } from './config';
+import { Feature, Region, regionRect } from './regions';
 
 const CELL = REGIONS.cell;
 
@@ -55,6 +55,8 @@ export function setGroundRegions(claimed: Region[]) {
   REG = claimed;
 }
 export const groundRegions = () => REG;
+/** The claimed region a point lies in, if any. */
+export const regionAt = (x: number, y: number) => REG.find((r) => inRect(regionRect(r), x, y));
 
 /** Ground level of a region before its features: ridge country is mesa-high, the lowlands low. */
 export const REGION_LEVEL: Record<string, number> = { north_ridge: MESA_H, lowlands: LOW_H, perimeter: 0, center: HILL_H };
