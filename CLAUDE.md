@@ -6,6 +6,10 @@ Design doc: `horizon-shelter-game-design-prototype-specs-gdd.md`. Update it when
 
 ## Workflow
 - **Git:** commit directly on master. The remote is `origin` (GitHub, `codealchemist/horizon-shelter`). Commit only after the user says so, then ask about the next step. Push only when the user asks.
+- **Tickets:** work for later goes in GitHub Issues on `codealchemist/horizon-shelter` (`gh issue create`), never only in a chat message. File one for each planned feature, each bug found outside the current task, and each review finding that is skipped.
+  - Body: what is wrong or wanted, where in the code (files, functions), and how to check it is done. Labels: `bug`, `enhancement` or `cleanup`.
+  - Before starting work, check `gh issue list` for a matching issue; reference it in the commit (`Fixes #12`) so it closes when pushed.
+  - `gh` is not signed in: it uses git's saved token for this repo, in the same command and never printed. Git keys it by repo path (`credential.useHttpPath`), so the path is required: `GITHUB_TOKEN="$(printf 'protocol=https\nhost=github.com\npath=codealchemist/horizon-shelter.git\n\n' | git credential fill | sed -n 's/^password=//p')" gh issue list -R codealchemist/horizon-shelter`. The local `gh` is old (1.11): no `gh label`; use `gh api` for labels.
 - **Check everything with one command:** `npm run check` runs types, sim tests and the build, and prints only failures.
   - Sim tests play random games, so a rare test-only FAIL can be noise: run `npm test` once more before digging in.
   - `npm test -- <name>` runs a single test file.

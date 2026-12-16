@@ -467,3 +467,14 @@ Each robot has a **battery** (`0–100%`).
 * **Reinforced buildings:** any building can be built reinforced from the plot panel (`×1.6` cost, `×1.4` health); on acid it is forced. Bots skip acid plots, prefer ore plots for extractors and geothermal plots for power plants, and build reinforced on rockslide plots when they can afford it.
 * **Overview and minimap:** the overview frames the starting land. A low-resolution minimap in its corner shows all the land: the starting land by sector and each claimed region (with its features and buildings) as delimited areas, offered regions as dashed boxes with a "?", threatened areas pulsing red. It frames everything, so it zooms out as land is claimed. Tapping an area flies the overview camera there (a button brings it back home); tapping an offered box shows its claim card.
 * **Look:** the terrain grows with the claimed land (mountain peaks, lake bowls with water, geyser craters with glowing acid, steam and stained ground). Scenery is placed by feature: rock spires, scree, mine entrances, toppled cable-car pylons and warning signs on mountains; reeds, a pier, a rusted boat hull and drowned trees at lakes; acid crystals, corroded car frames, hazard barrels and mushroom rings by geysers; standing stones, glowing ore veins and rock arches in rock fields; a collapsed overpass, fallen wind turbine, crashed dish, buried bus, fuel tanks or radio mast in ruins; mutated cactus on the open flats. Eruptions throw up a steam burst and rockslides raise dust.
+
+## 19\. Planned (not built yet): Victory, The Summit
+
+The game gets a way to win. Nothing here is implemented yet (GitHub issue #1).
+
+* **The goal:** the horizon is ringed by mountains. Claiming land toward them brings the city closer to the top, and holding land at the top wins the game.
+* **When it unlocks:** the player has survived at least **20 waves** and has claimed a region in the mountain area.
+* **Mountain area:** region rows two or more levels above the North Ridge (region grid row −2 and beyond, counting the row just north of the starting land as −1). Claiming land northward is the climb toward the top.
+* **Mountain zones:** regions in the mountain area are harder to build on and to keep running: higher build costs, more wear and more frequent hazards (rockslides, cold, thin power). The exact numbers belong in config and should be tuned with the balance runs.
+* **Winning:** one claimed mountain region is enough. Keep every building in it fully working (none broken, damaged or destroyed) for **half a wave's duration** without a break. Losing a building resets the count.
+* **Victory scene:** a high-quality rendered video of a robot climbing to the mountain top and stopping to take in the horizon with awe, then the final report. How it is made and shipped is decided later.
