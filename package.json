@@ -7,6 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "deploy": "netlify deploy --build --prod",
+    "deploy:draft": "netlify deploy --build",
     "typecheck": "tsc --noEmit",
     "test": "tsx sim-tests/run.ts",
     "balance": "tsx sim-tests/balance.ts",

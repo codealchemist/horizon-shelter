@@ -10,6 +10,8 @@ npm run check      # types + sim tests + build, prints only failures
 npm test           # rule checks, headless (npm test -- collapse runs one file)
 npm run balance    # bot-played games, collapses per wave (see below)
 npm run preview    # serve the production build (dist/) locally, service worker included
+npm run deploy     # build and publish to Netlify (needs the Netlify CLI, logged in and linked: netlify login, netlify link)
+npm run deploy:draft  # the same, to a draft URL for checking before it goes live
 ```
 
 ## Deploy and install
