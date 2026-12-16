@@ -7,10 +7,9 @@ import { t } from './i18n';
 import { iconize } from './icons';
 import { FeatureKind, Region, regionRect } from './regions';
 import { activeEvents, forecast, regionName } from './sim';
+import { SOIL } from './soil';
 import { GameState, landBounds, plotOf, sectorRects } from './state';
 
-/** Ground colour of each area, by climate (the starting land's sectors and the regions that share it). */
-const SOIL: Record<SectorId, string> = { center: '#6d6a62', north_ridge: '#8a7356', lowlands: '#55703e', perimeter: '#9a8258' };
 const FEATURE: Record<FeatureKind, string> = { mountain: '#c9b79a', lake: '#4f9fd1', geyser: '#b8f04a', rocks: '#8d8479', ruins: '#b0714a' };
 
 export class Minimap {
