@@ -5,7 +5,7 @@ README.md has the commands, the code map (what each file holds) and how the sim 
 Design doc: `horizon-shelter-game-design-prototype-specs-gdd.md`. Update it when a mechanic or a panel changes.
 
 ## Workflow
-- **Git:** commit directly on master. There is no remote, so never push. Commit only after the user says so, then ask about the next step.
+- **Git:** commit directly on master. The remote is `origin` (GitHub, `codealchemist/horizon-shelter`). Commit only after the user says so, then ask about the next step. Push only when the user asks.
 - **Check everything with one command:** `npm run check` runs types, sim tests and the build, and prints only failures.
   - Sim tests play random games, so a rare test-only FAIL can be noise: run `npm test` once more before digging in.
   - `npm test -- <name>` runs a single test file.
