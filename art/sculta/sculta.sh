@@ -2,9 +2,12 @@
 # Build 3D models with Sculta inside an isolated container (the alternative to the Blender scripts in art/).
 #
 #   art/sculta/sculta.sh build                                  build the image (pinned commit, see Dockerfile)
-#   art/sculta/sculta.sh run MODEL.sculta OUT... [-- ARGS...]   evaluate a script, copy out only OUT files
+#   art/sculta/sculta.sh run [-v] MODEL.sculta [OUT...] [-- ARGS...]   evaluate a script, copy out only OUT files
+#   art/sculta/sculta.sh compare NAME                           Blender vs Sculta captures + stats (see compare/)
 #   art/sculta/sculta.sh spec [ARGS...]                         print the language reference
 #
+# lib.sculta (shared helpers) goes in front of every model. With no OUT, `run` only checks the script.
+# It prints a one-line summary and any problems; -v adds a line per part. Errors name the model's own line.
 # OUT files: .glb .obj .stl (mesh), .png (preview render), .svg (blueprint). ARGS go to `sculta eval`
 # (default: --scene). Example:
 #   art/sculta/sculta.sh run art/sculta/models/cargo.sculta art/out/sculta/cargo.glb art/out/sculta/cargo.png
@@ -38,14 +41,15 @@ case "${1:-}" in
 
   run)
     shift
-    [ $# -ge 2 ] || die "usage: run MODEL.sculta OUT... [-- ARGS...]"
+    verbose=""; [ "${1:-}" = "-v" ] && { verbose="-v"; shift; }
+    [ $# -ge 1 ] || die "usage: run [-v] MODEL.sculta [OUT...] [-- ARGS...]"
     script="$1"; shift
     [ -f "$script" ] || die "no script at $script"
     outs=(); while [ $# -gt 0 ] && [ "$1" != "--" ]; do outs+=("$1"); shift; done
     [ "${1:-}" = "--" ] && shift
     extra=("$@"); [ ${#extra[@]} -gt 0 ] || extra=(--scene)
 
-    args=(eval "${extra[@]}")
+    args=(eval --json "${extra[@]}")
     inner=()
     for i in "${!outs[@]}"; do
       ext="${outs[$i]##*.}"; ext="$(echo "$ext" | tr '[:upper:]' '[:lower:]')"
@@ -63,7 +67,9 @@ case "${1:-}" in
     stage="$(mktemp -d)"
     trap 'docker rm -f "$cid" >/dev/null 2>&1 || true; rm -rf "$stage"' EXIT
 
-    status=0; docker start -ai "$cid" < "$script" || status=$?
+    lib_lines=$(wc -l < "$HERE/lib.sculta" | tr -d " ")
+    status=0; cat "$HERE/lib.sculta" "$script" | docker start -ai "$cid" > "$stage/report.json" || status=$?
+    python3 -I "$HERE/report.py" "$script" "$lib_lines" $verbose < "$stage/report.json" || true
     [ $status -eq 0 ] || { echo "sculta.sh: sculta exited with $status; nothing copied" >&2; exit $status; }
 
     for i in "${!outs[@]}"; do
@@ -84,8 +90,24 @@ case "${1:-}" in
     done
     ;;
 
+  compare)
+    # Needs art/out/blender/NAME.glb (run_in_blender.py + pull-glb) and art/out/sculta/NAME.glb, and the
+    # dev server (`npm run dev`, port 5178) to serve the viewer. Writes art/out/compare_NAME.png.
+    name="${2:-}"; [ -n "$name" ] || die "usage: compare NAME"
+    root="$(cd "$HERE/../.." && pwd)"
+    for t in blender sculta; do [ -f "$root/art/out/$t/$name.glb" ] || die "missing art/out/$t/$name.glb"; done
+    node "$HERE/compare/glbstats.mjs" "$root/art/out/blender/$name.glb" "$root/art/out/sculta/$name.glb"
+    url="http://localhost:5178/art/sculta/compare/compare.html?m=$name"
+    curl -sf -o /dev/null "$url" || die "the dev server isn't answering on port 5178 (npm run dev)"
+    png="$root/art/out/compare_$name.png"
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --use-angle=swiftshader \
+      --enable-unsafe-swiftshader --hide-scrollbars --window-size=1280,1440 --virtual-time-budget=15000 \
+      --screenshot="$png" "$url" >/dev/null 2>&1
+    echo "captures: $png"
+    ;;
+
   *)
-    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac

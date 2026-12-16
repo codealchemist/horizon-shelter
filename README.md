@@ -29,10 +29,11 @@ Models can be built two ways, so we can pick a tool per model and compare the ou
 * **Sculta:** `.sculta` scripts in `art/sculta/models/`, run by `art/sculta/sculta.sh` in a Docker container. The image is a ~4 MB static CLI built from source at a pinned, reviewed commit (v0.4.7, `art/sculta/Dockerfile`). Runs get no network, no host folders and no capabilities. The script goes in on stdin; only the output files named on the command line come out, after a check of type and size.
   ```bash
   art/sculta/sculta.sh build                       # once, or after changing the pin
-  art/sculta/sculta.sh spec                        # language reference
-  art/sculta/sculta.sh run art/sculta/models/cargo.sculta art/out/sculta/cargo.glb art/out/sculta/cargo.png -- --scene --view iso
+  art/sculta/sculta.sh run art/sculta/models/main_shelter.sculta              # check only: one summary line, then problems
+  art/sculta/sculta.sh run art/sculta/models/main_shelter.sculta art/out/sculta/main_shelter.glb art/out/sculta/main_shelter.png -- --scene --view iso
+  art/sculta/sculta.sh compare main_shelter        # Blender vs Sculta: stats table + art/out/compare_main_shelter.png (needs the dev server)
   ```
-  Write outputs to `art/out/sculta/` (git-ignored) to compare. Copy a model into `public/models/` only once it should replace the Blender one. Sculta can't write glTF extras, so the game's `role`/`color`/`axis`/`speed` data has no Sculta form yet. Before updating the pin, review the new code again.
+  `art/sculta/lib.sculta` (palette, `B()`, seams, shading, glowing parts) goes in front of every model, and errors name the model's own line. `art/sculta/NOTES.md` has the language conventions and pitfalls: read it instead of `sculta.sh spec`. Write outputs to `art/out/sculta/` (git-ignored); for `compare`, put the Blender export in `art/out/blender/` (`pull-glb art/out/blender`). Copy a model into `public/models/` only once it should replace the Blender one. Sculta can't write the game's glTF extras (`role`/`color`/`axis`/`speed`); models carry them in part names for now (#14). Before updating the pin, review the new code again.
 
 ## Simulation tests (`sim-tests/`)
 
@@ -85,7 +86,7 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `art/site.py` | Blender script for construction scaffolding (one tier the game stacks to a building's height, plus a top rail) and three rubble piles the game picks from |
 | `art/main_shelter.py` | Blender script for the Main Shelter (panelled dome, blast door, mast, radar), with ambient occlusion computed by ray casting into its vertex colours |
 | `art/make_icons.py` | Draws the app icons (a shelter dome at dusk) and renders the PNGs with headless Chrome into `public/icons/` |
-| `art/sculta/` | Sculta path: `Dockerfile` (pinned build), `sculta.sh` (isolated runs), `models/*.sculta` (scripts; `cargo.sculta` is a test crate) |
+| `art/sculta/` | Sculta path: `Dockerfile` (pinned build), `sculta.sh` (isolated runs, compact report via `report.py`), `lib.sculta` (shared helpers), `NOTES.md` (conventions, pitfalls), `compare/` (side-by-side viewer and GLB stats), `models/*.sculta` (`main_shelter` port; `cargo` test crate) |
 | `art/scenery_kit.py` | Blender script that builds the scenery kit; run it in the sandboxed Blender MCP, then copy the export with `pull-glb` into `public/models/` |
 
 `window.hs.state` exposes the live state in the browser console. `await hs.dev.setup({ wave: 6, players: 3, phase: 'alert' })` starts a game and fast-forwards it with the bots playing; `hs.dev.run(seconds)` advances it.
