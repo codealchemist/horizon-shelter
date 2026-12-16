@@ -70,6 +70,7 @@ import diamond from '@tabler/icons/outline/diamond.svg?raw';
 import buildingFortress from '@tabler/icons/outline/building-fortress.svg?raw';
 import mapPlus from '@tabler/icons/outline/map-plus.svg?raw';
 import steam from '@tabler/icons/outline/steam.svg?raw';
+import photo from '@tabler/icons/outline/photo.svg?raw';
 
 const RAW = {
   'alert-triangle': alertTriangle,
@@ -140,6 +141,7 @@ const RAW = {
   'building-fortress': buildingFortress,
   'map-plus': mapPlus,
   'steam': steam,
+  'photo': photo,
 } as const;
 export type IconName = keyof typeof RAW;
 
@@ -202,6 +204,7 @@ export const EMOJI_ICON: Record<string, IconName> = {
   '💎': 'diamond',
   '🏰': 'building-fortress',
   '🧭': 'map-plus',
+  '🖼': 'photo',
   '💨': 'steam',
   '⏱': 'clock',
   '✕': 'x',

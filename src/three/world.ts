@@ -1124,6 +1124,31 @@ export class World3D {
   snapshot(): string {
     return this.canvas.toDataURL('image/png');
   }
+
+  /**
+   * The overview at a fixed size (for the share image): resize the drawing buffer, frame the land, draw one frame with
+   * the outlines, read it back, then put the canvas back as it was. Lights, sky and labels are not touched.
+   */
+  capture(w: number, h: number): HTMLCanvasElement {
+    const map = this.map;
+    this.map = null;
+    const before = this.renderer.getPixelRatio();
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(w, h, false);
+    this.resolution.set(w, h);
+    this.size = { w, h };
+    this.fitCamera();
+    this.camera.position.copy(this.camBase);
+    this.camera.lookAt(this.camTarget);
+    this.outline.render(this.scene, this.camera);
+    const out = document.createElement('canvas');
+    out.width = w; out.height = h;
+    out.getContext('2d')!.drawImage(this.canvas, 0, 0, w, h);
+    this.map = map;
+    this.renderer.setPixelRatio(before);
+    this.resize();
+    return out;
+  }
 }
 
 function hash(s: string) {

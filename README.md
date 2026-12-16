@@ -9,7 +9,15 @@ npm run build      # typecheck + production build to dist/
 npm run check      # types + sim tests + build, prints only failures
 npm test           # rule checks, headless (npm test -- collapse runs one file)
 npm run balance    # bot-played games, collapses per wave (see below)
+npm run preview    # serve the production build (dist/) locally, service worker included
 ```
+
+## Deploy and install
+
+* **Netlify:** `netlify.toml` builds with `npm run build` and publishes `dist/`. During Netlify builds `URL` holds the site's address, which `vite.config.ts` writes into the link preview tags (`%SITE_URL%` in `index.html`; they need absolute URLs). Elsewhere, set `SITE_URL` when building.
+* **Install (web app):** `public/manifest.webmanifest` (fullscreen, landscape), icons in `public/icons/`, iPhone home-screen tags in `index.html`. The build writes `dist/sw.js` from the template `src/sw.js`: it caches every file of the build on first visit, so the installed game starts and plays offline; a new deploy gets a new cache and the old one is dropped. The dev server has no service worker.
+* **Icons:** `python3 -I art/make_icons.py` draws them (SVG, rendered with headless Chrome).
+* **Link preview and install screenshot:** in the dev build, set up a good-looking game, close the map, then Dev → Save share images. It writes `public/og-image.jpg` (1200×630, with the title) and `public/screenshots/overview-wide.jpg` (the install dialog's screenshot).
 
 ## Simulation tests (`sim-tests/`)
 
@@ -35,7 +43,9 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/render.ts` | The map's information layer: a transparent canvas over the 3D map. Owns the map camera (one area at a time, camera lock, pan/zoom/pinch) and taps; draws free plots, construction and health, badges, power lines, coverage, risk, selection, markers on robots (damaged, battery flat or low, carrying a spare), weather tints |
 | `src/ground.ts` | Terrain shape (heights, river, mesa, plateau, and regions: mountains, lake bowls, geyser craters, flat plot pads) shared by the 3D world and the scenery placement; plain math, no Three.js |
 | `src/theme.ts` | Graphics and Dev theme (building colours, layers, camera), persisted to localStorage; defaults are the built-in values plus `src/theme.defaults.json` |
-| `vite.config.ts` | Dev server only: `POST /__dev/theme-defaults` writes `src/theme.defaults.json` (Dev → Save as game defaults) |
+| `vite.config.ts` | Dev server: `POST /__dev/theme-defaults` writes `src/theme.defaults.json` (Dev → Save as game defaults); `POST /__dev/share-image` writes the share images. Build: fills in the site address for the preview tags and writes `dist/sw.js` |
+| `src/sw.js` | Service worker template (offline play of the installed game); the build fills in its version and file list |
+| `src/poster.ts` | Dev build only: the share images (link preview with the title, install screenshot) from the overview |
 | `src/ui.ts` | `UI` class: HUD, forecast, view bar, menu (saves), modal state, click dispatch (`data-act` switch), theme editing |
 | `src/ui/helpers.ts` | Shared HTML helpers (`mxFrame`, `stackBar`, `meter`, `sparkline`, `miniBars`, `chip`, `tabsRow`, `filterRow`, `insight`, `ruleCards`, `trendDelta`, `pStatus`…) and the `InfoCtx` panels receive |
 | `src/ui/panels/*.ts` | One info panel per file: `materials`, `energy`, `stability`, `wave`, `population` |
@@ -58,6 +68,7 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `art/vehicles.py` | Blender script for the cargo drone (six rotors, cargo pod) and the bot allies' drones (rotors turn; parts with the material `team` take each drone's colour) |
 | `art/site.py` | Blender script for construction scaffolding (one tier the game stacks to a building's height, plus a top rail) and three rubble piles the game picks from |
 | `art/main_shelter.py` | Blender script for the Main Shelter (panelled dome, blast door, mast, radar), with ambient occlusion computed by ray casting into its vertex colours |
+| `art/make_icons.py` | Draws the app icons (a shelter dome at dusk) and renders the PNGs with headless Chrome into `public/icons/` |
 | `art/scenery_kit.py` | Blender script that builds the scenery kit; run it in the sandboxed Blender MCP, then copy the export with `pull-glb` into `public/models/` |
 
 `window.hs.state` exposes the live state in the browser console. `await hs.dev.setup({ wave: 6, players: 3, phase: 'alert' })` starts a game and fast-forwards it with the bots playing; `hs.dev.run(seconds)` advances it.

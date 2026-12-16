@@ -420,6 +420,7 @@ export class UI {
       case 'theme-import': (document.getElementById('theme-file') as HTMLInputElement).click(); break;
       case 'theme-reset': this.applyTheme(defaultTheme()); break;
       case 'save-defaults': if (import.meta.env.DEV) void this.saveDefaults(); break;
+      case 'share-images': if (import.meta.env.DEV) void this.saveShareImages(); break;
       case 'cam-reset': {
         const v = this.theme.view; Object.assign(v, { zoom: 1, side: 0, forward: 0, height: 0 });
         saveTheme(this.theme); this.onCameraMove({ zoom: 1, side: 0, forward: 0, height: 0 }); this.graphicsDirty = true;
@@ -449,6 +450,23 @@ export class UI {
   }
 
   /** Dev build only: write the current Graphics settings to src/theme.defaults.json as the game's defaults. */
+  /** Set by main once the 3D world is up: the overview at a fixed size (for the share images). */
+  capture: ((w: number, h: number) => HTMLCanvasElement) | null = null;
+
+  private async saveShareImages() {
+    if (!import.meta.env.DEV) return;
+    const msg = (text: string) => { const el = document.getElementById('share-images-msg'); if (el) el.textContent = text; };
+    if (!this.capture) { msg(t('dev.saveFailed')); return; }
+    msg('…');
+    try {
+      const { saveShareImages } = await import('./poster');
+      const files = await saveShareImages(this.capture);
+      msg(`${t('dev.shareSaved')}: ${files.join(', ')}`);
+    } catch (err) {
+      msg(`${t('dev.saveFailed')}: ${String(err)}`);
+    }
+  }
+
   private async saveDefaults() {
     if (!import.meta.env.DEV) return;
     const msg = (text: string) => { const el = document.getElementById('save-defaults-msg'); if (el) el.textContent = text; };

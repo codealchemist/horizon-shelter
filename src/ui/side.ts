@@ -351,6 +351,8 @@ export function devPanel(th: Theme, prev: DisasterId[]): string {
   return `
     <div class="row wrap">${chip('save-defaults', '💾 ' + t('dev.saveDefaults'))} <span id="save-defaults-msg" class="small muted"></span></div>
     <div class="small muted">${t('dev.saveDefaultsHint')}</div>
+    <div class="row wrap">${chip('share-images', '🖼 ' + t('dev.shareImages'))} <span id="share-images-msg" class="small muted"></span></div>
+    <div class="small muted">${t('dev.shareImagesHint')}</div>
     <div id="dev-live"></div>
     <h4>${t('dev.camera')}</h4>
     <label class="row">${t('view.perspective')} <input type="range" min="8" max="30" step="1" value="${th.view.tilt}" data-theme="tilt"> <b id="tilt-val">${th.view.tilt}°</b></label>

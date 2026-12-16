@@ -52,6 +52,7 @@ import('./three/world')
     world.setCameraMove({ zoom: theme.view.zoom, side: theme.view.side, forward: theme.view.forward, height: theme.view.height });
     world.onSectorTap = (sector, x, y) => ui.openSector(sector, x, y);
     world.onRegionTap = (id) => ui.openOffer(id);
+    ui.capture = (w, h) => world!.capture(w, h);
     world.setPreview(document.getElementById('pip') as HTMLCanvasElement);
     renderer.people = world.peopleSpots;
     ui.onQuality = (q) => world?.setQuality(q);
@@ -100,6 +101,14 @@ const dev = {
     return dev.summary();
   },
 };
+
+// The installed game (and repeat visits) start from the cache and play offline. Production builds only: the dev
+// server has no service worker, so edits always show.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch((err) => console.warn('Offline play is not available.', err));
+  });
+}
 
 // Expose for console debugging.
 (window as unknown as { hs: unknown }).hs = { get state() { return state; }, ui, renderer, get world() { return world; }, dev };
