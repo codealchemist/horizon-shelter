@@ -58,8 +58,6 @@ export class Renderer {
   people: ReadonlyMap<number, { x: number; z: number }> = new Map();
 
   private fxLevel = 0; // smoothed 0..1
-  /** Animation clock: only advances while the game runs, so pausing freezes every animation. */
-  private clock = 0;
   private userMoved = false; // auto-fit on resize until the player pans/zooms
   private pointers = new Map<number, { x: number; y: number }>();
   private drag: { x: number; y: number; moved: boolean; pinch?: number } | null = null;
@@ -250,13 +248,11 @@ export class Renderer {
 
   // ── Main draw ─────────────────────────────────────────────────────────────
 
-  draw(s: GameState, dt: number) {
+  draw(s: GameState, dt: number, time: number) {
     const { ctx, canvas } = this;
     const events = [...new Set([...activeEvents(s), ...this.previewFx])];
     this.fxLevel += ((events.length ? 1 : 0) - this.fxLevel) * Math.min(1, dt * 1.5);
     const fx = this.fxLevel * this.theme.fxIntensity;
-    this.clock += dt;
-    const time = this.clock;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);

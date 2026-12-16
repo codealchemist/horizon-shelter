@@ -114,7 +114,6 @@ export class World3D {
   private smokeState: { p: THREE.Vector3; v: THREE.Vector3; life: number }[] = [];
   private fire: THREE.Sprite[] = [];
   private dummy = new THREE.Object3D();
-  private clock = 0;
   private fxLevel = 0;
   private alertLevel = 0;
   private hover: SectorId | null = null;
@@ -549,10 +548,8 @@ export class World3D {
 
   // ── Per-frame sync ────────────────────────────────────────────────────────
 
-  draw(s: GameState, dt: number) {
+  draw(s: GameState, dt: number, time: number) {
     if (!this.ready || this.canvas.clientWidth < 2) return; // hidden (e.g. no preview on phones)
-    this.clock += dt;
-    const time = this.clock;
     this.syncLand(s);
     const events = [...new Set([...activeEvents(s), ...this.getPreviewFx()])];
     this.fxLevel += ((events.length ? 1 : 0) - this.fxLevel) * Math.min(1, dt * 1.2);
