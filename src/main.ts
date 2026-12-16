@@ -121,6 +121,8 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 let lastFrame = performance.now();
 let uiAccum = 0;
 let miniAccum = 0;
+/** The minimap's animation clock: like the map's, it only runs with the game, so pausing freezes its pulses. */
+let miniClock = 0;
 let wasStriking = false;
 function frame(now: number) {
   const realDt = Math.min(0.1, (now - lastFrame) / 1000);
@@ -152,10 +154,11 @@ function frame(now: number) {
   if (onMap) renderer.draw(state, dt);
   // the minimap, in the overview only, a few times a second (it is small and low-res)
   miniAccum += realDt;
+  miniClock += dt;
   if (!onMap && miniAccum >= 0.1) {
     miniAccum = 0;
     const focus = world?.focusId ?? 'home';
-    minimap.draw(state, focus, ui.offer, now / 1000);
+    minimap.draw(state, focus, ui.offer, miniClock);
     const home = document.getElementById('minimap-home')!;
     home.hidden = focus === 'home';
     const label = `🏠 ${t('minimap.home')}`;

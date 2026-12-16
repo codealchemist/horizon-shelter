@@ -446,7 +446,6 @@ export class UI {
     URL.revokeObjectURL(a.href);
   }
 
-  /** Dev build only: write the current Graphics settings to src/theme.defaults.json as the game's defaults. */
   /** Set by main once the 3D world is up: fly the overview back to the starting land. */
   onHome: () => void = () => {};
   /** Set by main once the 3D world is up: the overview at a fixed size (for the share images). */
@@ -466,6 +465,7 @@ export class UI {
     }
   }
 
+  /** Dev build only: write the current Graphics settings to src/theme.defaults.json as the game's defaults. */
   private async saveDefaults() {
     if (!import.meta.env.DEV) return;
     const msg = (text: string) => { const el = document.getElementById('save-defaults-msg'); if (el) el.textContent = text; };

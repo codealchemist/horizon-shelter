@@ -50,7 +50,7 @@ export class Minimap {
     const sx = ((e.clientX - r.left) / r.width) * this.canvas.width, sy = ((e.clientY - r.top) / r.height) * this.canvas.height;
     const x = (sx - this.view.px) / this.view.k + this.view.ox, y = (sy - this.view.py) / this.view.k + this.view.oy;
     const offered = s.frontier.find((g) => inside(regionRect(g), x, y));
-    if (offered) return { id: offered.id, rect: regionRect(offered), offered: true, name: `🧭 ${t('land.offered')} · ${regionName(offered)}` };
+    if (offered) return { id: offered.id, rect: regionRect(offered), offered: true, name: `${t('land.offered')} · ${regionName(offered)}` };
     const claimed = s.regions.find((g) => inside(regionRect(g), x, y));
     if (claimed) return { id: claimed.id, rect: regionRect(claimed), offered: false, name: regionName(claimed) };
     if (inside(HOME, x, y)) return { id: 'home', rect: HOME, offered: false, name: t('minimap.homeLand') };

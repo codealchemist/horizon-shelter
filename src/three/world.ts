@@ -130,6 +130,8 @@ export class World3D {
   /** A camera move between two framings, eased over FLIGHT_SEC. */
   private flight: { from: THREE.Vector3; to: THREE.Vector3; t: number } | null = null;
   private landKey = '';
+  /** The game whose land is built (a new or loaded game is another object). */
+  private landGame: GameState | null = null;
   private terrain: THREE.Mesh;
   private scenery: THREE.Group | null = null;
   private horizon: THREE.Group;
@@ -1050,14 +1052,18 @@ export class World3D {
    * vents, red threat fences and labels for the regions, and frame the camera on the new land.
    */
   private syncLand(s: GameState) {
-    const key = s.regions.map((r) => r.id).join(',') || '-';
-    if (key === this.landKey) return;
+    // ids restart at r1 in every game: key on where each region is and its seed, so a new or loaded game rebuilds
+    const key = s.regions.map((r) => `${r.id}:${r.gx},${r.gy}:${r.seed}`).join('|') || '-';
+    if (key === this.landKey && this.landGame === s) return;
     const first = this.landKey === '';
     this.landKey = key;
     this.land = landBounds(s, false);
-    // a loaded game may not have the focused region; a new game starts at home
-    const focused = s.regions.find((r) => r.id === this.focusId);
-    if (!focused) { this.focusId = 'home'; this.focus = { x: 0, y: 0, w: WORLD.w, h: WORLD.h }; }
+    // within one game keep framing the focused region (claims only add land); a new or loaded game starts at home
+    const sameGame = this.landGame === s;
+    this.landGame = s;
+    const focused = sameGame ? s.regions.find((r) => r.id === this.focusId) : undefined;
+    if (focused) this.focus = regionRect(focused);
+    else { this.focusId = 'home'; this.focus = { x: 0, y: 0, w: WORLD.w, h: WORLD.h }; }
     if (!first || s.regions.length) {
       this.scene.remove(this.terrain);
       this.terrain.geometry.dispose();
