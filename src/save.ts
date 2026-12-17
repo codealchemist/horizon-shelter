@@ -35,6 +35,18 @@ export function fromSaveFile(data: unknown): GameState {
     reports: st.reports ?? [],
     log: st.log ?? [],
   };
+  for (const b of merged.buildings) b.cargo ??= [];
+  for (const p of merged.people) p.cargo ??= null;
+  if ((f.version ?? 0) < 7) {
+    const oldPads = new Set(merged.buildings.filter((b) => b.type === 'drone_pad').map((b) => b.uid));
+    for (const b of merged.buildings) if (oldPads.has(b.uid)) { b.workers = 0; b.present = 0; b.output = 0; }
+    for (const p of merged.people) if (p.job && oldPads.has(p.job)) {
+      p.job = null;
+      if (p.at && oldPads.has(p.at)) { p.at = null; p.inside = null; }
+      p.dest = { kind: 'loiter', uid: null };
+      p.enterT = 0;
+    }
+  }
   if (!merged.buildings.some((b) => b.type === 'main_shelter')) throw new Error('Save has no Main Shelter');
   merged.version = SAVE_VERSION;
   applyRegions(merged); // v5 saves have no new land yet: they get the fresh game's offered regions

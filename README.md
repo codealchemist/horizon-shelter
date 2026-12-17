@@ -2,6 +2,8 @@
 
 Wave-based urban survival / resource management prototype. Spec: [horizon-shelter-game-design-prototype-specs-gdd.md](horizon-shelter-game-design-prototype-specs-gdd.md).
 
+The self-running Drone Landing Area stores up to three crates; idle robots carry deliveries to the Main Shelter before supplies enter stock.
+
 ```bash
 npm install
 npm run dev        # http://localhost:5173
@@ -58,7 +60,7 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/state.ts` | Game state, plots (the starting map's plus claimed regions', rebuilt by `applyRegions`), claims and offered regions, derived values (clock, robot batteries and spares, places and protection, struck and covered areas, drone pad, cargo drone pose), canonical snapshot |
 | `src/sim.ts` | Simulation: energy, waves/phases, construction, research, disasters, damage to robots, battery recharging, the robot factory, collapse, claiming land, terrain hazards (eruptions, rockslides), salvage, reinforced builds |
 | `src/regions.ts` | New land: seeded generation of regions (theme, features, 16 plots, plot traits, name), grid cells and frontier cells; plain math |
-| `src/people.ts` | Individual robots (still `Person` in code): jobs, battery drain, charging at the nearest free plug (and the player's charge / work-until-flat / back-to-work orders), rescues of flat robots, wear and breakdowns, walking, taking cover (only in the threatened areas), emergency repair crews, Repair facility stations (self-running; damaged robots first) and maintenance orders, defense coverage, damage, cargo drone deliveries (most needed supply first) |
+| `src/people.ts` | Individual robots (still `Person` in code): jobs, battery drain, charging at the nearest free plug (and the player's charge / work-until-flat / back-to-work orders), rescues of flat robots, wear and breakdowns, walking, taking cover (only in the threatened areas), emergency repair crews, Repair facility stations (self-running; damaged robots first) and maintenance orders, defense coverage, damage, and cargo drone deliveries carried from the pad to the Main Shelter |
 | `src/report.ts` | Event reports: scoring, prosperity, lessons, shareable PNG card |
 | `src/save.ts` | Save slots, autosave, JSON export/import |
 | `src/bots.ts` | Co-op bot allies (and the solo autopilot, which also claims land) |

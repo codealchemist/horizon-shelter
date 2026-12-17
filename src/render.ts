@@ -5,7 +5,7 @@
  * badges, power lines, coverage, risk, the selection and markers on people.
  */
 import { iconImage, IconName } from './icons';
-import { DisasterId, HOME, inRect, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, WORLD } from './config';
+import { DisasterId, DRONES, HOME, inRect, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, WORLD } from './config';
 import { PlotTag, regionRect } from './regions';
 import { t } from './i18n';
 import { activeEvents, energy, forecast } from './sim';
@@ -508,6 +508,10 @@ export class Renderer {
       if (!p) continue;
       let y = p.y + PLOT_SIZE * 0.52;
       const cap = places(s, b);
+      if (b.type === 'drone_pad') {
+        this.pill(p.x, y, 'tool', `${b.cargo.length}/${DRONES.maxCrates}`, b.cargo.length >= DRONES.maxCrates ? '#ffb347' : '#c6f68d');
+        y += 24;
+      }
       if (cap > 0) {
         const inside = occupants(s, b);
         const coming = reservedAt(s, b.uid, 'shelter') - insideAt(s, b.uid, 'shelter');

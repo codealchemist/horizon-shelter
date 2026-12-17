@@ -222,22 +222,29 @@ function unload(s: GameState, cargo: Cargo) {
   }
 }
 
+/** Apply a crate after a robot carries it to the Main Shelter. */
+function deliverCargo(s: GameState, cargo: Cargo) {
+  unload(s, cargo);
+  log(s, t('cargo.reachedShelter'), 'good');
+}
+
 /**
- * Cargo drones land every few hours while the pad is staffed and the sky is clear (`calm`), each carrying the
- * supply the city needs most right now. A late drone holds until then.
+ * Cargo drones land every few hours while the pad stands, has room, and the sky is clear (`calm`).
+ * Each landing stores a crate; stock changes only after a robot carries it to the Main Shelter.
  */
 export function updateDrones(s: GameState, calm: boolean) {
   const D = s.drones;
   const pad = padOf(s);
   if (!pad) { D.nextAt = null; return; }
   if (D.nextAt === null) {
+    if (!padOpen(s)) return;
     D.nextAt = s.time + rand(D.deliveries === 0 ? DRONES.firstH : DRONES.intervalH) * CLOCK.hourSec;
     return;
   }
   // Drones wait for a clear sky, and for the pad's own area to be out of a take-cover order.
   if (s.time < D.nextAt || !padOpen(s) || !calm || (s.cover && coverSectors(s).has(pad.sector))) return;
   const cargo = neededCargo(s);
-  unload(s, cargo);
+  pad.cargo.push(cargo);
   D.deliveries++;
   D.landedAt = s.time;
   D.last = cargo;
@@ -399,6 +406,7 @@ function chooseDest(s: GameState, p: Person) {
   };
 
   if (p.injured) {
+    p.cargo = null;
     if (p.rescue !== null) dropRescue(s, p);
     if (seekRepair()) return;
     if (mustCover(s, p)) seekShelter();
@@ -409,7 +417,11 @@ function chooseDest(s: GameState, p: Person) {
   const job = byUid(p.job);
   // An emergency repair crew works through the strike; everyone else in the covered areas takes cover.
   if (job && emergencyRepair(job)) { setDest(p, 'job', job.uid); return; }
-  if (mustCover(s, p)) { seekShelter(); return; }
+  if (mustCover(s, p)) {
+    // A robot caught carrying a delivery loses that crate when it abandons the route to take cover.
+    p.cargo = null;
+    seekShelter(); return;
+  }
   if (p.rescue !== null) {
     const dead = s.people.find((q) => q.id === p.rescue);
     if (!dead || !flat(dead)) { dropRescue(s, p); }
@@ -419,6 +431,17 @@ function chooseDest(s: GameState, p: Person) {
       if (b) { setDest(p, 'fetch', b.uid); return; }
       dropRescue(s, p);
     }
+  }
+  // Idle robots automatically clear pad crates, one robot per unclaimed crate.
+  if (p.cargo) {
+    const shelter = byUid(p.dest.uid)?.type === 'main_shelter' ? byUid(p.dest.uid) : s.buildings.find((b) => b.type === 'main_shelter');
+    if (shelter) { setDest(p, 'cargo', shelter.uid); return; }
+    p.cargo = null;
+  }
+  if (!p.job && !p.service && !p.chargeOrder && !lowBattery(p)) {
+    const pad = padOf(s);
+    const claimed = pad && s.people.filter((q) => q !== p && q.dest.kind === 'cargo' && q.dest.uid === pad.uid && q.cargo === null).length;
+    if (pad && pad.cargo.length > (claimed ?? 0)) { setDest(p, 'cargo', pad.uid); return; }
   }
   // Charging: plugged in until full. Then back to work, or, if the player sent it (or it has no job), it waits there.
   if (p.dest.kind === 'charge') {
@@ -478,7 +501,7 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
         const k = p.dest.kind;
         if ((b && k !== 'loiter') || dead) {
           p.enterT += dt;
-          const need = k === 'job' ? PEOPLE.jobEntrySec : k === 'fetch' || k === 'deliver' ? BATTERY.swapSec : PEOPLE.shelterEntrySec;
+          const need = k === 'job' ? PEOPLE.jobEntrySec : k === 'fetch' || k === 'deliver' || k === 'cargo' ? BATTERY.swapSec : PEOPLE.shelterEntrySec;
           if (p.enterT >= need) {
             p.enterT = 0;
             if (k === 'fetch' && b) {
@@ -489,6 +512,13 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
               returnEmpty(s, p.carrying);
               p.carrying = null; p.rescue = null;
               log(s, t('rescued'), 'good');
+              setDest(p, 'loiter', null);
+            } else if (k === 'cargo' && b?.type === 'drone_pad' && !p.cargo) {
+              const crate = b.cargo.shift();
+              if (crate) { p.cargo = crate; const home = s.buildings.find((x) => x.type === 'main_shelter'); setDest(p, 'cargo', home?.uid ?? null); }
+              else setDest(p, 'loiter', null);
+            } else if (k === 'cargo' && b?.type === 'main_shelter' && p.cargo) {
+              deliverCargo(s, p.cargo); p.cargo = null;
               setDest(p, 'loiter', null);
             } else if (b) {
               p.at = b.uid;
@@ -505,6 +535,7 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
       const rate = p.inside === 'work' ? B.workPerH : p.inside ? 0 : moving ? B.movePerH : B.idlePerH;
       p.battery = Math.max(0, p.battery - (rate * hrs) / B.capacityH);
       if (p.battery <= 0) {
+        p.cargo = null; // a stopped robot loses the crate it was carrying
         if (p.carrying) {
           // it carries a charged spare: it uses it, and the rescue goes to someone else
           p.battery = 1; returnEmpty(s, p.carrying); p.carrying = null; p.rescue = null;

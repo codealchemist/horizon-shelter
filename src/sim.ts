@@ -160,6 +160,7 @@ export function repair(s: GameState, b: Building): boolean {
 
 export function demolish(s: GameState, b: Building) {
   if (b.type === 'main_shelter') return;
+  b.cargo = [];
   s.resources.materials += Math.round(buildCost(s, b.type) * 0.3 * hpFrac(b) * b.progress);
   evacuate(s, b, null);
   s.buildings = s.buildings.filter((x) => x !== b);
@@ -406,6 +407,7 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
   const standingBefore = s.buildings.filter((b) => b.type !== 'main_shelter').length;
   for (const b of [...s.buildings]) {
     if (b.hp <= 0 && b.type !== 'main_shelter') {
+      b.cargo = []; // any crates still on a destroyed pad are lost
       evacuate(s, b, report);
       s.buildings = s.buildings.filter((x) => x !== b);
       if (report) report.structures.destroyed.push(b.type);

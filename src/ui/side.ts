@@ -1,12 +1,13 @@
 import { BATTERY, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PEOPLE, REPAIR, SectorId, TECHS, TechId, WEAR } from '../config';
 import { t } from '../i18n';
 import { chargePlugs, chargersAt, defenseRadius, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, reservedAt, workerCap } from '../people';
+import { DRONES } from '../config';
 import { eventNames } from '../report';
 import { canBuild, energy, needsReinforced, regionName, repairCost, techAvailable, underStrike } from '../sim';
 import { landPanel, tagLines } from './land';
 import {
   batteryStock, Building, buildingAtPlot, flat, GameState, hasTech, lacksCrew, idleWorkers, isBuilt, lowBattery, occupants,
-  operational, padOf, padOpen, Person, places, plotAt, plotBuildCost, protection, regionOf, robotCost, standing, totalPlaces,
+  operational, padOf, Person, places, plotAt, plotBuildCost, protection, regionOf, robotCost, standing, totalPlaces,
 } from '../state';
 import { Theme } from '../theme';
 import { bLabel, chip, energyBar, esc, fmt, hrs, pStatus, r0, STATUS_COLOR, STATUS_ICON } from './helpers';
@@ -207,13 +208,15 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
 
 /** "Next drone in 3.2 h · brings materials" and friends. */
 export function droneLine(s: GameState): string {
-  if (!padOf(s)) return t('info.noAirport');
+  const pad = padOf(s);
+  if (!pad) return t('info.noAirport');
+  const count = `${t('cargo.crates')}: ${pad.cargo.length}/${DRONES.maxCrates}`;
+  if (pad.cargo.length >= DRONES.maxCrates) return `<b>${count}</b> · <span class="warn">${t('cargo.padFull')}</span>`;
   const next = nextDroneIn(s);
   if (next === null) return t('info.noAirport');
-  if (!padOpen(s)) return `<span class="warn">${t('airportClosed')}</span>`;
   const cargo = neededCargo(s);
   const what = cargo === 'materials' ? `🧱 +${droneMaterials(s)}` : t('cargo.' + cargo);
-  return `${t('info.nextArrival')} ${next > 0 ? hrs(next) : t('info.flightHolding')} · ${t('cargo.brings')} ${what}`;
+  return `<b>${count}</b> · ${t('info.nextArrival')} ${next > 0 ? hrs(next) : t('info.flightHolding')} · ${t('cargo.brings')} ${what}`;
 }
 
 /** Spare batteries: charged, recharging, out of the supply. */
