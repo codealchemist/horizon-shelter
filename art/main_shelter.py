@@ -9,7 +9,7 @@
 # Everything else is one mesh, `shelter_body`, with toon colours per material and ambient occlusion computed here by
 # ray casting and stored per face corner in its colour attribute (the game multiplies it into the material colour).
 #
-# Regenerate: run this in the sandbox, then `./pull-glb ~/dev/horizon-shelter/public/models`
+# Regenerate: python3 -I art/run_in_blender.py art/main_shelter.py --pull art/out/blender (see art/BLENDER_NOTES.md)
 # (move the old main_shelter.glb away first: pull-glb never overwrites).
 import math
 import os
@@ -19,7 +19,6 @@ import bpy
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
-OUT = "/home/blender/work/export/main_shelter.glb"
 
 for ob in list(bpy.data.objects):
     bpy.data.objects.remove(ob)
@@ -177,6 +176,7 @@ R, SQ, BASE = 48.0, 0.72, 13.0
 def dome(bm):
     bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=12, radius=R)
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < -0.01], context="VERTS")
+    bmesh.ops.holes_fill(bm, edges=bm.edges, sides=0)  # close the floor so the mesh is closed
     bmesh.ops.rotate(bm, cent=(0, 0, 0), matrix=Matrix.Rotation(math.pi / 16, 3, "Z"), verts=bm.verts)
 
 
@@ -191,16 +191,35 @@ def dome_point(az: float, pol: float, out=0.0):
     return p + n * out, n
 
 
+# One rib per octagon corner, swept along the dome as a single mesh with a chamfered 2.6 x 2.2 profile (the look of
+# the bevelled boxes it replaces: 1,248 triangles where 72 boxes took ~3,200).
+RIB = [(-1.0, -1.1), (1.0, -1.1), (1.3, -0.8), (1.3, 0.8), (1.0, 1.1), (-1.0, 1.1), (-1.3, 0.8), (-1.3, -0.8)]
+
+
+def rib(az, steps=9, span=1.32, out=0.6):
+    def f(bm):
+        pts = [dome_point(az, k / steps * span, out) for k in range(steps + 1)]
+        rings = []
+        for k, (p, n) in enumerate(pts):
+            t = (pts[min(k + 1, steps)][0] - pts[max(k - 1, 0)][0]).normalized()
+            n = (n - t * n.dot(t)).normalized()
+            side = t.cross(n)
+            if k in (0, steps):  # run 0.2 past each end, like the boxes did
+                p = p + t * (0.2 if k == steps else -0.2)
+            rings.append([bm.verts.new(p + side * a + n * b) for a, b in RIB])
+        m = len(RIB)
+        for k in range(steps):
+            for j in range(m):
+                a, b = rings[k], rings[k + 1]
+                bm.faces.new((a[j], a[(j + 1) % m], b[(j + 1) % m], b[j]))
+        bm.faces.new(list(reversed(rings[0])))
+        bm.faces.new(rings[-1])
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return f
+
+
 for i in range(8):
-    az = i / 8 * math.tau + math.pi / 8
-    steps = 9
-    for k in range(steps):
-        a0, a1 = k / steps * 1.32, (k + 1) / steps * 1.32
-        p0, _ = dome_point(az, a0, 0.6)
-        p1, _ = dome_point(az, a1, 0.6)
-        mid, n = dome_point(az, (a0 + a1) / 2, 0.6)
-        tan = p1 - p0
-        body.add(cube, METAL_LIGHT, frame(tan, n, mid) @ S(2.6, tan.length + 0.4, 2.2), bevel=0.3)
+    body.add(rib(i / 8 * math.tau + math.pi / 8), METAL_LIGHT)
 
 # ── Roof hatch with railing ─────────────────────────────────────────────────
 top = BASE + R * SQ
@@ -209,7 +228,7 @@ body.add(cyl(12.5, 12.5, 1.6, 12), METAL, T((0, 0, top + 1)))
 for i in range(10):
     a = i / 10 * math.tau
     body.add(cube, METAL_LIGHT, box(0.8, 0.8, 6, 14 * math.cos(a), 14 * math.sin(a), top + 1))
-body.add(lambda bm: bmesh.ops.create_cone(bm, cap_ends=False, segments=20, radius1=14.4, radius2=14.4, depth=0.8), METAL_LIGHT, T((0, 0, top + 6.6)))
+body.add(ring(14.8, 14.0, 0.8, 12), METAL_LIGHT, T((0, 0, top + 6.2)))  # top rail (closed, 12 sides like the hatch)
 
 # ── Entrance: blast door portal, canopy, hazard band, lamps, ramp ───────────
 FY = -48.0  # portal centre (front is -Y)
@@ -350,12 +369,4 @@ for poly in me.polygons:
         attr.data[li].color = (ao, ao, ao, 1)
 me.color_attributes.active_color = attr
 
-os.makedirs(os.path.dirname(OUT), exist_ok=True)
-if os.path.exists(OUT):
-    os.remove(OUT)
-bpy.ops.export_scene.gltf(
-    filepath=OUT, export_format="GLB", export_apply=True, export_yup=True, export_extras=True,
-    export_vertex_color="ACTIVE", export_normals=True, export_materials="EXPORT",
-)
-tris = sum(sum(len(p.vertices) - 2 for p in ob.data.polygons) for ob in root.children)
-print(f"exported main shelter: {len(root.children)} parts, {tris} triangles, {os.path.getsize(OUT)} bytes -> {OUT}")
+print(export(root, "main_shelter"))

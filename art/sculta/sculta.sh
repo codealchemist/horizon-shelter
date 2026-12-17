@@ -45,7 +45,9 @@ case "${1:-}" in
     [ $# -ge 1 ] || die "usage: run [-v] MODEL.sculta [OUT...] [-- ARGS...]"
     script="$1"; shift
     [ -f "$script" ] || die "no script at $script"
-    outs=(); while [ $# -gt 0 ] && [ "$1" != "--" ]; do outs+=("$1"); shift; done
+    outs=(); while [ $# -gt 0 ] && [ "$1" != "--" ]; do
+      if [ "$1" = "-v" ]; then verbose="-v"; else outs+=("$1"); fi; shift
+    done
     [ "${1:-}" = "--" ] && shift
     extra=("$@"); [ ${#extra[@]} -gt 0 ] || extra=(--scene)
 

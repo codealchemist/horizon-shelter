@@ -20,9 +20,10 @@ def ramp_z(y=0) = -1 + (y - RAMP_Y) * 0.1
 def nl(p=0) = 0.6 / sqrt(cos(p) * cos(p) / (R * R) + sin(p) * sin(p) / (R * SQ * R * SQ))
 def rr(p=0) = R * cos(p) + cos(p) / R * nl(p)
 def zz(p=0) = BASE + R * SQ * sin(p) + sin(p) / (R * SQ) * nl(p)
-def rib_at(p0=0, p1=0) = box(2.6, sqrt((rr(p1) - rr(p0)) * (rr(p1) - rr(p0)) + (zz(p1) - zz(p0)) * (zz(p1) - zz(p0))) + 0.4, 2.2, at=(rr((p0 + p1) / 2), 0, zz((p0 + p1) / 2)), rot=(-atan2(zz(p1) - zz(p0), rr(p0) - rr(p1)) * DEG, 0, -90)) | bevel(all, 0.3)
-# one column of 9 ribs pointing +X, turned to the first octagon corner and repeated 8 times round
-_rib_column = [rib_at(k * 1.32 / 9, (k + 1) * 1.32 / 9) for k in range(9)] | flat() | rot(0, 0, 22.5) | radial(8)
+# one rib swept along the dome (chamfered 2.6 x 2.2 profile, like the Blender ribs' bevel), turned to the
+# first octagon corner and repeated 8 times round: 1,248 tris where 72 bevelled boxes took ~3,900
+_rib_path = [(rr(k * 1.32 / 9), 0, zz(k * 1.32 / 9)) for k in range(10)]
+_rib_column = sweep([(-1.0, -1.1), (1.0, -1.1), (1.3, -0.8), (1.3, 0.8), (1.0, 1.1), (-1.0, 1.1), (-1.3, 0.8), (-1.3, -0.8)], _rib_path) | rot(0, 0, 22.5) | radial(8)
 
 # ── buttress wedge (slopes down and away from the dome), standing at corner angle a ──
 def wedge(a=0) = extrude2d([(-6, 0), (6, 0), (-2.4, 16), (-6, 16)], -3.5, 3.5) | rot(90, 0, 0) | move(59, 0, 1.5) | rot(0, 0, a) | bevel(all, 0.5)
@@ -57,7 +58,7 @@ metal = ao(metal(([cyl(12.5, 1.6, segs=12, z0=TOP + 1),
 
 metal_light = ao(metal_light(([_rib_column]
   + [B(0.8, 0.8, 6, 14 * cos(i * pi / 5), 14 * sin(i * pi / 5), TOP + 1) for i in range(10)]
-  + [pipe(14.8, 14.0, 0.8, segs=20, at=(0, 0, TOP + 6.6))]
+  + [pipe(14.8, 14.0, 0.8, segs=12, at=(0, 0, TOP + 6.6))]
   + [B(10.4, 1.6, 22, x, FY - 10.2, 0.6) | bevel(all, 0.3) for x in [-7, 7]]
   + [box(13, 13, 1.2, at=(x, y, 15.1), rot=(0, 0, r * DEG)) | bevel(all, 0.3) for (x, y, r) in VENTS]
   + [pipe_seg(i) for i in range(10)]

@@ -7,6 +7,9 @@ DEG = 180 / pi
 # Box with its base centre at (x, y, z), like box()/B() in the Blender scripts.
 def B(w=1, d=1, h=1, x=0, y=0, z=0) = box(w, d, h, at=(x, y, z + h / 2))
 
+# Square beam of width w between two points (legs, braces, rails, ladder rails): one closed mesh, 12 tris.
+def beam(a=(0, 0, 0), b=(0, 0, 1), w=1) = sweep([(-w / 2, -w / 2), (w / 2, -w / 2), (w / 2, w / 2), (-w / 2, w / 2)], [a, b])
+
 # ── Palette: the Blender scripts' sRGB colours, as linear glTF values ───────
 def concrete(m=0) = m | mat("concrete", color=(0.3663, 0.3813, 0.4072), roughness=0.85)
 def concrete_dark(m=0) = m | mat("concrete_dark", color=(0.1812, 0.1981, 0.2232), roughness=0.85)
@@ -16,6 +19,7 @@ def metal_light(m=0) = m | mat("metal_light", color=(0.2664, 0.2961, 0.3372), ro
 def hazard(m=0) = m | mat("hazard", color=(0.7454, 0.4397, 0.0423), roughness=0.85)
 def hazard_dark(m=0) = m | mat("hazard_dark", color=(0.0284, 0.0307, 0.0369), roughness=0.85)
 def white(m=0) = m | mat("white", color=(0.807, 0.7758, 0.7157), roughness=0.85)
+def dark(m=0) = m | mat("dark", color=(0.0423, 0.0467, 0.0545), roughness=0.85)
 def recess(m=0) = m | mat("door_recess", color=(0.0423, 0.0467, 0.0545), roughness=0.85)
 
 # Glowing part; name the part light_<hex>_<where> so the game can find it (issue #14).

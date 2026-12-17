@@ -25,7 +25,13 @@ npm run deploy:draft  # the same, to a draft URL for checking before it goes liv
 
 Models can be built two ways, so we can pick a tool per model and compare the outputs. Blender stays the main path.
 
-* **Blender:** the Python scripts in `art/` (see the code map), run in the sandboxed Blender.
+* **Blender:** the Python scripts in `art/` (see the code map), run in the sandboxed Blender by `art/run_in_blender.py`. `art/lib_blender.py` (palette, placement, beams, lights, spinners, ambient occlusion, export) goes in front of every script. `art/BLENDER_NOTES.md` has the coordinates, helpers and pitfalls: read it before writing a model.
+  ```bash
+  python3 -I art/run_in_blender.py --check art/main_shelter.py                  # check only: one summary line, then problems
+  python3 -I art/run_in_blender.py art/main_shelter.py --pull art/out/blender    # export and copy the .glb out (checked by pull-glb)
+  python3 -I art/run_in_blender.py -v art/buildings.py repair_shop               # one building; -v adds a line per part
+  ```
+  Errors name the script's own line. `--pull public/models` never replaces a file there: move the old model away first.
 * **Sculta:** `.sculta` scripts in `art/sculta/models/`, run by `art/sculta/sculta.sh` in a Docker container. The image is a ~4 MB static CLI built from source at a pinned, reviewed commit (v0.4.7, `art/sculta/Dockerfile`). Runs get no network, no host folders and no capabilities. The script goes in on stdin; only the output files named on the command line come out, after a check of type and size.
   ```bash
   art/sculta/sculta.sh build                       # once, or after changing the pin
@@ -80,7 +86,7 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/three/scenery.ts` | Loads the scenery kit (`public/models/scenery.glb`) and draws the scattered props, one instanced batch per part |
 | `src/three/crowd.ts` | Robots in the 3D world as instanced batches: the Blender walking utility robot (`public/models/robot.glb`; body, two swinging legs, visor head with paint by id, beacon in the team colour that goes dark when flat or damaged; chassis = status colour), capsules until it loads |
 | `art/robot.py` | Blender script for the walking utility robot; tint-able parts are white in its vertex colours |
-| `art/run_in_blender.py` | Runs a script from `art/` in the sandboxed Blender, with `art/lib_blender.py` (shared modelling helpers, ambient occlusion, export) in front |
+| `art/run_in_blender.py` | Runs a script from `art/` in the sandboxed Blender, with `art/lib_blender.py` (shared modelling helpers, ambient occlusion, export with a closed-mesh check) in front; `--check`, `-v`, `--pull DIR`; `art/BLENDER_NOTES.md` is the guide to both |
 | `art/buildings.py` | Blender script for the eleven other buildings (Charging bay, Repair facility, Drone landing area and Robot factory included), each a port of its code-built model with more detail; pass a type to build one |
 | `art/vehicles.py` | Blender script for the cargo drone (six rotors, cargo pod) and the bot allies' drones (rotors turn; parts with the material `team` take each drone's colour) |
 | `art/site.py` | Blender script for construction scaffolding (one tier the game stacks to a building's height, plus a top rail) and three rubble piles the game picks from |
