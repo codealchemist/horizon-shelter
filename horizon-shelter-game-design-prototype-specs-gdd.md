@@ -134,7 +134,7 @@ Cooperative mode is explicitly tuned so **progressing and reaching higher waves 
 
 ### Responsive 2D Canvas (Desktop & Mobile)
 
-* **Unified Pointer & Touch Support:** Supports drag-to-pan, zoom controls/wheel, and tap/click selection on empty plots (to build directly in that slot) or existing buildings (to assign workers or repair).  
+* **Unified Pointer & Touch Support:** Supports drag-to-pan, zoom controls/wheel, and tap/click selection on empty plots (to build directly in that slot) or existing buildings (to assign workers or repair). Touch taps tolerate less than 12 px of movement before becoming a drag.
 * **Live Visual Feedback:** Draws sector terrain, power lines between generators and the Main Shelter, radar sweeps on active Detection Stations, worker dots, damage smoke, and disaster overlays (shaking/fissures, flooding/rain, meteors, lightning, heat tint, and snow).
 
 ### 3D Overview (display-only)

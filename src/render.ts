@@ -217,7 +217,7 @@ export class Renderer {
         return;
       }
       const dx = e.clientX - this.drag.x, dy = e.clientY - this.drag.y;
-      if (!this.drag.moved && Math.hypot(dx, dy) < 6) return;
+      if (!this.drag.moved && Math.hypot(dx, dy) < (e.pointerType === 'touch' ? 12 : 6)) return;
       this.drag.moved = true;
       this.userMoved = true;
       this.cam.x -= dx / this.cam.zoom;
@@ -225,7 +225,7 @@ export class Renderer {
       this.drag.x = e.clientX; this.drag.y = e.clientY;
     });
     const up = (e: PointerEvent) => {
-      const wasTap = this.drag && !this.drag.moved && this.pointers.size === 1;
+      const wasTap = e.type === 'pointerup' && this.pointers.has(e.pointerId) && this.drag && !this.drag.moved && this.pointers.size === 1;
       this.pointers.delete(e.pointerId);
       if (wasTap) {
         const r = c.getBoundingClientRect();
