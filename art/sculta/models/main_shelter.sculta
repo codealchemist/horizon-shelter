@@ -1,0 +1,91 @@
+# Main Shelter: a Sculta port of art/main_shelter.py, for comparing the two tools.
+# Z-up, door facing -Y (glTF +Z), roof hatch at ~48, mast to ~84; units match the Blender script.
+# One part per material (pieces of a part are unioned); lights and the radar are their own parts.
+# Helpers (B, DEG, palette, seams, ao, warm/red/cyan) come from ../lib.sculta; see ../NOTES.md.
+
+R = 48
+SQ = 0.72
+BASE = 13
+TOP = BASE + R * SQ
+FY = -48
+MX = -22
+MY = 10
+MAST0 = BASE + R * SQ * sqrt(1 - (MX * MX + MY * MY) / (R * R)) - 4
+RAMP_Y = FY - 26
+VENTS = [(46, -12, 0.2), (-47, 16, pi + 0.3)]
+
+def ramp_z(y=0) = -1 + (y - RAMP_Y) * 0.1
+
+# ── dome rib geometry: a point on the dome at polar angle p, pushed 0.6 out along the normal ──
+def nl(p=0) = 0.6 / sqrt(cos(p) * cos(p) / (R * R) + sin(p) * sin(p) / (R * SQ * R * SQ))
+def rr(p=0) = R * cos(p) + cos(p) / R * nl(p)
+def zz(p=0) = BASE + R * SQ * sin(p) + sin(p) / (R * SQ) * nl(p)
+# one rib swept along the dome (chamfered 2.6 x 2.2 profile, like the Blender ribs' bevel), turned to the
+# first octagon corner and repeated 8 times round: 1,248 tris where 72 bevelled boxes took ~3,900
+_rib_path = [(rr(k * 1.32 / 9), 0, zz(k * 1.32 / 9)) for k in range(10)]
+_rib_column = sweep([(-1.0, -1.1), (1.0, -1.1), (1.3, -0.8), (1.3, 0.8), (1.0, 1.1), (-1.0, 1.1), (-1.3, 0.8), (-1.3, -0.8)], _rib_path) | rot(0, 0, 22.5) | radial(8)
+
+# ── buttress wedge (slopes down and away from the dome), standing at corner angle a ──
+def wedge(a=0) = extrude2d([(-6, 0), (6, 0), (-2.4, 16), (-6, 16)], -3.5, 3.5) | rot(90, 0, 0) | move(59, 0, 1.5) | rot(0, 0, a) | bevel(all, 0.5)
+
+# ── vent slat k: a local offset of 6.3 along the vent's own x, turned by its angle r ──
+def slat(x=0, y=0, r=0, k=0) = box(1.0, 10, 1.4, at=(x + 6.3 * cos(r), y + 6.3 * sin(r), 4.7 + k * 2.6), rot=(0, 0, r * DEG))
+
+# ── pipe chord round the base ring, segment i ──
+def pa(i=0) = (i + 0.3) / 16 * 2 * pi
+def pipe_seg(i=0) = cyl(1.4, 2 * 57.5 * sin(pi / 16), segs=6, axis=x, at=(57.5 * cos(pi / 16) * cos(pa(i)), 57.5 * cos(pi / 16) * sin(pa(i)), 9), rot=(0, 0, pa(i) * DEG + 90))
+
+# ── Foundation ring and dome, panelled ──────────────────────────────────────
+# the ring's seams are lighter than its panels: seam-grey material with darkened panels
+base_ring = ao(panels(seam_grey(cone(57, 53, 12, segs=8, z0=1.5, rot=(0, 0, 22.5)))))
+dome = ao(concrete(seams(revolve([(0, BASE)] + [(R * cos(j * pi / 12), BASE + R * SQ * sin(j * pi / 12)) for j in range(6)] + [(0, TOP)], segs=16) | rot(0, 0, 11.25))))
+
+concrete_dark = ao(concrete_dark([cone(62, 60, 2.5, segs=8, z0=0, rot=(0, 0, 22.5)) | bevel(all, 0.6),
+  cone(15, 16, 3, segs=12, z0=TOP - 2) | bevel(all, 0.5),
+  B(42, 12, 2.4, 0, FY - 12, 31.5) | bevel(all, 0.6)] + [box(5, 12, 14, at=(x, FY - 14, 7)) | bevel(all, 0.6) for x in [-21, 21]] | flat()))
+
+concrete = ao(concrete([wedge(i * 45) for i in [0, 1, 2, 3, 4, 5, 7]] + [B(36, 18, 33, 0, FY, 0) | bevel(all, 1.2)] | flat()))
+
+# ── Metal ────────────────────────────────────────────────────────────────────
+metal = ao(metal(([cyl(12.5, 1.6, segs=12, z0=TOP + 1),
+  box(30, 1.2, 1.2, at=(0, FY - 10.4, 23.2)),
+  box(24, 30, 2, at=(0, RAMP_Y, -1), rot=(0.1 * DEG, 0, 0)) | bevel(all, 0.3),
+  cone(2.2, 1.5, 84 - MAST0, segs=6, z0=MAST0, at=(MX, MY, 0))]
+  + [box(1.4, 1.4, 16, at=(x, FY - 16, 20), rot=(-0.5 * DEG, 0, 0)) for x in [-19, 19]]
+  + [B(1.4, 0.8, 1.4, s * 10.6, FY - 11.1, z) for (s, z) in [(-1, 6), (-1, 16), (1, 6), (1, 16)]]
+  + [box(12, 12, 13, at=(x, y, 8), rot=(0, 0, r * DEG)) | bevel(all, 0.5) for (x, y, r) in VENTS]
+  + [B(7.4, 5.4, 0.8, x, FY - 2, 11.5) for x in [-28, 28]]) | flat()))
+
+metal_light = ao(metal_light(([_rib_column]
+  + [B(0.8, 0.8, 6, 14 * cos(i * pi / 5), 14 * sin(i * pi / 5), TOP + 1) for i in range(10)]
+  + [pipe(14.8, 14.0, 0.8, segs=12, at=(0, 0, TOP + 6.6))]
+  + [B(10.4, 1.6, 22, x, FY - 10.2, 0.6) | bevel(all, 0.3) for x in [-7, 7]]
+  + [box(13, 13, 1.2, at=(x, y, 15.1), rot=(0, 0, r * DEG)) | bevel(all, 0.3) for (x, y, r) in VENTS]
+  + [pipe_seg(i) for i in range(10)]
+  + [B(9 - k * 2, 0.8, 0.8, MX, MY, MAST0 + 8 + k * 10) for k in range(3)]
+  + [B(0.8, 9 - k * 2, 0.8, MX, MY, MAST0 + 8 + k * 10) for k in range(3)]) | flat()))
+
+# ── Hazard paint, door, white kit ───────────────────────────────────────────
+hazard = hazard(([box(1.6, 0.8, 3.4, at=(-12 + i * 4, FY - 9.4, 26.8), rot=(0, 0.6 * DEG, 0)) for i in range(7)]
+  + [box(9, 0.4, 1.4, at=(s * 7, FY - 11.1, 4 + k * 1.6), rot=(0, s * 0.5 * DEG, 0)) for (s, k) in [(-1, 0), (-1, 2), (1, 0), (1, 2)]]
+  + [B(0.9, 0.9, 7, s * 12.5, FY - 13 - (k % 4) * 8.5, ramp_z(FY - 13 - (k % 4) * 8.5)) for (s, k) in [(-1, 0), (-1, 1), (-1, 2), (-1, 3), (1, 0), (1, 1), (1, 2), (1, 3)]]
+  + [box(0.9, 28, 0.9, at=(x, RAMP_Y, ramp_z(RAMP_Y) + 7), rot=(0.1 * DEG, 0, 0)) for x in [-12.5, 12.5]]) | flat())
+
+hazard_dark = hazard_dark(([box(1.6, 0.8, 3.4, at=(-10 + i * 4, FY - 9.4, 26.8), rot=(0, 0.6 * DEG, 0)) for i in range(6)]
+  + [B(27, 1.2, 0.8, 0, FY - 9.2, 24.6), B(27, 1.2, 0.8, 0, FY - 9.2, 28.6)]
+  + [box(9, 0.4, 1.4, at=(s * 7, FY - 11.1, 5.6), rot=(0, s * 0.5 * DEG, 0)) for s in [-1, 1]]
+  + [slat(46, -12, 0.2, k) for k in range(4)] + [slat(-47, 16, pi + 0.3, k) for k in range(4)]) | flat())
+
+door_recess = recess(B(24, 2, 25, 0, FY - 8.6, 0.5))
+
+white = ao(white([B(7, 5, 10, x, FY - 2, 1.5) | bevel(all, 0.4) for x in [-28, 28]] + [B(6, 6, 7, MX, MY, 66) | bevel(all, 0.4)] | flat()))
+
+# ── Lights (named light_<hex>_<where>, see issue #14) ───────────────────────
+light_ffd36b_door = warm(B(20, 1.0, 21, 0, FY - 9.4, 1))
+light_ffd36b_hatch = warm(cyl(10.5, 0.8, segs=12, z0=TOP + 2.4))
+light_ff4a3d_beacon = red(B(3, 3, 3, MX, MY, 84))
+light_ffd36b_lamps = warm([B(3.2, 1.6, 2.2, x, FY - 11, 28.4) for x in [-15.5, 15.5]] | flat())
+light_7ff3ff_cabinets = cyan([B(4, 0.6, 1.2, x, FY - 4.7, 7.5) for x in [-28, 28]] | flat())
+
+# ── Radar (turns in the game), pivot at its foot ────────────────────────────
+spin_y_1_6_radar = white([cyl(1.2, 3, segs=6, z0=0), B(10, 1.2, 1.2, 0, 0, 3), cone(6.5, 1.5, 2.4, segs=10, at=(4.5, 0, 4), rot=(0, (pi / 2 - 0.35) * DEG, 0))] | flat() | move(MX, MY, 74)) | pivot((MX, MY, 74))

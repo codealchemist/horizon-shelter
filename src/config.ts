@@ -97,7 +97,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   detection:    { cost: 90, energy: -15, buildTime: 24, maxWorkers: 2, maxHp: 90, buildable: true }, // [GDD]
   charging_bay: { cost: 75, energy: -6, buildTime: 20, maxWorkers: 0, maxHp: 100, buildable: true }, // [GDD] housing's cost/energy; runs on its own
   repair_shop:  { cost: 85, energy: -6, buildTime: 20, maxWorkers: 0, maxHp: 100, buildable: true },
-  drone_pad:    { cost: 95, energy: -6, buildTime: 24, maxWorkers: 1, maxHp: 110, buildable: true, unique: true },
+  drone_pad:    { cost: 95, energy: -6, buildTime: 24, maxWorkers: 0, maxHp: 110, buildable: true, unique: true },
   sewer:        { cost: 70, energy: -4, buildTime: 20, maxWorkers: 0, maxHp: 120, buildable: true },
   robot_factory: { cost: 110, energy: -8, buildTime: 26, maxWorkers: 1, maxHp: 110, buildable: true, unique: true },
 };
@@ -401,7 +401,7 @@ export const WEAR = {
 };
 
 /**
- * Drone landing area: cargo drones land every few hours while it is staffed and the sky is clear, carrying the
+ * Drone landing area: cargo drones land every few hours while it stands and the sky is clear, carrying the
  * supply the city needs most: materials, repair parts for damaged buildings, or charged batteries.
  */
 export const DRONES = {
@@ -416,6 +416,7 @@ export const DRONES = {
   repairHp: 80,
   /** Materials count as the most needed below this share of the storage cap. */
   lowMaterials: 0.4,
+  maxCrates: 3,
 };
 
 /**

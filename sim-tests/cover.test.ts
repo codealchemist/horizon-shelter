@@ -2,6 +2,7 @@ import { ok } from './setup.ts';
 
 const st = await import('../src/state.ts');
 const ppl = await import('../src/people.ts');
+const side = await import('../src/ui/side.ts');
 const sim = await import('../src/sim.ts');
 const bots = await import('../src/bots.ts');
 const { PHASES } = await import('../src/config.ts');
@@ -50,6 +51,11 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   ok(`unknown threat covers every robot (${actual}/${s.people.length})`, actual === s.people.length);
   ok(`shared totals match building occupants and places (${counts.sheltered}/${counts.places})`,
     counts.sheltered === actual && counts.places === st.totalPlaces(s));
+  const theme = { buildings: Object.fromEntries(s.buildings.map((b) => [b.type, { color: '#fff' }])) } as any;
+  const card = side.buildPanel(s, { sector: 'center', slot: 1 }, theme);
+  const robot = side.personPanel(s, s.people[0]);
+  ok(`building details retain cover totals`, card.includes('Take-cover status') && card.includes('Sheltered: 6'));
+  ok(`robot details retain cover totals`, robot.includes('Sheltered: 6'));
   sim.advanceClock(s, 10, false);
   ok(`covered robots stay inside until the order ends`, s.people.every((p) => p.inside === 'shelter'));
   sim.setCover(s, false); sim.advanceClock(s, 1, false);

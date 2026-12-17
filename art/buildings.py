@@ -12,14 +12,6 @@ import random
 random.seed(11)
 
 
-def strut(part, mat, p0, p1, w, h=None, bevel=0.0):
-    """A beam between two three.js points."""
-    a, b = V3(*p0), V3(*p1)
-    d = b - a
-    m = d.to_track_quat("Z", "Y").to_matrix().to_4x4()
-    m.translation = a
-    part.add(cube, mat, m @ S(w, h or w, d.length) @ T((0, 0, 0.5)), bevel=bevel)
-
 
 def pad(part, w, d, h=3.0):
     part.add(cube, "concrete_dark", B(w, h, d), bevel=0.6, post=seams(0.8, 0.3, 60))

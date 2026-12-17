@@ -11,7 +11,6 @@
 # Regenerate: run this in the sandbox, then `./pull-glb ~/dev/horizon-shelter/public/models`
 # (move the old scenery.glb away first: pull-glb never overwrites).
 import math
-import os
 import random
 
 import bmesh
@@ -19,7 +18,6 @@ import bpy
 from mathutils import Matrix, Vector
 
 random.seed(7)
-OUT = "/home/blender/work/export/scenery.glb"
 
 for ob in list(bpy.data.objects):
     bpy.data.objects.remove(ob)
@@ -417,12 +415,4 @@ for p in props:
     p.build(x)
     x += 50
 
-os.makedirs(os.path.dirname(OUT), exist_ok=True)
-if os.path.exists(OUT):
-    os.remove(OUT)
-bpy.ops.export_scene.gltf(
-    filepath=OUT, export_format="GLB", export_apply=True, export_yup=True,
-    export_vertex_color="ACTIVE", export_normals=True, export_materials="EXPORT",
-)
-tris = sum(sum(len(p.vertices) - 2 for p in ob.data.polygons) for ob in bpy.data.objects)
-print(f"exported {len(props)} props, {tris} triangles, {os.path.getsize(OUT)} bytes -> {OUT}")
+print(export(None, "scenery"))  # a kit: every prop in the scene, no root

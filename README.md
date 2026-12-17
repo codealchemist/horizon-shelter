@@ -2,6 +2,8 @@
 
 Wave-based urban survival / resource management prototype. Spec: [horizon-shelter-game-design-prototype-specs-gdd.md](horizon-shelter-game-design-prototype-specs-gdd.md).
 
+The self-running Drone Landing Area stores up to three crates; idle robots carry deliveries to the Main Shelter before supplies enter stock.
+
 ```bash
 npm install
 npm run dev        # http://localhost:5173
@@ -21,6 +23,26 @@ npm run deploy:draft  # the same, to a draft URL for checking before it goes liv
 * **Icons:** `python3 -I art/make_icons.py` draws them (SVG, rendered with headless Chrome).
 * **Link preview and install screenshot:** in the dev build, set up a good-looking game, close the map, then Dev → Save share images. It writes `public/og-image.jpg` (1200×630, with the title) and `public/screenshots/overview-wide.jpg` (the install dialog's screenshot).
 
+## 3D models: two tools
+
+Models can be built two ways, so we can pick a tool per model and compare the outputs. Blender stays the main path.
+
+* **Blender:** the Python scripts in `art/` (see the code map), run in the sandboxed Blender by `art/run_in_blender.py`. `art/lib_blender.py` (palette, placement, beams, lights, spinners, ambient occlusion, export) goes in front of every script. `art/BLENDER_NOTES.md` has the coordinates, helpers and pitfalls: read it before writing a model.
+  ```bash
+  python3 -I art/run_in_blender.py --check art/main_shelter.py                  # check only: one summary line, then problems
+  python3 -I art/run_in_blender.py art/main_shelter.py --pull art/out/blender    # export and copy the .glb out (checked by pull-glb)
+  python3 -I art/run_in_blender.py -v art/buildings.py repair_shop               # one building; -v adds a line per part
+  ```
+  Errors name the script's own line. `--pull public/models` never replaces a file there: move the old model away first.
+* **Sculta:** `.sculta` scripts in `art/sculta/models/`, run by `art/sculta/sculta.sh` in a Docker container. The image is a ~4 MB static CLI built from source at a pinned, reviewed commit (v0.4.7, `art/sculta/Dockerfile`). Runs get no network, no host folders and no capabilities. The script goes in on stdin; only the output files named on the command line come out, after a check of type and size.
+  ```bash
+  art/sculta/sculta.sh build                       # once, or after changing the pin
+  art/sculta/sculta.sh run art/sculta/models/main_shelter.sculta              # check only: one summary line, then problems
+  art/sculta/sculta.sh run art/sculta/models/main_shelter.sculta art/out/sculta/main_shelter.glb art/out/sculta/main_shelter.png -- --scene --view iso
+  art/sculta/sculta.sh compare main_shelter        # Blender vs Sculta: stats table + art/out/compare_main_shelter.png (needs the dev server)
+  ```
+  `art/sculta/lib.sculta` (palette, `B()`, seams, shading, glowing parts) goes in front of every model, and errors name the model's own line. `art/sculta/NOTES.md` has the language conventions and pitfalls: read it instead of `sculta.sh spec`. Write outputs to `art/out/sculta/` (git-ignored); for `compare`, put the Blender export in `art/out/blender/` (`pull-glb art/out/blender`). Copy a model into `public/models/` only once it should replace the Blender one. Sculta can't write the game's glTF extras (`role`/`color`/`axis`/`speed`); models carry them in part names for now (#14). Before updating the pin, review the new code again.
+
 ## Simulation tests (`sim-tests/`)
 
 Both commands run the real game code in Node with no browser (`setup.ts` stubs `localStorage` and `document`).
@@ -38,7 +60,7 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/state.ts` | Game state, plots (the starting map's plus claimed regions', rebuilt by `applyRegions`), claims and offered regions, derived values (clock, robot batteries and spares, places and protection, struck and covered areas, drone pad, cargo drone pose), canonical snapshot |
 | `src/sim.ts` | Simulation: energy, waves/phases, construction, research, disasters, damage to robots, battery recharging, the robot factory, collapse, claiming land, terrain hazards (eruptions, rockslides), salvage, reinforced builds |
 | `src/regions.ts` | New land: seeded generation of regions (theme, features, 16 plots, plot traits, name), grid cells and frontier cells; plain math |
-| `src/people.ts` | Individual robots (still `Person` in code): jobs, battery drain, charging at the nearest free plug (and the player's charge / work-until-flat / back-to-work orders), rescues of flat robots, wear and breakdowns, walking, taking cover (only in the threatened areas), emergency repair crews, Repair facility stations (self-running; damaged robots first) and maintenance orders, defense coverage, damage, cargo drone deliveries (most needed supply first) |
+| `src/people.ts` | Individual robots (still `Person` in code): jobs, battery drain, charging at the nearest free plug (and the player's charge / work-until-flat / back-to-work orders), rescues of flat robots, wear and breakdowns, walking, taking cover (only in the threatened areas), emergency repair crews, Repair facility stations (self-running; damaged robots first) and maintenance orders, defense coverage, damage, and cargo drone deliveries carried from the pad to the Main Shelter |
 | `src/report.ts` | Event reports: scoring, prosperity, lessons, shareable PNG card |
 | `src/save.ts` | Save slots, autosave, JSON export/import |
 | `src/bots.ts` | Co-op bot allies (and the solo autopilot, which also claims land) |
@@ -66,12 +88,13 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/three/scenery.ts` | Loads the scenery kit (`public/models/scenery.glb`) and draws the scattered props, one instanced batch per part |
 | `src/three/crowd.ts` | Robots in the 3D world as instanced batches: the Blender walking utility robot (`public/models/robot.glb`; body, two swinging legs, visor head with paint by id, beacon in the team colour that goes dark when flat or damaged; chassis = status colour), capsules until it loads |
 | `art/robot.py` | Blender script for the walking utility robot; tint-able parts are white in its vertex colours |
-| `art/run_in_blender.py` | Runs a script from `art/` in the sandboxed Blender, with `art/lib_blender.py` (shared modelling helpers, ambient occlusion, export) in front |
+| `art/run_in_blender.py` | Runs a script from `art/` in the sandboxed Blender, with `art/lib_blender.py` (shared modelling helpers, ambient occlusion, export with a closed-mesh check) in front; `--check`, `-v`, `--pull DIR`; `art/BLENDER_NOTES.md` is the guide to both |
 | `art/buildings.py` | Blender script for the eleven other buildings (Charging bay, Repair facility, Drone landing area and Robot factory included), each a port of its code-built model with more detail; pass a type to build one |
 | `art/vehicles.py` | Blender script for the cargo drone (six rotors, cargo pod) and the bot allies' drones (rotors turn; parts with the material `team` take each drone's colour) |
 | `art/site.py` | Blender script for construction scaffolding (one tier the game stacks to a building's height, plus a top rail) and three rubble piles the game picks from |
 | `art/main_shelter.py` | Blender script for the Main Shelter (panelled dome, blast door, mast, radar), with ambient occlusion computed by ray casting into its vertex colours |
 | `art/make_icons.py` | Draws the app icons (a shelter dome at dusk) and renders the PNGs with headless Chrome into `public/icons/` |
+| `art/sculta/` | Sculta path: `Dockerfile` (pinned build), `sculta.sh` (isolated runs, compact report via `report.py`), `lib.sculta` (shared helpers), `NOTES.md` (conventions, pitfalls), `compare/` (side-by-side viewer and GLB stats), `models/*.sculta` (`main_shelter` port; `cargo` test crate) |
 | `art/scenery_kit.py` | Blender script that builds the scenery kit; run it in the sandboxed Blender MCP, then copy the export with `pull-glb` into `public/models/` |
 
 `window.hs.state` exposes the live state in the browser console. `await hs.dev.setup({ wave: 6, players: 3, phase: 'alert' })` starts a game and fast-forwards it with the bots playing; `hs.dev.run(seconds)` advances it.

@@ -65,7 +65,7 @@ Buildings marked **self-running** work without staff once built (crews still bui
 | 7 | `detection` | **Detection Station** | Early Warning | `90` Mat · `-15` Energy · `24s` | `2` | Enables early warning radar/telemetry research to forecast disasters and risk zones. |
 | 8 | `charging_bay` | **Charging Bay** | Batteries | `75` Mat · `-6` Energy · `20s` | self-running (never breaks down) | `4` places, `60%` protection. `3` charging plugs for robots; adds `1` spare battery (for flat robots) to the city's supply and recharges empty ones. Speeds up stability regen. |
 | 9 | `repair_shop` | **Repair Facility** | Maintenance | `85` Mat · `-6` Energy · `20s` | `0` | Damaged and broken-down robots are repaired here (`3` stations at full HP), and their wear is reset. Runs on its own: no staff. |
-| 10 | `drone_pad` | **Drone Landing Area** | Supplies | `95` Mat · `-6` Energy · `24s` | `1` | Cargo drones land every `8–14` h with what the city needs most: Materials, charged batteries or repair parts (see §15). Needs a controller; can be destroyed. Only one. |
+| 10 | `drone_pad` | **Drone Landing Area** | Supplies | `95` Mat · `-6` Energy · `24s` | self-running | Cargo drones land every `8–14` h with what the city needs most. Stores up to 3 crates; idle robots carry them to the Main Shelter. Can be destroyed. Only one. |
 | 11 | `sewer` | **Sewer System** | Flood Defense | `70` Mat · `-4` Energy · `20s` | self-running | Each working sewer cuts flood damage, injuries, stability loss and stock loss by `30%` city-wide (up to `75%`). The 3D flood water rises less. |
 | 12 | `robot_factory` | **Robot Factory** | New robots | `110` Mat · `-8` Energy · `26s` | `1` | Builds a robot every `16` h of work for `80` Materials each, while the city has a free place. Only one. |
 
@@ -420,9 +420,10 @@ Each robot has a **battery** (`0–100%`).
 | Parameter | Value |
 | :---- | :---- |
 | Schedule | First drone `2–4` h after the pad is built, then every `8–14` h, without a limit |
-| Conditions | Lands only while the pad has its controller, no disaster is active and its area is not under a take-cover order; a late drone holds until then |
-| Cargo | The supply the city needs most when it lands: **charged batteries** (every recharging spare is charged at once) when no spare is charged or a robot is flat with spares recharging; else **Materials** (`90`, `+10` per wave, up to the storage cap) when below `40%` of the cap; else **repair parts** (`80` HP shared out to the most damaged buildings) when a building is below `70%`; else batteries if any are recharging; else Materials |
-| Visuals | The cargo drone (six rotors, a cargo pod) descends onto the pad, unloads and climbs away in both views. |
+| Conditions | Lands while the built pad has room, no disaster is active and its area is not under a take-cover order. A full pad pauses the schedule until a robot clears a crate. |
+| Cargo | Each landing stores the supply the city needs most at that moment: **charged batteries** (every recharging spare is charged at once) when no spare is charged or a robot is flat with spares recharging; else **Materials** (`90`, `+10` per wave, up to the storage cap) when below `40%` of the cap; else **repair parts** (`80` HP shared out to the most damaged buildings) when a building is below `70%`; else batteries if any are recharging; else Materials. Stock changes only on delivery to the Main Shelter. |
+| Robot trips | Idle robots automatically carry one crate at a time from the pad to the Main Shelter. Materials respect the storage cap, batteries become spares, and repair parts go to the most damaged buildings. A carried crate is lost if its robot is injured, runs flat or has to take cover; crates left on a destroyed pad are lost. |
+| Visuals | The cargo drone lands on the pad; crates stack there (up to 3) and appear on carrying robots in both views. |
 
 ### Robot Factory
 
@@ -438,7 +439,7 @@ Each robot has a **battery** (`0–100%`).
 
 ## 16\. Self-running Buildings, Defects & Flood Defense
 
-* **Self-running:** Power Plant, Modular Defense, Fortified Warehouse, Sewer System and Charging Bay work without staff once built. Extractors, Engineering Hubs, Detection Stations, the Repair Facility, the Drone Landing Area, the Robot Factory and the Main Shelter's scavenging still need robots.
+* **Self-running:** Power Plant, Modular Defense, Fortified Warehouse, Sewer System, Charging Bay and Drone Landing Area work without staff once built. Extractors, Engineering Hubs, Detection Stations, the Repair Facility, the Robot Factory and the Main Shelter's scavenging still need robots.
 * **Defects:** the city gets `1–2` defects per period of `3–6` waves (the period and its count are random; times inside it are random). Each hits a random working Power Plant, Defense, Warehouse or Sewer: it stops working and loses `15%` HP. A normal repair (needs a crew on site) restores it; the crew goes back to idle when done.
 * **Defense domes vs floods:** domes don't stop water. Floods are countered only by Sewer Systems (`30%` each, max `75%`), early warning and the bunker vault.
 * **Why this changed (first bot test runs):** before, defense crews ran for cover with everyone else, so defenses never worked during a strike, and stability drained by `10–20` per wave until the city collapsed around wave `5`. With self-running domes and sewers, 3-player bot games reached wave `8` with `0–1` collapses (2 before the airport change); 2-player bot games still collapsed `2–3` times in waves `6–8`.
