@@ -17,7 +17,7 @@ npm run deploy:draft  # the same, to a draft URL for checking before it goes liv
 ## Deploy and install
 
 * **Netlify:** `netlify.toml` builds with `npm run build` and publishes `dist/`. During Netlify builds `URL` holds the site's address, which `vite.config.ts` writes into the link preview tags (`%SITE_URL%` in `index.html`; they need absolute URLs). Elsewhere, set `SITE_URL` when building.
-* **Install (web app):** `public/manifest.webmanifest` (fullscreen, landscape), icons in `public/icons/`, iPhone home-screen tags in `index.html`. The build writes `dist/sw.js` from the template `src/sw.js`: it caches every file of the build on first visit, so the installed game starts and plays offline; a new deploy gets a new cache and the old one is dropped. The dev server has no service worker.
+* **Install (web app):** The welcome and pause menus offer **Install the game** when the browser supports it, or show Safari's home-screen / Dock steps. The option is hidden in the installed app. `public/manifest.webmanifest` (fullscreen, landscape), icons in `public/icons/`, iPhone home-screen tags in `index.html`. The build writes `dist/sw.js` from the template `src/sw.js`: it caches every file of the build on first visit, so the installed game starts and plays offline; a new deploy gets a new cache and the old one is dropped. The dev server has no service worker.
 * **Icons:** `python3 -I art/make_icons.py` draws them (SVG, rendered with headless Chrome).
 * **Link preview and install screenshot:** in the dev build, set up a good-looking game, close the map, then Dev → Save share images. It writes `public/og-image.jpg` (1200×630, with the title) and `public/screenshots/overview-wide.jpg` (the install dialog's screenshot).
 

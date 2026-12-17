@@ -1,6 +1,7 @@
 import './style.css';
 import { runBots } from './bots';
 import { getLang, setLang } from './i18n';
+import { Install } from './install';
 import { Minimap } from './minimap';
 import { Renderer } from './render';
 import { AUTOSAVE, saveSlot } from './save';
@@ -12,6 +13,7 @@ import { UI } from './ui';
 
 setLang(getLang());
 
+const install = new Install(window, navigator);
 let state: GameState = createState(1);
 let running = false;
 let lastWave = 1;
@@ -35,6 +37,7 @@ const ui = new UI(
   theme,
   (players, bots) => startGame(createState(players, bots)),
   startGame,
+  install,
 );
 minimap.onOffer = (id) => ui.openOffer(id);
 
