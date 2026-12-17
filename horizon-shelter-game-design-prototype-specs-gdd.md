@@ -372,6 +372,7 @@ When an impact ends, the game pauses and shows a report for that event. Debug-tr
   * tabs: **Overview** (grouped cards with stacked bars, meters, a stability gauge, the wave timeline, warning levels), a filterable **list** (people, producers, energy sources and consumers, past waves), and **How it works** (short rule cards).
 * **Event report:** headline numbers on top, then Summary, Damage, People and History tabs; history is filterable by disaster type.
 * **Pause:** whenever the main menu, an info panel or a report is open, the game clock, events, bots and all animations stop. `Esc` opens the menu or closes the open panel.
+* **Install:** the welcome and pause menus offer installation when supported. Chromium opens the browser's install prompt; Safari shows the home-screen or Dock steps. The option is hidden in the installed app and does not appear unprompted.
 * **Saves:** 3 manual slots and an autosave (made at every new wave and whenever the menu opens) in browser storage. Games can be exported to and imported from JSON files: `{ "format": "horizon-shelter-save", "version": 5, "savedAt", "state" }`. Saves from before the robots (version < 5) or from other software are rejected with a message.
 
 ## 15\. Time, Robots: Batteries, Wear, Cargo Drones & the Factory

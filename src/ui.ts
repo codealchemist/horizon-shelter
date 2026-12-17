@@ -1,6 +1,7 @@
 import { BuildingType, DISASTER_DEFS, DisasterId, PHASES, SECTOR_RECTS, SectorId, TechId } from './config';
 import { getLang, Lang, setLang, t } from './i18n';
 import { ic, iconize } from './icons';
+import { Install } from './install';
 import { assignJob, backToWork, orderCharge, releasePerson, sendForService, serviceWorn, setUntilFlat, unassignJob } from './people';
 import { Area, areaKey, areaList, areaRect, inRect, Renderer } from './render';
 import { regionRect } from './regions';
@@ -64,6 +65,7 @@ export class UI {
   private graphicsDirty = true;
   gameStarted = false;
   private flash = '';
+  private installSteps = false;
   /** Build panel: build the next building reinforced; the offered region picked in the claim list (it glows on the minimap). */
   reinforced = false;
   offer: string | null = null;
@@ -76,6 +78,7 @@ export class UI {
     public theme: Theme,
     private onNewGame: (players: number, bots: boolean) => void,
     private onLoadState: (s: GameState) => void,
+    private install: Install,
   ) {
     for (const id of ['hud', 'phasebar', 'forecast', 'banner', 'ticker', 'tabs', 'panel', 'modal', 'viewbar', 'view-hint', 'pip-btn']) {
       this.els[id] = document.getElementById(id)!;
@@ -104,6 +107,7 @@ export class UI {
     this.renderRotate();
     portraitPhone.addEventListener('change', () => this.renderRotate());
     this.openModal({ kind: 'menu' });
+    install.onChange = () => { if (this.modal?.kind === 'menu') this.renderModal(); };
   }
 
   setView(v: View) {
@@ -195,6 +199,7 @@ export class UI {
 
   openModal(m: Modal) {
     this.modal = m;
+    this.installSteps = false;
     this.modalTab = '';
     this.modalFilter = 'all';
     if (m?.kind === 'menu' && this.gameStarted) saveSlot(AUTOSAVE, this.getState());
@@ -246,6 +251,8 @@ export class UI {
         <div class="menu-logo">🏙️</div>
         <h1>${t('title')}</h1>
         <p class="muted">${this.gameStarted ? `⏸ ${t('paused')}` : t('subtitle')}</p>
+        ${this.install.kind ? `<button class="chip" data-act="install">⬇ ${t('install')}</button>` : ''}
+        ${this.installSteps && this.install.kind && this.install.kind !== 'prompt' ? `<div class="card">${t(`install.${this.install.kind}`)}</div>` : ''}
         ${this.gameStarted ? `<button class="big resume" data-act="resume">▶ ${t('resume')}</button>` : ''}
         ${this.flash ? `<div class="flash">${esc(this.flash)}</div>` : ''}
         <h4>${t('newGame')}</h4>
@@ -306,6 +313,10 @@ export class UI {
         break;
       }
       case 'menu': this.openModal({ kind: 'menu' }); break;
+      case 'install':
+        if (this.install.kind === 'prompt') void this.install.prompt();
+        else { this.installSteps = !this.installSteps; this.renderModal(); }
+        break;
       case 'resume': if (this.gameStarted) goLandscape(); this.closeModal(); break;
       case 'close': this.closeModal(); break;
       case 'landscape': goLandscape(); break;
