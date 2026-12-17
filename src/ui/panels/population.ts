@@ -1,7 +1,7 @@
 import { BATTERY, WEAR } from '../../config';
 import { t } from '../../i18n';
-import { freeStations, nextDroneIn, serviceCandidates } from '../../people';
-import { batteryStock, flat, lowBattery, operational, padOf, Person, totalPlaces } from '../../state';
+import { coverException, freeStations, nextDroneIn, serviceCandidates, shelterCounts } from '../../people';
+import { batteryStock, flat, lowBattery, operational, padOf, Person } from '../../state';
 import {
   chip, energyBar, filterRow, hrs, InfoCtx, insight, meter, mxFrame, PStatus, pStatus, ruleCards, sparkline, stackBar, STATUS_COLOR,
   STATUS_ICON,
@@ -16,7 +16,7 @@ export function populationHtml(c: InfoCtx): string {
   const dead = ppl.filter(flat).length;
   const worn = ppl.filter((p) => p.wear >= WEAR.safeH && !p.injured).length;
   const injured = ppl.filter((p) => p.injured).length;
-  const places = totalPlaces(s);
+  const shelter = shelterCounts(s);
   const bat = batteryStock(s);
 
   // Header: headline, trend across waves, status chips
@@ -58,7 +58,9 @@ export function populationHtml(c: InfoCtx): string {
       ])}
         ${meter(t('spares'), bat.charged, bat.cap, '#4ea8de', bat.charged === 0)}</section>
       <section class="group"><h4>🛏 ${t('places')}</h4>
-        ${meter(t('places'), Math.min(ppl.length, places), places, '#4ea8de', ppl.length > places)}</section>
+        ${meter(t('sheltered'), shelter.sheltered, shelter.places, '#4ea8de', shelter.sheltered > shelter.places)}
+        <div class="legend"><span>${t(ppl.length === 1 ? 'cover.placesForRobot' : 'cover.placesForRobots').replace('{places}', String(shelter.places)).replace('{robots}', String(ppl.length))}</span>
+          ${shelter.incoming ? `<span>🚶 ${shelter.incoming} ${t('incoming')}</span>` : ''}</div></section>
       <section class="group"><h4>✈ ${t('pop.arrivals')}</h4>
         <div class="legend"><span>${!padOf(s) || next === null ? t('info.noAirport') : `${t('info.nextArrival')} <b>${next > 0 ? hrs(next) : t('info.flightHolding')}</b>`}</span>
           <span>${t('pop.deliveries').replace('{n}', String(s.drones.deliveries))}</span></div></section>
@@ -82,9 +84,10 @@ export function populationHtml(c: InfoCtx): string {
       .map(([id, fn]) => [id, label[id], ppl.filter(fn).length]), f)
       + (rows.length ? `<div class="plist">${rows.map((p) => {
         const st = pStatus(p);
+        const reason = coverException(s, p);
         return `<div class="prow">
           <span class="pdot" style="background:${STATUS_COLOR[st]}" title="${t('pop.st.' + st)}">${STATUS_ICON[st]}</span>
-          <span class="pname"><span>#${p.id} · ${bName(p.job)}</span><small>${t('pop.st.' + st)}${p.wear >= WEAR.safeH ? ` · <span class="warn">${t('pop.worn')}</span>` : ''}</small></span>
+          <span class="pname"><span>#${p.id} · ${bName(p.job)}</span><small>${t('pop.st.' + st)}${reason ? ` · <span class="warn">${t(`cover.${reason}`)}</span>` : ''}${p.wear >= WEAR.safeH ? ` · <span class="warn">${t('pop.worn')}</span>` : ''}</small></span>
           <span class="pfat">${energyBar(p)}<small>${t('pop.left').replace('{h}', `${(p.battery * BATTERY.capacityH).toFixed(1)} ${t('h')}`)}</small></span>
           <button class="chip" data-act="person:${p.id}" title="${t('ps.select')}">◎</button>
         </div>`;

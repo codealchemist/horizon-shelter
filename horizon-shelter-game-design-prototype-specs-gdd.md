@@ -314,15 +314,15 @@ Every robot is an individual on the map, not just a number. (This section still 
 * Every finished building has **places**: during a strike they shelter robots, and the number of places caps how many robots the factory may build.
 * Places: Main Shelter `20` (at least the starting population), Modular Defense `4`, Charging Bay `4`, every other finished building `2`. Damage doesn't remove places.
 * **Protection** is the share of a strike's injury risk a building takes off the people inside: Main Shelter `100%` (always), Modular Defense `80%`, Sewer `70%`, Charging Bay `60%`, Warehouse `50%`, any other building `30%`, all × the building's HP fraction.
-* The map shows one badge per building, `inside/places (+on the way)`, coloured by protection.
+* The map shows one badge per building, `sheltered/places (+on the way)`, coloured by protection. The HUD, building card and Population panel use the same count: robots physically sheltered, robots heading to a shelter, and total places. Places for the whole city are also labelled against the robot population.
 
 ### Taking Cover
 
 * **Nobody takes cover on their own.** When a strike begins without an order, people keep doing what they were doing; during a strike the Take cover button pulses red.
-* The order only applies to the **threatened areas**: the struck districts during a strike; before it, the risk districts once the sensors know them, otherwise every district. It covers the robots whose job (or, for idle ones, where they stand) is there. **Every other district keeps working normally**, and flights keep landing unless the airport's own district is covered.
+* The order only applies to the **threatened areas**: the struck districts during a strike; before it, the risk districts once the sensors know them, otherwise every district (so ordering cover before the threat is known sends everyone to shelter). It covers the robots whose job (or, for idle ones, where they stand) is there. **Every other district keeps working normally**, and flights keep landing unless the airport's own district is covered. Robots left outside show whether their area is not threatened or they are on an emergency repair crew.
 * Covered robots go to the building with guest room that is best for them: the walk is weighed against how much safer the place is (`600` units of walking ≈ going from no protection to full), and a building outside the threatened districts counts as fully safe. Getting inside takes `4s` at the door, so the order has to go out before the strike.
-* People already inside stay when their building is damaged. If it is **destroyed**, its occupants are thrown out and have a `50%` chance of injury.
-* When the impact ends, everyone automatically goes **back to work**.
+* Robots already sheltered stay inside when their building is damaged, and remain there until the player ends the order or the strike ends. If their building is **destroyed**, its occupants are thrown out and have a `50%` chance of injury.
+* When the order ends (manually or with the strike), everyone automatically goes **back to work**.
 * While under cover, the covered districts don't work: production, research and construction there stop. This is the core trade-off between speed and safety.
 
 ### Emergency Repairs

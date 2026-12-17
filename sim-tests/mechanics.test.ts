@@ -4,6 +4,7 @@ const { createState } = await import('../src/state.ts');
 const sim = await import('../src/sim.ts');
 const ppl = await import('../src/people.ts');
 const st = await import('../src/state.ts');
+const { pStatus } = await import('../src/ui/helpers.ts');
 
 // 1. Construction needs workers; more crew = faster
 {
@@ -25,7 +26,22 @@ const st = await import('../src/state.ts');
   ok(`stay inside a damaged shelter (${inside()})`, inside() === 6);
   ok(`the bunker keeps its places and full protection when damaged`, st.places(s, s.buildings[0]) === 20 && st.protection(s.buildings[0]) === 1);
 }
-// 3. Damaged robots go to the Repair Facility (it runs on its own) and get fixed
+// 3. A covered damaged robot stays in shelter until the order ends, even when a Repair Facility is available
+{
+  const s = createState(1); s.resources.materials = 500; s.instantBuild = true;
+  const shop = sim.build(s, 'repair_shop', 'center', 0)!;
+  sim.advanceClock(s, 20, false); s.instantBuild = false;
+  const victim = s.people.find((p) => p.job !== shop.uid)!;
+  victim.injured = true;
+  sim.setCover(s, true); sim.advanceClock(s, 30, false);
+  ok(`damaged robot takes cover instead of leaving for repair (${victim.inside})`, victim.inside === 'shelter');
+  ok(`damaged sheltered robot remains in the Population sheltered count (${pStatus(victim)})`, pStatus(victim) === 'sheltered');
+  sim.advanceClock(s, 10, false);
+  ok(`damaged robot stays inside while cover is active (${victim.inside})`, victim.inside === 'shelter');
+  sim.setCover(s, false); sim.advanceClock(s, 1, false);
+  ok(`damaged robot can leave for repair after cover ends (${victim.dest.kind})`, victim.dest.kind === 'repair');
+}
+// 4. Damaged robots go to the Repair Facility (it runs on its own) and get fixed
 {
   const s = createState(1); s.resources.materials = 500; s.instantBuild = true;
   const cl = sim.build(s, 'repair_shop', 'center', 0)!;
@@ -38,7 +54,7 @@ const st = await import('../src/state.ts');
   sim.advanceClock(s, 60, false);
   ok(`repaired (${victim.injured})`, !victim.injured);
 }
-// 4. Operation needs workers: unstaffed extractor produces nothing
+// 5. Operation needs workers: unstaffed extractor produces nothing
 {
   const s = createState(1); s.resources.materials = 500; s.instantBuild = true;
   const e = sim.build(s, 'extractor', 'lowlands', 0)!;
@@ -48,7 +64,7 @@ const st = await import('../src/state.ts');
   sim.advanceClock(s, 10, false);
   ok(`unstaffed income 0 (${s.incomePerSec})`, s.incomePerSec === 0);
 }
-// 5. Surprise strike: exposed people get hurt more than a sheltered population
+// 6. Surprise strike: exposed people get hurt more than a sheltered population
 {
   let hurtOpen = 0, hurtSheltered = 0;
   for (let i = 0; i < 20; i++) {

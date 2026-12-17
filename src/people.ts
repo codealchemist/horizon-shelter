@@ -4,7 +4,7 @@ import { BATTERY, BUILDINGS, CLOCK, DEFENSE, DRONES, INJURY, PEOPLE, PRODUCTION,
 import { t } from './i18n';
 import {
   batteryStock, Building, canWork, Inside, Cargo, coverSectors, emergencyRepair, flat, GameState, hpEfficiency, hpFrac, isActive, isBuilt, log,
-  lowBattery, materialCap, operational, padOf, padOpen, performance, Person, places, plotOf, protection, Report, sectorAt, standing,
+  lowBattery, materialCap, operational, occupants, padOf, padOpen, performance, Person, places, plotOf, protection, Report, sectorAt, standing,
 } from './state';
 
 const rand = ([a, b]: [number, number]) => a + Math.random() * (b - a);
@@ -30,6 +30,24 @@ export function reservedAt(s: GameState, uid: string, kind: 'shelter' | 'repair'
 }
 export function insideAt(s: GameState, uid: string, kind: Exclude<Inside, null>) {
   return s.people.filter((p) => p.at === uid && p.inside === kind).length;
+}
+
+/** Shared shelter occupancy, incoming robots, and capacity for the HUD and building/map panels. */
+export function shelterCounts(s: GameState, building?: Building) {
+  const buildings = building ? [building] : s.buildings;
+  const sheltered = buildings.reduce((n, b) => n + occupants(s, b), 0);
+  const incoming = buildings.reduce((n, b) => n + Math.max(0, reservedAt(s, b.uid, 'shelter') - insideAt(s, b.uid, 'shelter')), 0);
+  const placesCount = buildings.reduce((n, b) => n + places(s, b), 0);
+  const allSheltered = s.buildings.reduce((n, b) => n + occupants(s, b), 0);
+  const allIncoming = s.buildings.reduce((n, b) => n + Math.max(0, reservedAt(s, b.uid, 'shelter') - insideAt(s, b.uid, 'shelter')), 0);
+  const out = Math.max(0, s.people.length - allSheltered - allIncoming);
+  const exceptions = s.people.filter((p) => p.inside !== 'shelter' && p.dest.kind !== 'shelter').map((p) => coverException(s, p));
+  const notThreatened = exceptions.filter((reason) => reason === 'notThreatened').length;
+  const emergencyCrews = exceptions.filter((reason) => reason === 'emergencyRepair').length;
+  return {
+    sheltered, incoming, places: placesCount, out,
+    notThreatened, emergencyCrews, noRoom: Math.max(0, out - notThreatened - emergencyCrews),
+  };
 }
 
 // ── Jobs ────────────────────────────────────────────────────────────────────
@@ -304,7 +322,15 @@ function dutySector(s: GameState, p: Person) {
 
 /** Under a take-cover order, does this robot go to shelter? Only in the areas it covers (see coverSectors). */
 export function mustCover(s: GameState, p: Person): boolean {
-  return s.cover && coverSectors(s).has(dutySector(s, p));
+  return s.cover && (p.inside === 'shelter' || p.dest.kind === 'shelter' || coverSectors(s).has(dutySector(s, p)));
+}
+
+/** Why a robot remains outside instead of heading to cover under an active order. */
+export function coverException(s: GameState, p: Person): 'notThreatened' | 'emergencyRepair' | null {
+  if (!s.cover || p.inside === 'shelter' || p.dest.kind === 'shelter') return null;
+  if (!mustCover(s, p)) return 'notThreatened';
+  const job = p.job ? s.buildings.find((b) => b.uid === p.job) : undefined;
+  return !p.injured && !flat(p) && emergencyRepair(job) ? 'emergencyRepair' : null;
 }
 
 /** Robots holding or heading to a repair station, by Repair facility (one pass over the robots). */
@@ -408,9 +434,9 @@ function chooseDest(s: GameState, p: Person) {
   if (p.injured) {
     p.cargo = null;
     if (p.rescue !== null) dropRescue(s, p);
+    if (mustCover(s, p)) { seekShelter(); return; }
     if (seekRepair()) return;
-    if (mustCover(s, p)) seekShelter();
-    else setDest(p, 'loiter', null); // unrepaired: waits by the Main Shelter
+    setDest(p, 'loiter', null); // unrepaired: waits by the Main Shelter
     return;
   }
   if (p.service && !standing(s, 'repair_shop').length) p.service = false; // no Repair facility left: order dropped
