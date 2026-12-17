@@ -10,7 +10,8 @@ import { finalizeReport, startReport } from './report';
 import {
   activeEvents, addPerson, Building, buildCost, canWork, Person, buildingAtPlot, coopSpeed, emergencyRepair, eventsForWave, GameState, hasTech,
   hpEfficiency, hpFrac, isActive, isBuilt, log, materialCap, newBuilding, sewerGuard, operational, phaseAt, plotOf, protection, sectorAt, sheltered, standing,
-  robotCost, startPopulation, struckSectors, threat, totalPlaces, applyRegions, claimRegion, plotAt, plotBuildCost, refillFrontier,
+  robotCost, startPopulation, struckSectors, threat, totalPlaces, applyRegions, claimRegion, plotAt, plotBuildCost, refillFrontier, PLOTS,
+  type Plot,
 } from './state';
 import type { Region } from './regions';
 
@@ -111,9 +112,20 @@ const crewFactor = (output: number) => (output <= 0 ? 0 : output < 1 ? output : 
 
 // ── Player actions ──────────────────────────────────────────────────────────
 
-export function canBuild(s: GameState, type: BuildingType, reinforced = false): boolean {
-  if (BUILDINGS[type].unique && s.buildings.some((b) => b.type === type)) return false;
-  return BUILDINGS[type].buildable && s.resources.materials >= plotBuildCost(s, type, reinforced);
+export function canBuildInZone(s: GameState, type: BuildingType, plot: Plot): boolean {
+  const def = BUILDINGS[type];
+  if (def.unique && s.buildings.some((b) => b.type === type)) return false;
+  if (def.perZone !== undefined && s.buildings.filter((b) => b.type === type && plotOf(b).region === plot.region).length >= def.perZone) return false;
+  return true;
+}
+
+export function canBuild(s: GameState, type: BuildingType, reinforced = false, plot?: Plot): boolean {
+  const def = BUILDINGS[type];
+  if (def.unique && s.buildings.some((b) => b.type === type)) return false;
+  const zoneAvailable = plot
+    ? canBuildInZone(s, type, plot)
+    : !def.perZone || PLOTS.some((p) => canBuildInZone(s, type, p));
+  return def.buildable && zoneAvailable && s.resources.materials >= plotBuildCost(s, type, reinforced);
 }
 
 /** Plots by acid geysers take only reinforced buildings. */
@@ -124,9 +136,10 @@ export const needsReinforced = (sector: SectorId, slot: number) => !!plotAt(sect
  * (forced on there).
  */
 export function build(s: GameState, type: BuildingType, sector: SectorId, slot: number, by = 0, reinforced = false): Building | null {
-  if (!plotAt(sector, slot)) return null;
+  const plot = plotAt(sector, slot);
+  if (!plot) return null;
   reinforced ||= needsReinforced(sector, slot);
-  if (!canBuild(s, type, reinforced) || buildingAtPlot(s, sector, slot)) return null;
+  if (!canBuild(s, type, reinforced, plot) || buildingAtPlot(s, sector, slot)) return null;
   s.resources.materials -= plotBuildCost(s, type, reinforced);
   const b = newBuilding(`b_${++s.uidSeq}`, type, sector, slot, by);
   if (reinforced) { b.reinforced = true; b.maxHp = Math.round(b.maxHp * REINFORCED.hpMult); b.hp = b.maxHp; }

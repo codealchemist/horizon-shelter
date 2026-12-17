@@ -1,7 +1,7 @@
-import { BATTERY, BUILDINGS, BuildingType, COOP, SectorId, TECHS, TechId, WEAR } from './config';
+import { BATTERY, BUILDINGS, BuildingType, COOP, FACTORY, SectorId, TECHS, TechId, WEAR } from './config';
 import { t } from './i18n';
 import { assignJob, chargePlugs, coverageAt, defenseRadius, freeStations, sendForService, serviceCandidates, unassignJob, workerCap } from './people';
-import { build, claimLand, energy, forecast, repair, repairCost, setCover, startResearch, techAvailable } from './sim';
+import { build, canBuildInZone, claimLand, energy, forecast, repair, repairCost, setCover, startResearch, techAvailable } from './sim';
 import {
   activeEvents, buildingAtPlot, GameState, idleWorkers, isBuilt, log, materialCap, Plot, plotBuildCost, plotOf, PLOTS,
   standing, totalPlaces,
@@ -35,6 +35,16 @@ const PLOT_BONUS: Partial<Record<BuildingType, Plot['tags'][number]>> = { extrac
 
 function freePlot(s: GameState, type: BuildingType) {
   if (type === 'defense') return bestDefensePlot(s);
+  if (type === 'robot_factory') {
+    for (const zone of [undefined, ...s.regions.map((r) => r.id)]) {
+      for (const safe of [true, false]) {
+        const p = PLOTS.find((pl) => pl.region === zone && usable(s, pl) && canBuildInZone(s, type, pl)
+          && safe !== pl.tags.includes('rockfall'));
+        if (p) return p;
+      }
+    }
+    return null;
+  }
   const bonus = PLOT_BONUS[type];
   const rich = bonus && PLOTS.find((pl) => pl.tags.includes(bonus) && usable(s, pl) && !pl.tags.includes('rockfall'));
   if (rich) return rich;
@@ -215,7 +225,9 @@ export function decide(s: GameState, bot: number, tasks: Task[] = ALL_TASKS): bo
     if (surplus < 8 && s.buildings.every((b) => b.type !== 'generator' || isBuilt(b))) { if (go('generator')) return true; }
     if (count(s, 'drone_pad') < 1 && count(s, 'extractor') >= 1 && surplus >= 6) { if (go('drone_pad')) return true; }
     if (needBays(s)) { if (go('charging_bay')) return true; }
-    if (count(s, 'robot_factory') < 1 && count(s, 'extractor') >= 1 && surplus >= 8) { if (go('robot_factory')) return true; }
+    if (count(s, 'robot_factory') < FACTORY.perZone * (1 + s.regions.length) && count(s, 'extractor') >= 1 && surplus >= 8) {
+      if (go('robot_factory')) return true;
+    }
   }
   if (has('defense') && !short && count(s, 'extractor') >= 1) {
     if (count(s, 'sewer') < (s.wave.number >= 4 ? 2 : 1)) { if (go('sewer')) return true; }

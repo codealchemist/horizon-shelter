@@ -2,11 +2,11 @@ import { BATTERY, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS
 import { t } from '../i18n';
 import { chargePlugs, chargersAt, defenseRadius, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, reservedAt, workerCap } from '../people';
 import { eventNames } from '../report';
-import { canBuild, energy, needsReinforced, regionName, repairCost, techAvailable, underStrike } from '../sim';
+import { canBuild, canBuildInZone, energy, needsReinforced, regionName, repairCost, techAvailable, underStrike } from '../sim';
 import { landPanel, tagLines } from './land';
 import {
   batteryStock, Building, buildingAtPlot, flat, GameState, hasTech, lacksCrew, idleWorkers, isBuilt, lowBattery, occupants,
-  operational, padOf, padOpen, Person, places, plotAt, plotBuildCost, protection, regionOf, robotCost, standing, totalPlaces,
+  operational, padOf, padOpen, Person, places, plotAt, plotBuildCost, protection, regionOf, robotCost, standing, totalPlaces, PLOTS,
 } from '../state';
 import { Theme } from '../theme';
 import { bLabel, chip, energyBar, esc, fmt, hrs, pStatus, r0, STATUS_COLOR, STATUS_ICON } from './helpers';
@@ -117,9 +117,14 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
   const b = buildingAtPlot(s, sel.sector, sel.slot);
   const head = `<div class="row between"><b>${plotTitle(s, sel)}</b><button class="x" data-act="deselect">✕</button></div>`;
   if (!b) {
-    const tags = plotAt(sel.sector, sel.slot)?.tags ?? [];
+    const targetPlot = plotAt(sel.sector, sel.slot);
+    const tags = targetPlot?.tags ?? [];
     const forced = needsReinforced(sel.sector, sel.slot);
     const reinf = forced || land.reinforced;
+    const availableFactoryZones = [
+      { region: undefined, label: t('minimap.homeLand') },
+      ...s.regions.map((r) => ({ region: r.id, label: regionName(r) })),
+    ].filter((zone) => PLOTS.some((p) => p.region === zone.region && !buildingAtPlot(s, p.sector, p.slotIndex) && canBuildInZone(s, 'robot_factory', p)));
     const toggle = `<div class="reinf ${forced ? 'forced' : ''}">
       <button class="${reinf ? 'toggled' : ''}" data-act="reinforce" ${forced ? 'disabled' : ''}>🏰 ${t('reinf.build')}</button>
       <span class="muted small">${forced ? t('reinf.forced') : t('reinf.hint').replace('{c}', String(Math.round((REINFORCED.costMult - 1) * 100))).replace('{h}', String(Math.round((REINFORCED.hpMult - 1) * 100)))}</span>
@@ -130,9 +135,15 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
       const def = BUILDINGS[ty];
       const bonus = SECTOR_BONUS[ty] === sel.sector || (ty === 'generator' && tags.includes('geothermal')) || (ty === 'extractor' && tags.includes('ore'))
         ? '<span class="good">★</span>' : '';
-      return `<button class="bitem" data-act="build:${ty}" ${canBuild(s, ty, reinf) ? '' : 'disabled'}>
+      const factoryZoneFull = ty === 'robot_factory' && !!targetPlot && !canBuildInZone(s, ty, targetPlot);
+      const factoryHint = factoryZoneFull
+        ? `<small class="bad">${t('factory.zoneFull')}${availableFactoryZones.length
+          ? ` ${t('factory.zonesAvailable').replace('{zones}', availableFactoryZones.map((z) => z.label).join(', '))}`
+          : ` ${t('factory.noZonesAvailable')}`}</small>`
+        : '';
+      return `<button class="bitem" data-act="build:${ty}" ${canBuild(s, ty, reinf, targetPlot) ? '' : 'disabled'}>
         <span class="dot" style="background:${theme.buildings[ty].color}"></span>
-        <span class="name">${t('b.' + ty)} ${bonus}<small>${t('bd.' + ty)}</small></span>
+        <span class="name">${t('b.' + ty)} ${bonus}<small>${t('bd.' + ty)}</small>${factoryHint}</span>
         <span class="meta">🧱${plotBuildCost(s, ty, reinf)} · ⚡${def.energy > 0 ? '+' : ''}${def.energy} · ${def.buildTime}s${def.unique && s.buildings.some((x) => x.type === ty) ? ` · ${t('onlyOne')}` : ''}</span>
       </button>`;
     }).join('');
