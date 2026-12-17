@@ -2,7 +2,7 @@ import { BuildingType, DISASTER_DEFS, DisasterId, PHASES, SECTOR_RECTS, SectorId
 import { getLang, Lang, setLang, t } from './i18n';
 import { ic, iconize } from './icons';
 import { Install } from './install';
-import { assignJob, backToWork, orderCharge, releasePerson, sendForService, serviceWorn, setUntilFlat, unassignJob } from './people';
+import { assignJob, backToWork, orderCharge, releasePerson, sendForService, serviceWorn, setUntilFlat, shelterCounts, unassignJob } from './people';
 import { Area, areaKey, areaList, areaRect, inRect, Renderer } from './render';
 import { regionRect } from './regions';
 import { shareReport } from './report';
@@ -11,7 +11,7 @@ import {
   activeEvents, build, claimLand, collapse, demolish, regionName, energy, forecast, regroup, repair, setCover, skipPhase, startResearch, startWave, triggerManual,
   warningLevel,
 } from './sim';
-import { addPerson, buildingAtPlot, clock, flat, fmtClock, GameState, idleWorkers, lowBattery, materialCap, plotOf, snapshot, totalPlaces, coverSectors } from './state';
+import { addPerson, buildingAtPlot, clock, flat, fmtClock, GameState, idleWorkers, lowBattery, materialCap, plotOf, snapshot, coverSectors } from './state';
 import { defaultTheme, defaultsDiff, mergeTheme, saveTheme, Theme } from './theme';
 import { esc, fmt, InfoCtx, r0 } from './ui/helpers';
 import { energyHtml } from './ui/panels/energy';
@@ -578,6 +578,14 @@ export class UI {
     const injured = s.people.filter((p) => p.injured).length;
     const low = s.people.filter((p) => lowBattery(p)).length;
     const dead = s.people.filter(flat).length;
+    const shelter = shelterCounts(s);
+    const coverSummary = t('cover.summary')
+      .replace('{sheltered}', String(shelter.sheltered))
+      .replace('{incoming}', String(shelter.incoming))
+      .replace('{out}', String(shelter.out))
+      .replace('{safe}', String(shelter.notThreatened))
+      .replace('{emergency}', String(shelter.emergencyCrews))
+      .replace('{other}', String(shelter.noRoom));
     this.set('hud', `
       <button class="hblock wave" data-act="info:wave"><b>${t('wave')} ${w.number}</b> <span class="phase ph-${w.phase}">${t('phase.' + w.phase)}</span>
         <span class="clock">${fmt(w.elapsedSec)} / ${fmt(w.durationSec)}</span>
@@ -585,10 +593,10 @@ export class UI {
         ${s.playersCount > 1 ? `<span class="chip">👥 ${s.playersCount}</span>` : ''}</button>
       <button class="hblock" data-act="info:materials" title="${t('materials')}">🧱 <b>${Math.floor(s.resources.materials)}</b>/${cap}</button>
       <button class="hblock ${en.ratio < 1 ? 'bad' : ''}" data-act="info:energy" title="${t('energy')}">⚡ <b>${r0(en.generated)}</b>/${r0(en.consumed)}</button>
-      <button class="hblock" data-act="info:population" title="${t('population')}">🤖 <b>${idleWorkers(s)}</b> ${t('idleWorkers')} · ${s.people.length} · 🛏 ${Math.min(s.people.length, totalPlaces(s))}/${totalPlaces(s)}${injured ? ` <span class="bad">✚${injured}</span>` : ''}${dead ? ` <span class="bad">🪫${dead}</span>` : low ? ` <span class="warn">🔋${low}</span>` : ''}</button>
+      <button class="hblock" data-act="info:population" title="${t('population')}">🤖 <b>${idleWorkers(s)}</b> ${t('idleWorkers')} · ${s.people.length} · 🛏 ${shelter.sheltered}/${shelter.places}${shelter.incoming ? ` +${shelter.incoming}` : ''}${injured ? ` <span class="bad">✚${injured}</span>` : ''}${dead ? ` <span class="bad">🪫${dead}</span>` : low ? ` <span class="warn">🔋${low}</span>` : ''}${s.cover ? `<span class="small muted">${coverSummary}</span>` : ''}</button>
       <button class="hblock ${stabCls}" data-act="info:stability" title="${t('stability')}">🛡 <b>${r0(s.resources.stability)}%</b></button>
       ${s.claims > 0 ? `<button class="hblock land-chip" data-act="land:" title="${t('land.claimTitle')}">🧭 <b>${s.claims}</b> ${t(s.claims === 1 ? 'land.chip1' : 'land.chip')}</button>` : ''}
-      <button class="cover-btn ${s.cover ? 'on' : activeEvents(s).length ? 'urgent' : ''}" data-act="cover" title="${t('coverAreas')}: ${[...coverSectors(s)].map((x) => t('s.' + x)).join(', ')}">${s.cover ? `⛏ ${t('backToWorkBtn')}` : `🛡 ${t('takeCover')}`}</button>`);
+      <button class="cover-btn ${s.cover ? 'on' : activeEvents(s).length ? 'urgent' : ''}" data-act="cover" title="${s.cover ? `${coverSummary} · ` : ''}${t('coverAreas')}: ${[...coverSectors(s)].map((x) => t('s.' + x)).join(', ')}">${s.cover ? `⛏ ${t('backToWorkBtn')} · 🛡${shelter.sheltered} · 🚶${shelter.incoming} · ⚠${shelter.out}` : `🛡 ${t('takeCover')}`}</button>`);
     const segs = PHASES.map((p) => `<div class="seg ph-${p.id}" style="flex:${p.end - p.start}"></div>`).join('');
     this.set('phasebar', `${segs}<div class="cursor" style="left:${(frac * 100).toFixed(2)}%"></div>`);
   }
@@ -609,7 +617,7 @@ export class UI {
       body = `<div class="muted">${lvl === 0 ? t('forecast.unknown') : t('forecast.pending')}</div>
         <div>${t('forecast.in')} <b>${fmt(fc.secondsToImpact)}</b></div>`;
     }
-    const shelterLine = `<div class="small muted">🛏 ${t('places')}: ${totalPlaces(s)} · 👷 ${s.people.length}</div>`;
+    const shelterLine = `<div class="small muted">🛏 ${t(s.people.length === 1 ? 'cover.placesForRobot' : 'cover.placesForRobots').replace('{places}', String(shelterCounts(s).places)).replace('{robots}', String(s.people.length))}</div>`;
     this.els.forecast.dataset.act = 'forecast';
     this.set('forecast', `<div class="title">${t('forecast')} <span class="lvl">${t('warningLevel')} ${lvl}${s.forcedWarning !== null ? '*' : ''}</span></div>${body}${shelterLine}`);
   }

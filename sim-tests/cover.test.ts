@@ -1,6 +1,7 @@
 import { ok } from './setup.ts';
 
 const st = await import('../src/state.ts');
+const ppl = await import('../src/people.ts');
 const sim = await import('../src/sim.ts');
 const bots = await import('../src/bots.ts');
 const { PHASES } = await import('../src/config.ts');
@@ -30,8 +31,52 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   sim.setCover(s, true); sim.advanceClock(s, 12, false);
   ok(`struck North Ridge crew stops (${hit.present} on site), Lowlands keeps working (${safe.present})`, s.buildings.includes(hit) && hit.present === 0 && safe.present === 2);
   ok(`the struck crew shelters (${hitCrew.map((p) => p.dest.kind).join(',')})`, hitCrew.length === 2 && hitCrew.every((p) => p.dest.kind === 'shelter'));
+  const counts = ppl.shelterCounts(s);
+  ok(`safe-area robots are identified in the shared shelter count (${counts.notThreatened})`, counts.notThreatened === 2);
 }
-// 4. Emergency repair: the crew works through the strike under a cover order; the flag clears when it ends
+// 4. Before a threat is known, cover applies to every area; shared counts equal the buildings' occupants
+{
+  const s = fresh();
+  sim.build(s, 'extractor', 'north_ridge', 0);
+  sim.build(s, 'extractor', 'lowlands', 0);
+  sim.advanceClock(s, 60, false);
+  sim.setCover(s, true); sim.advanceClock(s, 1, false);
+  const arriving = ppl.shelterCounts(s);
+  const reserved = s.buildings.reduce((n, b) => n + Math.max(0, ppl.reservedAt(s, b.uid, 'shelter') - ppl.insideAt(s, b.uid, 'shelter')), 0);
+  ok(`shared incoming count matches shelter reservations (${arriving.incoming})`, arriving.incoming === reserved);
+  sim.advanceClock(s, 59, false);
+  const counts = ppl.shelterCounts(s);
+  const actual = s.buildings.reduce((n, b) => n + st.occupants(s, b), 0);
+  ok(`unknown threat covers every robot (${actual}/${s.people.length})`, actual === s.people.length);
+  ok(`shared totals match building occupants and places (${counts.sheltered}/${counts.places})`,
+    counts.sheltered === actual && counts.places === st.totalPlaces(s));
+  sim.advanceClock(s, 10, false);
+  ok(`covered robots stay inside until the order ends`, s.people.every((p) => p.inside === 'shelter'));
+  sim.setCover(s, false); sim.advanceClock(s, 1, false);
+  ok(`robots leave shelter after the order ends`, s.people.every((p) => p.inside !== 'shelter'));
+}
+// 5. A robot sent to a safe-sector shelter remains inside until the cover order ends
+{
+  const s = fresh();
+  const hit = sim.build(s, 'extractor', 'north_ridge', 0)!;
+  sim.advanceClock(s, 30, false);
+  const robot = s.people.find((p) => p.job === hit.uid)!;
+  const home = s.buildings.find((b) => b.type === 'main_shelter')!;
+  const p = st.plotOf(home);
+  robot.at = null; robot.inside = null; robot.dest = { kind: 'loiter', uid: null };
+  robot.x = p.x; robot.y = p.y;
+  s.wave.riskKnown = true; s.wave.events = ['heatwave'];
+  sim.setCover(s, true); sim.advanceClock(s, 10, false);
+  const shelter = s.buildings.find((b) => b.uid === robot.at);
+  ok(`robot reaches shelter outside the threatened sector (${shelter?.sector})`,
+    robot.inside === 'shelter' && !!shelter && !st.coverSectors(s).has(shelter.sector));
+  robot.job = null;
+  sim.advanceClock(s, 10, false);
+  ok(`robot remains sheltered in the safe sector (${robot.inside})`, robot.inside === 'shelter');
+  sim.setCover(s, false); sim.advanceClock(s, 1, false);
+  ok(`robot leaves only after cover ends (${robot.inside})`, robot.inside !== 'shelter');
+}
+// 6. Emergency repair: the crew works through the strike under a cover order; the flag clears when it ends
 {
   const s = fresh();
   const w = sim.build(s, 'warehouse', 'north_ridge', 0)!;
@@ -50,7 +95,7 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   b.hp = 50; sim.repair(s, b);
   ok(`a repair with no strike is a normal repair (${b.emergency})`, !b.emergency);
 }
-// 5. The bunker protects fully: everyone inside comes through a heavy strike unhurt
+// 7. The bunker protects fully: everyone inside comes through a heavy strike unhurt
 {
   let hurt = 0;
   for (let i = 0; i < 10; i++) {
@@ -62,7 +107,7 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   }
   ok(`nobody hurt inside the bunker (${hurt})`, hurt === 0);
 }
-// 6. Emergency crews really are at risk
+// 8. Emergency crews really are at risk
 {
   let crew = 0;
   for (let i = 0; i < 30; i++) {

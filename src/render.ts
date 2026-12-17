@@ -9,9 +9,9 @@ import { DisasterId, HOME, inRect, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, W
 import { PlotTag, regionRect } from './regions';
 import { t } from './i18n';
 import { activeEvents, energy, forecast } from './sim';
-import { defenseRadius, insideAt, repairStations, reservedAt } from './people';
+import { defenseRadius, insideAt, repairStations, shelterCounts } from './people';
 import {
-  Building, buildingAtPlot, emergencyRepair, flat, GameState, isActive, isBuilt, LAND, lacksCrew, lowBattery, occupants, places, Plot, plotAt, PLOTS, protection,
+  Building, buildingAtPlot, emergencyRepair, flat, GameState, isActive, isBuilt, LAND, lacksCrew, lowBattery, Plot, plotAt, PLOTS, protection,
   sectorRects,
 } from './state';
 import { regionName } from './sim';
@@ -440,6 +440,7 @@ export class Renderer {
       if (img.complete) ctx.drawImage(img, x, y, size, size);
     };
     for (const p of s.people) {
+      if (p.inside === 'shelter') continue;
       const d = this.people.get(p.id);
       if (!d) continue;
       const x = d.x + 5, y = d.z - 18;
@@ -503,10 +504,11 @@ export class Renderer {
       const p = this.plotOf(b);
       if (!p) continue;
       let y = p.y + PLOT_SIZE * 0.52;
-      const cap = places(s, b);
+      const shelter = shelterCounts(s, b);
+      const cap = shelter.places;
       if (cap > 0) {
-        const inside = occupants(s, b);
-        const coming = reservedAt(s, b.uid, 'shelter') - insideAt(s, b.uid, 'shelter');
+        const inside = shelter.sheltered;
+        const coming = shelter.incoming;
         const pr = protection(b);
         const bg = inside >= cap ? '#ffd93d' : pr >= 0.75 ? '#4ee1c1' : pr >= 0.45 ? '#9fe6d6' : '#d8e1ea';
         this.pill(p.x, y, 'home-shield', `${inside}/${cap}${coming > 0 ? ` +${coming}` : ''}`, bg);
