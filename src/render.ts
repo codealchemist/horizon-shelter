@@ -58,8 +58,6 @@ export class Renderer {
   people: ReadonlyMap<number, { x: number; z: number }> = new Map();
 
   private fxLevel = 0; // smoothed 0..1
-  /** Animation clock: only advances while the game runs, so pausing freezes every animation. */
-  private clock = 0;
   private userMoved = false; // auto-fit on resize until the player pans/zooms
   private pointers = new Map<number, { x: number; y: number }>();
   private drag: { x: number; y: number; moved: boolean; pinch?: number } | null = null;
@@ -219,7 +217,7 @@ export class Renderer {
         return;
       }
       const dx = e.clientX - this.drag.x, dy = e.clientY - this.drag.y;
-      if (!this.drag.moved && Math.hypot(dx, dy) < 6) return;
+      if (!this.drag.moved && Math.hypot(dx, dy) < (e.pointerType === 'touch' ? 12 : 6)) return;
       this.drag.moved = true;
       this.userMoved = true;
       this.cam.x -= dx / this.cam.zoom;
@@ -227,7 +225,7 @@ export class Renderer {
       this.drag.x = e.clientX; this.drag.y = e.clientY;
     });
     const up = (e: PointerEvent) => {
-      const wasTap = this.drag && !this.drag.moved && this.pointers.size === 1;
+      const wasTap = e.type === 'pointerup' && this.pointers.has(e.pointerId) && this.drag && !this.drag.moved && this.pointers.size === 1;
       this.pointers.delete(e.pointerId);
       if (wasTap) {
         const r = c.getBoundingClientRect();
@@ -250,13 +248,11 @@ export class Renderer {
 
   // ── Main draw ─────────────────────────────────────────────────────────────
 
-  draw(s: GameState, dt: number) {
+  draw(s: GameState, dt: number, time: number) {
     const { ctx, canvas } = this;
     const events = [...new Set([...activeEvents(s), ...this.previewFx])];
     this.fxLevel += ((events.length ? 1 : 0) - this.fxLevel) * Math.min(1, dt * 1.5);
     const fx = this.fxLevel * this.theme.fxIntensity;
-    this.clock += dt;
-    const time = this.clock;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);

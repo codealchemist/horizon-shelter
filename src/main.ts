@@ -1,6 +1,7 @@
 import './style.css';
 import { runBots } from './bots';
 import { getLang, setLang } from './i18n';
+import { Install } from './install';
 import { Minimap } from './minimap';
 import { Renderer } from './render';
 import { AUTOSAVE, saveSlot } from './save';
@@ -12,6 +13,7 @@ import { UI } from './ui';
 
 setLang(getLang());
 
+const install = new Install(window, navigator);
 let state: GameState = createState(1);
 let running = false;
 let lastWave = 1;
@@ -35,6 +37,7 @@ const ui = new UI(
   theme,
   (players, bots) => startGame(createState(players, bots)),
   startGame,
+  install,
 );
 minimap.onOffer = (id) => ui.openOffer(id);
 
@@ -116,14 +119,15 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 let lastFrame = performance.now();
 let uiAccum = 0;
 let miniAccum = 0;
-/** The minimap's animation clock: like the map's, it only runs with the game, so pausing freezes its pulses. */
-let miniClock = 0;
+/** Shared animation time, advanced only while the game runs. */
+let animationTime = 0;
 let wasStriking = false;
 function frame(now: number) {
   const realDt = Math.min(0.1, (now - lastFrame) / 1000);
   lastFrame = now;
   // Any open modal (menu, info, report) freezes the clock, events and animations.
   const dt = running && !ui.paused ? realDt : 0;
+  animationTime += dt;
   if (dt > 0) {
     tick(state, dt);
     runBots(state, dt);
@@ -143,16 +147,15 @@ function frame(now: number) {
     world.highlight = onMap ? renderer.area : null;
     world.showWorkers = theme.layers.workers;
     world.setMapView(onMap ? renderer.cam : null);
-    world.draw(state, dt);
+    world.draw(state, dt, animationTime);
   }
   // after the world, so markers sit on where people are drawn this frame
-  if (onMap) renderer.draw(state, dt);
+  if (onMap) renderer.draw(state, dt, animationTime);
   // the minimap, in the overview only, a few times a second (it is small and low-res)
   miniAccum += realDt;
-  miniClock += dt;
   if (!onMap && miniAccum >= 0.1) {
     miniAccum = 0;
-    minimap.draw(state, world?.focusId ?? 'home', ui.offer, miniClock);
+    minimap.draw(state, world?.focusId ?? 'home', ui.offer, animationTime);
   }
   uiAccum += realDt;
   if (uiAccum >= 0.2) { uiAccum = 0; ui.update(); }

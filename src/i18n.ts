@@ -3,6 +3,10 @@ export type Lang = 'en' | 'es';
 const en = {
   title: 'Horizon & Shelter',
   subtitle: 'Wave-based urban survival',
+  install: 'Install the game',
+  'install.ios': 'Tap 📤 Share, then Add to Home Screen.',
+  'install.mac': 'In Safari, choose File → Add to Dock.',
+  'install.browser': 'Use your browser’s menu to install the game.',
   solo: 'Solo',
   coop: 'Co-op',
   players: 'players',
@@ -657,6 +661,10 @@ export type StrKey = keyof typeof en;
 const es: Record<StrKey, string> = {
   title: 'Horizon & Shelter',
   subtitle: 'Supervivencia urbana por oleadas',
+  install: 'Instalar el juego',
+  'install.ios': 'Toca 📤 Compartir y luego Añadir a pantalla de inicio.',
+  'install.mac': 'En Safari, elige Archivo → Añadir al Dock.',
+  'install.browser': 'Usa el menú del navegador para instalar el juego.',
   solo: 'Solo',
   coop: 'Cooperativo',
   players: 'jugadores',

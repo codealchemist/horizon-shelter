@@ -134,7 +134,7 @@ Cooperative mode is explicitly tuned so **progressing and reaching higher waves 
 
 ### Responsive 2D Canvas (Desktop & Mobile)
 
-* **Unified Pointer & Touch Support:** Supports drag-to-pan, zoom controls/wheel, and tap/click selection on empty plots (to build directly in that slot) or existing buildings (to assign workers or repair).  
+* **Unified Pointer & Touch Support:** Supports drag-to-pan, zoom controls/wheel, and tap/click selection on empty plots (to build directly in that slot) or existing buildings (to assign workers or repair). Touch taps tolerate less than 12 px of movement before becoming a drag.
 * **Live Visual Feedback:** Draws sector terrain, power lines between generators and the Main Shelter, radar sweeps on active Detection Stations, worker dots, damage smoke, and disaster overlays (shaking/fissures, flooding/rain, meteors, lightning, heat tint, and snow).
 
 ### 3D Overview (display-only)
@@ -372,6 +372,7 @@ When an impact ends, the game pauses and shows a report for that event. Debug-tr
   * tabs: **Overview** (grouped cards with stacked bars, meters, a stability gauge, the wave timeline, warning levels), a filterable **list** (people, producers, energy sources and consumers, past waves), and **How it works** (short rule cards).
 * **Event report:** headline numbers on top, then Summary, Damage, People and History tabs; history is filterable by disaster type.
 * **Pause:** whenever the main menu, an info panel or a report is open, the game clock, events, bots and all animations stop. `Esc` opens the menu or closes the open panel.
+* **Install:** the welcome and pause menus offer installation when supported. Chromium opens the browser's install prompt; Safari shows the home-screen or Dock steps. The option is hidden in the installed app and does not appear unprompted.
 * **Saves:** 3 manual slots and an autosave (made at every new wave and whenever the menu opens) in browser storage. Games can be exported to and imported from JSON files: `{ "format": "horizon-shelter-save", "version": 5, "savedAt", "state" }`. Saves from before the robots (version < 5) or from other software are rejected with a message.
 
 ## 15\. Time, Robots: Batteries, Wear, Cargo Drones & the Factory
@@ -433,7 +434,7 @@ Each robot has a **battery** (`0–100%`).
 
 * **Select a robot** from a building's robot list or the Robots panel (map taps pick buildings only). A ring marks it on the map (dashed around the building when it is inside). Closing the robot panel goes back to the building it was picked from.
 * The **robot panel** shows what it is doing and where, its battery (hours left), its wear, its job (a link), and its orders: **Send to charge** / **Cancel charging** (or **Back to work** while it waits at a station), **Work until flat** / **Charge at 20%**, **Send for maintenance** / **Cancel maintenance** and **Leave job**.
-* The **building card**: name, area and plot; an HP bar; chips for HP, power and its state (under construction, repairing, broken down, low output); its description; a facts box (places and protection, charging plugs in use, repair stations, spare batteries and recharging, defense coverage, next drone, factory progress); the crew control; then **every robot tied to it** (crew, robots inside: sheltering, under repair, charging, and robots waiting at a charging station), one row each with its status, battery and badges (job, worn, working until flat, maintenance), tap a row to open that robot. Under the list, orders for the crew: **Send all to charge**, **All work until flat** / **All charge at 20%**, and **All back to work** for robots waiting at a station; then Repair and Demolish.
+* The **building card**: name, area and plot; an HP bar; chips for HP, power and its state (under construction, repairing, broken down, low output); its description; a facts box (places and protection, charging plugs in use, repair stations, spare batteries and recharging, defense coverage, next drone, factory progress); the crew control; then **every robot tied to it** (crew, robots inside: sheltering, under repair, charging, and robots waiting at a charging station), one row each with its status, battery and badges (job, worn, working until flat, maintenance), tap a row to open that robot. Each assigned robot also has a **Leave job** button on its row. Under the list, orders for the crew: **Send all to charge**, **All work until flat** / **All charge at 20%**, and **All back to work** for robots waiting at a station; then Repair and Demolish.
 * Map markers: a damaged robot shows a warning cog, a flat one an empty battery, a low one a low battery, a helper a charging battery. In 3D a flat robot slumps where it stopped and its beacon goes dark; a damaged one tips over.
 
 ## 16\. Self-running Buildings, Defects & Flood Defense

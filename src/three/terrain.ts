@@ -3,6 +3,7 @@
 // the Perimeter open ground and the Lowlands a basin with a river.
 import * as THREE from 'three';
 import { HOME, WORLD } from '../config';
+import { SOIL } from '../soil';
 
 export { clamp01, fbm, HILL_H, heightAt, LOW_H, MESA_H, OX, OZ, padHeight, RIVER_LEVEL, riverY, smooth } from '../ground';
 import { fbm, HILL_H, heightAt, lakeLevel, MESA_H, OX, OZ, regionAt, REGION_LEVEL, RIVER_LEVEL, riverY } from '../ground';
@@ -24,7 +25,7 @@ export function toonGradient() {
 
 const C = (hex: string) => new THREE.Color(hex);
 const GROUND = {
-  mesa: C('#b0915a'), hill: C('#a08a58'), perimeter: C('#98794c'), lowlands: C('#6f8a45'),
+  center: C(SOIL.center), north_ridge: C(SOIL.north_ridge), lowlands: C(SOIL.lowlands), perimeter: C(SOIL.perimeter),
   bank: C('#587a3a'), desert: C('#a7875a'), riverBed: C('#3e5450'),
   acid: C('#9fb83a'), acidCrust: C('#d6d24a'), rock: C('#7d746c'), lakeBed: C('#45534a'),
 };
@@ -82,9 +83,9 @@ export function buildTerrain(land = HOME): THREE.Mesh {
     } else if (cy < RIVER_LEVEL + 1) {
       col.copy(GROUND.riverBed);
     } else if (cy > MESA_H - 20) {
-      col.copy(GROUND.mesa);
+      col.copy(GROUND.north_ridge);
     } else if (cy > HILL_H - 12) {
-      col.copy(GROUND.hill);
+      col.copy(GROUND.center);
     } else if (cz > 700 && cz < WORLD.h + 260) {
       const nearRiver = Math.abs(cz - riverY(cx)) < 70;
       col.copy(nearRiver ? GROUND.bank : GROUND.lowlands);
@@ -108,7 +109,7 @@ export function buildTerrain(land = HOME): THREE.Mesh {
 /** Ground colour inside a region: soil by climate, bare rock up mountains, acid stains round geysers, lake beds. */
 function regionColor(col: THREE.Color, r: Parameters<typeof lakeLevel>[0], x: number, h: number, y: number, slope: number) {
   const level = REGION_LEVEL[r.climate];
-  const soil = r.climate === 'north_ridge' ? GROUND.mesa : r.climate === 'lowlands' ? GROUND.lowlands : GROUND.perimeter;
+  const soil = GROUND[r.climate];
   if (h > level + 40) col.copy(slope < 0.6 ? STRATA[Math.abs(Math.floor(h / 11)) % STRATA.length] : GROUND.rock);
   else if (slope < 0.72 && h > level + 6) col.copy(STRATA[Math.abs(Math.floor(h / 9)) % STRATA.length]);
   else col.copy(soil);
