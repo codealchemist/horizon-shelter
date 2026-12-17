@@ -36,9 +36,11 @@ closed = sum(1 for p in parts.values() if p.get("watertight"))
 print(f"OK {len(parts)} parts, {tris:,} tris, {closed}/{len(parts)} closed, {rep.get('elapsed_ms', 0):.0f} ms"
       + (" (approximate booleans)" if rep.get("boolean_approximate") else ""))
 for name, p in parts.items():
-    bad = [k for k in ("non_manifold_edges", "non_manifold_verts", "boundary_edges", "degenerate_faces", "nan_verts") if p.get(k)]
-    if not p.get("watertight") or bad or not p.get("consistent_winding", True):
-        print(f"! {name}: " + ", ".join([*(f"{k}={p[k]}" for k in bad)] + ([] if p.get("watertight") else ["not closed"])))
+    bad = [f"{k}={p[k]}" for k in ("non_manifold_edges", "non_manifold_verts", "boundary_edges", "degenerate_faces", "nan_verts") if p.get(k)]
+    bad += [] if p.get("watertight") else ["not closed"]
+    bad += [] if p.get("consistent_winding", True) else ["inconsistent winding"]
+    if bad:
+        print(f"! {name}: " + ", ".join(bad))
     if verbose:
         size = "x".join(f"{v:.1f}" for v in p.get("size", []))
         print(f"  {name}: {p.get('tris', 0)} tris, {size}")

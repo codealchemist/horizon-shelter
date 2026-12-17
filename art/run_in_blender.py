@@ -13,6 +13,7 @@ art/lib_blender.py goes in front of the script, so scripts use its helpers direc
 Prints one line per model (`OK name: triangles, parts, closed meshes, size, time`), then problems only.
 An error names the script's own line (or lib_blender.py's), not the line in the combined code.
 """
+import argparse
 import json
 import re
 import shutil
@@ -23,36 +24,19 @@ import time
 from pathlib import Path
 
 here = Path(__file__).resolve().parent
-args = sys.argv[1:]
-verbose = "-v" in args
-check = "--check" in args
-pull = None
-if "--pull" in args:
-    i = args.index("--pull")
-    if i + 1 >= len(args):
-        raise SystemExit("--pull needs a folder")
-    pull = Path(args[i + 1]).resolve()
-    del args[i:i + 2]
-args = [a for a in args if a not in ("-v", "--check")]
-if not args:
-    raise SystemExit(__doc__)
-script_path = Path(args[0])
-arg = args[1] if len(args) > 1 else None
+ap = argparse.ArgumentParser(usage="python3 -I art/run_in_blender.py [-v] [--check] SCRIPT [ARG] [--pull DIR]")
+ap.add_argument("script", type=Path)
+ap.add_argument("arg", nargs="?")
+ap.add_argument("-v", dest="verbose", action="store_true")
+ap.add_argument("--check", action="store_true")
+ap.add_argument("--pull", type=Path)
+opt = ap.parse_args()
+script_path, pull = opt.script, opt.pull and opt.pull.resolve()
 
-lib = (here / "lib_blender.py").read_text()
-head = f"ARG = {arg!r}\nCHECK = {check!r}\nVERBOSE = {verbose!r}\n"
-prefix = head + lib + "\n"
-LIB0, SCRIPT0 = head.count("\n") + 1, prefix.count("\n") + 1  # first line of each in the combined code
-code = prefix + script_path.read_text()
-
-
-def where(n):
-    n = int(n)
-    if n >= SCRIPT0:
-        return f"{script_path.name}:{n - SCRIPT0 + 1}"
-    if n >= LIB0:
-        return f"lib_blender.py:{n - LIB0 + 1}"
-    return f"line {n}"
+# Each file is compiled under its own name, so tracebacks and syntax errors name the right file and line.
+code = (f"ARG, CHECK, VERBOSE = {opt.arg!r}, {opt.check!r}, {opt.verbose!r}\n"
+        f"exec(compile({(here / 'lib_blender.py').read_text()!r}, 'lib_blender.py', 'exec'), globals())\n"
+        f"exec(compile({script_path.read_text()!r}, {script_path.name!r}, 'exec'), globals())\n")
 
 
 p = subprocess.Popen(["docker", "exec", "-i", "blender-mcp", "/opt/mcp/bin/blender-mcp"],
@@ -93,28 +77,25 @@ except json.JSONDecodeError:
     print(text or r)
     sys.exit(1 if res.get("isError") else 0)
 
-# drop Blender's glTF exporter log; keep what the script printed
-out = "\n".join(l for l in (body.get("stdout") or "").splitlines()
-                if l.strip() and not re.match(r"\d\d:\d\d:\d\d \| (INFO|WARNING): ", l)).rstrip()
+out = (body.get("stdout") or "").rstrip()
 if body.get("status") != "ok":
     if out:
         print(out)
     msg = body.get("message") or body.get("error") or str(body)
     lines = msg.strip().splitlines()
-    frames = re.findall(r'File "<string>", line (\d+)(?:, in (\S+))?', msg)
-    last = lines[-1] if lines else msg
-    at = where(frames[-1][0]) if frames else "?"
-    print(f"ERR {at}: {last}")
-    if "SyntaxError" in last or "IndentationError" in last:  # show the offending code line
-        code_line = next((l.strip() for l in lines[::-1][1:4] if l.strip() and set(l.strip()) != {"^"}), "")
-        print(f"    {code_line}")
-    for ln, fn in frames[:-1]:
-        print(f"  via {where(ln)} in {fn or '?'}")
+    mine = (script_path.name, "lib_blender.py")
+    frames = [f for f in re.findall(r'File "([^"]+)", line (\d+)(?:, in (\S+))?', msg) if f[0] in mine]
+    at = f"{frames[-1][0]}:{frames[-1][1]}" if frames else "?"
+    print(f"ERR {at}: {lines[-1] if lines else msg}")
+    if lines and lines[-1].startswith(("SyntaxError", "IndentationError")) and len(lines) > 2:
+        print("    " + next(l.strip() for l in reversed(lines[:-1]) if l.strip().strip("^~")))
+    for fn, ln, where_ in frames[:-1]:
+        print(f"  via {fn}:{ln} in {where_ or '?'}")
     sys.exit(1)
 
 print(out or "OK (the script exported nothing)")
 print(f"  {time.time() - t0:.1f} s")
-if pull and not check:
+if pull and not opt.check:
     names = re.findall(r"^OK (\S+?):", out, re.M)
     if not names:
         raise SystemExit("--pull: nothing was exported")

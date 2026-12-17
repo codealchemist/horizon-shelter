@@ -10,22 +10,10 @@
 # ray casting and stored per face corner in its colour attribute (the game multiplies it into the material colour).
 #
 # Regenerate: python3 -I art/run_in_blender.py art/main_shelter.py --pull art/out/blender (see art/BLENDER_NOTES.md)
-# (move the old main_shelter.glb away first: pull-glb never overwrites).
-import math
-import os
+# Runs with lib_blender.py in front (bpy, bmesh, math, Matrix, T/S/R*, export, bake_ao); the local Part, cube, cyl,
+# mat and light below are this script's own (Blender axes), predating the lib.
 
-import bmesh
-import bpy
-from mathutils import Matrix, Vector
-from mathutils.bvhtree import BVHTree
-
-
-for ob in list(bpy.data.objects):
-    bpy.data.objects.remove(ob)
-for me in list(bpy.data.meshes):
-    bpy.data.meshes.remove(me)
-for ma in list(bpy.data.materials):
-    bpy.data.materials.remove(ma)
+clear_scene()
 
 MATS: dict[str, bpy.types.Material] = {}
 
@@ -56,13 +44,6 @@ WHITE = ("white", "#e8e4dc")
 DOOR_RECESS = ("door_recess", "#3a3d42")
 WARM = "#ffd36b"
 RED = "#ff4a3d"
-
-T = Matrix.Translation
-S = lambda x, y, z: Matrix.Diagonal((x, y, z, 1))
-Rx = lambda a: Matrix.Rotation(a, 4, "X")
-Ry = lambda a: Matrix.Rotation(a, 4, "Y")
-Rz = lambda a: Matrix.Rotation(a, 4, "Z")
-
 
 class Part:
     """One mesh object built from many pieces, each with its own material."""
@@ -130,14 +111,6 @@ def cyl(r1, r2, h, seg=8):
 def box(w, d, h, x=0, y=0, z=0):
     """Matrix for a unit cube scaled to w×d×h with its base centre at (x, y, z)."""
     return T((x, y, z + h / 2)) @ S(w, d, h)
-
-
-def frame(tangent: Vector, normal: Vector, at: Vector):
-    """Matrix mapping x→side, y→tangent, z→normal, placed at `at`."""
-    side = tangent.cross(normal).normalized()
-    m = Matrix((side, tangent.normalized(), normal.normalized())).transposed().to_4x4()
-    m.translation = at
-    return m
 
 
 def panel_seams(bm):
@@ -300,7 +273,7 @@ for k in range(3):
     body.add(cube, METAL_LIGHT, box(0.8, 9 - k * 2, 0.8, MX, MY, z))
 body.add(cube, WHITE, box(6, 6, 7, MX, MY, 66), bevel=0.4)
 
-body_ob = body.build(root)
+body.build(root)
 
 # ── Lights (the game swaps their material) ──────────────────────────────────
 def light(name, color, make, matrix):
@@ -325,48 +298,6 @@ radar.add(lambda bm: bmesh.ops.create_cone(bm, cap_ends=True, segments=10, radiu
 radar.build(root, location=(MX, MY, 74), role="spin", axis="y", speed=1.6)
 
 # ── Ambient occlusion per face corner, by ray casting ───────────────────────
-occ_bm = bmesh.new()
-for ob in root.children:
-    tmp = bmesh.new()
-    tmp.from_mesh(ob.data)
-    bmesh.ops.transform(tmp, matrix=ob.matrix_world, verts=tmp.verts)
-    me = bpy.data.meshes.new("occ_tmp")
-    tmp.to_mesh(me)
-    tmp.free()
-    occ_bm.from_mesh(me)
-    bpy.data.meshes.remove(me)
-bmesh.ops.create_grid(occ_bm, x_segments=1, y_segments=1, size=400)  # the ground the building stands on
-bvh = BVHTree.FromBMesh(occ_bm)
-occ_bm.free()
-
-# fixed hemisphere directions (cosine-weighted spiral), the same for every corner: no noise
-N_RAYS, MAX_D = 40, 28.0
-dirs = []
-for i in range(N_RAYS):
-    t = (i + 0.5) / N_RAYS
-    r = math.sqrt(t)
-    a = i * 2.39996
-    dirs.append(Vector((r * math.cos(a), r * math.sin(a), math.sqrt(1 - t))))
-
-me = body_ob.data
-mw = body_ob.matrix_world
-attr = me.color_attributes.new("Col", "BYTE_COLOR", "CORNER")
-for poly in me.polygons:
-    n = (mw.to_3x3() @ poly.normal).normalized()
-    basis = n.to_track_quat("Z", "Y").to_matrix()
-    for li in poly.loop_indices:
-        v = me.vertices[me.loops[li].vertex_index].co
-        # sample a little inside the face, away from the exact corner
-        p = mw @ (v * 0.85 + poly.center * 0.15) + n * 0.08
-        hit = 0.0
-        for d in dirs:
-            w = basis @ d
-            loc, _, _, dist = bvh.ray_cast(p, w, MAX_D)
-            if loc is not None:
-                hit += 1 - (dist / MAX_D) ** 2
-        ao = 1 - 0.8 * hit / N_RAYS
-        ao = max(0.3, ao) ** 1.2
-        attr.data[li].color = (ao, ao, ao, 1)
-me.color_attributes.active_color = attr
+bake_ao(root, rays=40, max_d=28.0)
 
 print(export(root, "main_shelter"))

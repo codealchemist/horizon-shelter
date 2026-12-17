@@ -27,7 +27,7 @@ p, kw = spin("vane", root, V3(0, 57, 0), "y", 2)                    # turns whil
 p.add(cube, "white", B(6, 0.4, 0.8, 3, 0, 0))
 p.build(**kw)
 bake_ao(root, rays=24)
-print(export(root, "water_tower"))
+print(export(root, "water_tower"))       # export(None, name) for a kit of loose props
 ```
 
 ## Coordinates (the one thing to get right)
@@ -49,11 +49,12 @@ print(export(root, "water_tower"))
 | `.build(parent, location=Vector(), **props)` | Makes the object; props become glTF extras. |
 | `cube`, `cyl(rb, rt, h, seg=8)`, `ring(r_out, r_in, h, seg=16)`, `taper_box(bw, bd, tw, td, h)`, `prism(yz_points, length)`, `torus(R, r)`, `sphere_cap(r)` | Shape makers. `cyl(r, 0, h)` gives a proper pointed cone. |
 | `strut(part, mat, p0, p1, w, h=None, bevel=0)` | Box beam between two game points. |
+| `along(a, b)` | `(matrix, length)` standing a shape built along +Z from Blender point `a` to `b` (for round beams: `cyl(r, r, length)`). |
 | `lattice(part, h, rb, rt, mat, x, y, z, levels=4)` | Four-legged braced tower (frustum). |
 | `light(parent, color, make, matrix)` | A part the game lights up: `role=light`, `color`. Colours: `WARM`, `CYAN`, `RED_LIGHT` or any hex. |
 | `spin(name, parent, location, axis, speed)` | Returns `(part, kw)`: add pieces, then `part.build(**kw)`. `axis` is the game's (`"y"` = vertical). |
 | `empty(name, parent, location, role="beam")` | A marker with props and no mesh (scan beam start). |
-| `bake_ao(root, rays=24)` | Ambient occlusion into vertex colours; call once, after building, before `export`. |
+| `bake_ao(root, rays=24)` | Ambient occlusion into vertex colours; call once, after building, before `export`. Skipped with `--check`. |
 
 Materials: a key of `C` (`concrete`, `concrete_dark`, `seam`, `metal`, `metal_light`, `dark`, `white`, `yellow`, `red`, `rust`,
 `hazard_dark`, `glass`, `wood`, ... see `C` in lib_blender.py) or a literal `("name", "#hex")`.
@@ -71,5 +72,3 @@ Materials: a key of `C` (`concrete`, `concrete_dark`, `seam`, `metal`, `metal_li
 - **Look before calling it done.** In the model trial, every script built cleanly but two had a ladder standing off the
   tower or a lamp on the wrong face. `--pull art/out/blender`, then `art/sculta/sculta.sh compare NAME` (or open the
   .glb) shows it.
-- `robot.py` and `scenery_kit.py` still export with their own code: `--check` doesn't stop their export, and their
-  summary line is their own.

@@ -19,11 +19,8 @@ TUBE = 1.1
 
 
 def tube(part, p0, p1, mat="metal_light"):
-    a, b = V3(*p0), V3(*p1)
-    d = b - a
-    m = d.to_track_quat("Z", "Y").to_matrix().to_4x4()
-    m.translation = a
-    part.add(cyl(TUBE / 2, TUBE / 2, d.length, 6), mat, m)
+    m, n = along(V3(*p0), V3(*p1))
+    part.add(cyl(TUBE / 2, TUBE / 2, n, 6), mat, m)
 
 
 def perimeter():

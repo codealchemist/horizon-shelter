@@ -23,10 +23,11 @@ MAX_BYTES=$((64 * 1024 * 1024))
 
 die() { echo "sculta.sh: $*" >&2; exit 2; }
 
-sandbox() {  # docker create flags shared by every run
-  echo --network none --cap-drop ALL --security-opt no-new-privileges \
-       --pids-limit 64 --memory 2g --cpus 2 --user 65534:65534
-}
+# docker flags shared by every run
+SANDBOX=(--network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 2g --cpus 2
+         --user 65534:65534)
+# the Blender path's GLB validator (format, chunks, no links or outside files), reused for Sculta output
+GLB_CHECKER="$HOME/dev/blender-mcp-sandbox"
 
 case "${1:-}" in
   build)
@@ -35,19 +36,17 @@ case "${1:-}" in
 
   spec)
     shift
-    # shellcheck disable=SC2046
-    docker run --rm $(sandbox) "$IMAGE" spec "$@"
+    docker run --rm "${SANDBOX[@]}" "$IMAGE" spec "$@"
     ;;
 
   run)
     shift
-    verbose=""; [ "${1:-}" = "-v" ] && { verbose="-v"; shift; }
-    [ $# -ge 1 ] || die "usage: run [-v] MODEL.sculta [OUT...] [-- ARGS...]"
-    script="$1"; shift
-    [ -f "$script" ] || die "no script at $script"
-    outs=(); while [ $# -gt 0 ] && [ "$1" != "--" ]; do
-      if [ "$1" = "-v" ]; then verbose="-v"; else outs+=("$1"); fi; shift
+    verbose=""; script=""; outs=()
+    while [ $# -gt 0 ] && [ "$1" != "--" ]; do  # -v may go anywhere before --
+      if [ "$1" = "-v" ]; then verbose="-v"; elif [ -z "$script" ]; then script="$1"; else outs+=("$1"); fi; shift
     done
+    [ -n "$script" ] || die "usage: run [-v] MODEL.sculta [OUT...] [-- ARGS...]"
+    [ -f "$script" ] || die "no script at $script"
     [ "${1:-}" = "--" ] && shift
     extra=("$@"); [ ${#extra[@]} -gt 0 ] || extra=(--scene)
 
@@ -64,8 +63,7 @@ case "${1:-}" in
     done
     args+=(-)
 
-    # shellcheck disable=SC2046
-    cid="$(docker create -i $(sandbox) "$IMAGE" "${args[@]}")"
+    cid="$(docker create -i "${SANDBOX[@]}" "$IMAGE" "${args[@]}")"
     stage="$(mktemp -d)"
     trap 'docker rm -f "$cid" >/dev/null 2>&1 || true; rm -rf "$stage"' EXIT
 
@@ -81,7 +79,9 @@ case "${1:-}" in
       size=$(wc -c < "$tmp" | tr -d " "); [ "$size" -gt 0 ] && [ "$size" -le $MAX_BYTES ] || die "${dst##*/}: bad size ($size bytes)"
       head4="$(head -c 4 "$tmp" | od -An -tx1 | tr -d ' \n')"
       case "${dst##*.}" in
-        glb) [ "$head4" = "676c5446" ] || die "${dst##*/}: not a GLB file" ;;
+        glb) python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from pull_glb import check_glb, Rejected
+try: check_glb(open(sys.argv[2], "rb").read())
+except Rejected as e: sys.exit(str(e))' "$GLB_CHECKER" "$tmp" || die "${dst##*/}: rejected by the GLB check" ;;
         png) [ "$head4" = "89504e47" ] || die "${dst##*/}: not a PNG file" ;;
         stl|obj) ;;  # text or binary meshes: size check only
         svg) [ "$(head -c 1 "$tmp")" = "<" ] || die "${dst##*/}: not an SVG file" ;;
