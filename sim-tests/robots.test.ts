@@ -3,6 +3,7 @@ import { ok } from './setup.ts';
 const st = await import('../src/state.ts');
 const sim = await import('../src/sim.ts');
 const ppl = await import('../src/people.ts');
+const { crewList } = await import('../src/ui/side.ts');
 const { BATTERY, CLOCK, DRONES, FACTORY, WEAR } = await import('../src/config.ts');
 const H = CLOCK.hourSec;
 const fresh = () => {
@@ -152,8 +153,16 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   const ex = sim.build(s, 'extractor', 'lowlands', 0)!;
   sim.advanceClock(s, 30, false);
   const [a, b] = s.people.filter((q) => q.job === ex.uid);
+  const visitor = s.people.find((q) => q.job !== ex.uid)!;
+  visitor.at = ex.uid;
+  const rows = crewList(s, ex);
+  ok(`crew rows have separate select and release buttons, visitors only select`,
+    rows.includes(`data-act="person:${a.id}"`) && rows.includes(`data-act="prelease:${a.id}"`) &&
+    rows.includes(`data-act="person:${visitor.id}"`) && !rows.includes(`data-act="prelease:${visitor.id}"`) &&
+    !/<button\b[^>]*>(?:(?!<\/button>)[\s\S])*<button\b/.test(rows));
   ppl.releasePerson(s, a);
   ok(`one leaves (${a.job}), the other stays (${b.job === ex.uid}), crew count ${ex.workers}`, a.job === null && b.job === ex.uid && ex.workers === 1);
+  ok(`released robot no longer has a release button`, !crewList(s, ex).includes(`data-act="prelease:${a.id}"`));
 }
 // 8. Maintenance: a worn robot sent for maintenance goes to the Repair Facility, comes back with wear reset and resumes work
 {

@@ -244,14 +244,14 @@ export function crewList(s: GameState, b: Building): string {
       p.untilFlat ? `<span class="warn" title="${t('ps.untilFlatOn')}">⚡</span>` : '',
       p.service ? `<span title="${t('ps.serviceOrdered')}">🔧</span>` : '',
     ].join('');
-    return `<button class="rrow" data-act="person:${p.id}" title="${t('ps.select')}">
+    return `<div class="rrow"><button class="rr-select" data-act="person:${p.id}" title="${t('ps.select')}">
       <b class="rr-id">#${p.id}</b>
       <span class="rr-st" style="color:${STATUS_COLOR[st]}">${STATUS_ICON[st]}</span>
       <span class="rr-text small">${personStatus(s, p).replace(/^\S+\s/, '')}</span>
       <span class="rr-bat">${energyBar(p)}<small>${Math.round(p.battery * 100)}%</small></span>
       <span class="rr-badges">${badges}</span>
       <span class="rr-go">›</span>
-    </button>`;
+    </button>${p.job === b.uid ? `<button class="rr-release" data-act="prelease:${p.id}" title="${t('ps.leaveJob')}" aria-label="${t('ps.leaveJob')}">✕</button>` : ''}</div>`;
   }).join('');
   // Orders for the crew (and for robots waiting here, at a charging station)
   const crew = here.filter((p) => p.job === b.uid && !p.injured && !flat(p));
