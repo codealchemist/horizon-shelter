@@ -4,6 +4,8 @@
 # Coordinates: the helpers take three.js-style positions as the game's code-built models use them
 # (x right, y up, z toward the camera), so models port one to one. Blender is Z up with the front at -Y:
 # three (x, y, z) = Blender (x, -z, y). glTF export turns it back.
+import contextlib
+import io
 import math
 import os
 
@@ -13,6 +15,8 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 EXPORT_DIR = "/home/blender/work/export"
+CHECK = globals().get("CHECK", False)  # set by run_in_blender.py (--check, -v)
+VERBOSE = globals().get("VERBOSE", False)
 
 T = Matrix.Translation
 S = lambda x, y, z: Matrix.Diagonal((x, y, z, 1))
@@ -77,9 +81,24 @@ def cube(bm):
 
 
 def cyl(r_bottom, r_top, h, seg=8, caps=True):
+    """Cylinder or cone standing on z = 0. A radius of 0 makes a pointed cone (one apex vertex)."""
     def f(bm):
         bmesh.ops.create_cone(bm, cap_ends=caps, segments=seg, radius1=r_bottom, radius2=r_top, depth=h)
         bmesh.ops.translate(bm, vec=(0, 0, h / 2), verts=bm.verts)
+    return f
+
+
+def ring(r_out, r_in, h, seg=16):
+    """Closed flat ring (walkways, rims, railings) standing on z = 0."""
+    def f(bm):
+        o = [[bm.verts.new((r * math.cos(i / seg * math.tau), r * math.sin(i / seg * math.tau), z)) for i in range(seg)]
+             for r, z in ((r_out, 0), (r_out, h), (r_in, h), (r_in, 0))]
+        for k in range(4):
+            a, b = o[k], o[(k + 1) % 4]
+            for i in range(seg):
+                j = (i + 1) % seg
+                bm.faces.new((a[i], a[j], b[j], b[i]))
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     return f
 
 
@@ -142,6 +161,20 @@ def at(x=0, y=0, z=0):
     return T(V3(x, y, z))
 
 
+def along(a, b):
+    """(matrix, length) that stands a shape built along +Z from Blender point a toward b."""
+    d = b - a
+    m = d.to_track_quat("Z", "Y").to_matrix().to_4x4()
+    m.translation = a
+    return m, d.length
+
+
+def strut(part, mat, p0, p1, w, h=None, bevel=0.0):
+    """A w x h box beam between two game (three.js) points."""
+    m, n = along(V3(*p0), V3(*p1))
+    part.add(cube, mat, m @ S(w, h or w, n) @ T((0, 0, 0.5)), bevel=bevel)
+
+
 def seams(thickness=0.5, depth=0.25, min_area=6.0):
     """Post step: inset larger faces; the borders become seam-coloured panel lines."""
     def f(bm):
@@ -168,6 +201,8 @@ class Part:
     def add(self, make, mat, matrix=Matrix(), bevel=0.0, post=None, seam_mat="seam"):
         tmp = bmesh.new()
         make(tmp)
+        bmesh.ops.remove_doubles(tmp, verts=tmp.verts, dist=1e-5)  # e.g. the apex of cyl(r, 0, h)
+        bmesh.ops.dissolve_degenerate(tmp, edges=tmp.edges, dist=1e-5)
         bmesh.ops.transform(tmp, matrix=matrix, verts=tmp.verts)
         if bevel:
             bmesh.ops.bevel(tmp, geom=list(tmp.verts) + list(tmp.edges), offset=bevel, segments=1, affect="EDGES",
@@ -252,10 +287,8 @@ def lattice(part, h, rb, rt, mat, x=0, y=0, z=0, levels=4, leg=2.2, brace=0.9):
         return V3(x + math.cos(a) * r, y + h * t, z + math.sin(a) * r)
 
     def beam(p0, p1, thick):
-        d = p1 - p0
-        m = d.to_track_quat("Z", "Y").to_matrix().to_4x4()
-        m.translation = p0
-        part.add(cube, mat, m @ S(thick, thick, d.length) @ T((0, 0, 0.5)))
+        m, n = along(p0, p1)
+        part.add(cube, mat, m @ S(thick, thick, n) @ T((0, 0, 0.5)))
 
     for k in range(4):
         beam(corner(k, 0), corner(k, 1), leg)
@@ -279,6 +312,8 @@ def world_matrix(ob):
 
 
 def bake_ao(root, rays=28, max_d=24.0, strength=0.8, ground=True):
+    if CHECK:  # the slowest step, and the check doesn't need it
+        return
     meshes = [o for o in root.children_recursive if o.type == "MESH"]
     occ = bmesh.new()
     for ob in meshes:
@@ -323,14 +358,44 @@ def bake_ao(root, rays=28, max_d=24.0, strength=0.8, ground=True):
         me.color_attributes.active_color = attr
 
 
+def _report(root, type_, kb):
+    """One summary line, then problems only (VERBOSE: one line per part). Open = edges not shared by exactly two
+    faces (holes show through with back-face culling); flat = faces with no area."""
+    obs = root.children_recursive if root else bpy.context.scene.objects
+    meshes = sorted((ob for ob in obs if ob.type == "MESH"), key=lambda o: o.name)
+    lines, tris_all, closed = [], 0, 0
+    for ob in meshes:
+        bm = bmesh.new()
+        bm.from_mesh(ob.data)
+        tris = sum(len(f.verts) - 2 for f in bm.faces)
+        open_e = sum(1 for e in bm.edges if not e.is_manifold)
+        flat = sum(1 for f in bm.faces if f.calc_area() < 1e-6)
+        bm.free()
+        tris_all += tris
+        closed += open_e == 0
+        d = ob.dimensions  # Blender x, y, z = three w, d, h
+        if open_e or flat:
+            lines.append(f"! {ob.name}: " + ", ".join(s for s in (open_e and f"{open_e} open edges", flat and f"{flat} flat faces") if s))
+        if VERBOSE:
+            mats = ",".join(m.name for m in ob.data.materials)
+            lines.append(f"  {ob.name}: {tris} tris, {d.x:.1f}x{d.z:.1f}x{d.y:.1f} (w x h x d), {mats}")
+    size = "check only" if kb is None else f"{kb} KB"
+    head = f"OK {type_}: {tris_all:,} tris, {len(meshes)} parts, {closed}/{len(meshes)} closed, {size}"
+    return "\n".join([head] + lines)
+
+
 def export(root, type_):
+    """Export the scene as <type_>.glb (CHECK: only check it). Returns the report; print it.
+    root: the model's root object, or None to report every mesh in the scene (a kit of props)."""
+    if CHECK:
+        return _report(root, type_, None)
     out = os.path.join(EXPORT_DIR, f"{type_}.glb")
     os.makedirs(EXPORT_DIR, exist_ok=True)
     if os.path.exists(out):
         os.remove(out)
-    bpy.ops.export_scene.gltf(
-        filepath=out, export_format="GLB", export_apply=True, export_yup=True, export_extras=True,
-        export_vertex_color="ACTIVE", export_normals=True, export_materials="EXPORT",
-    )
-    tris = sum(sum(len(p.vertices) - 2 for p in ob.data.polygons) for ob in root.children_recursive if ob.type == "MESH")
-    return f"{type_}: {tris} triangles, {os.path.getsize(out) // 1024} KB"
+    with contextlib.redirect_stdout(io.StringIO()):  # the exporter logs every primitive
+        bpy.ops.export_scene.gltf(
+            filepath=out, export_format="GLB", export_apply=True, export_yup=True, export_extras=True,
+            export_vertex_color="ACTIVE", export_normals=True, export_materials="EXPORT",
+        )
+    return _report(root, type_, os.path.getsize(out) // 1024)

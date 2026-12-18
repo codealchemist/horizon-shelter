@@ -2,7 +2,7 @@ import { BATTERY, BUILDINGS, BuildingType, CAPS, CLOCK, COOP, DISASTER_DEFS, Dis
 import { setGroundRegions } from './ground';
 import { frontierCells, generateRegion, PlotTag, Region, regionRect, regionSlot } from './regions';
 
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 
 export interface Building {
   uid: string;
@@ -32,6 +32,8 @@ export interface Building {
   reinforced: boolean;
   /** Emergency repair ordered during a strike: the crew works through it, exposed (cleared when the strike ends). */
   emergency: boolean;
+  /** Cargo crates waiting for robots at the Drone Landing Area. */
+  cargo: Cargo[];
 }
 
 export type Inside = 'work' | 'shelter' | 'repair' | 'charge' | null;
@@ -40,7 +42,7 @@ export type Inside = 'work' | 'shelter' | 'repair' | 'charge' | null;
  * a spare, to bring it to a robot whose battery ran out (`rescue`). `deliver`: carrying that spare to it.
  * `loiter`: standing by a building (`uid`), or by the Main Shelter when `uid` is null.
  */
-export type DestKind = 'job' | 'shelter' | 'repair' | 'loiter' | 'charge' | 'fetch' | 'deliver';
+export type DestKind = 'job' | 'shelter' | 'repair' | 'loiter' | 'charge' | 'fetch' | 'deliver' | 'cargo';
 
 /** A robot (the code still calls them people). */
 export interface Person {
@@ -70,6 +72,8 @@ export interface Person {
   rescue: number | null;
   /** Building uid the spare it carries came from (its empty battery goes back there), or null: carries none. */
   carrying: string | null;
+  /** Supply crate carried from the Drone Landing Area to the Main Shelter. */
+  cargo: Cargo | null;
   /** Sent for maintenance: goes to a Repair facility to have its wear reset before it breaks down. */
   service: boolean;
   /** Sent to charge by the player: once full it waits at the station (`parked`) instead of going back to work. */
@@ -305,7 +309,7 @@ export function newBuilding(uid: string, type: BuildingType, sector: SectorId, s
   const def = BUILDINGS[type];
   return {
     uid, type, sector, slotIndex: slot, hp: def.maxHp, maxHp: def.maxHp, progress: 0, workers: 0, present: 0,
-    repairing: false, builtBy: by, output: 0, spares: 0, charging: [], make: -1, defect: false, emergency: false, reinforced: false,
+    repairing: false, builtBy: by, output: 0, spares: 0, charging: [], make: -1, defect: false, emergency: false, reinforced: false, cargo: [],
   };
 }
 
@@ -373,7 +377,7 @@ export function addPerson(s: GameState, at?: { x: number; y: number }): Person {
     x: at ? at.x + (Math.random() - 0.5) * 30 : home.x + (Math.random() - 0.5) * 60,
     y: at ? at.y + 30 : home.y + 50 + Math.random() * 20,
     enterT: 0, injured: false, injuredFor: 0, bleedChecked: false, heal: 0,
-    battery: 1, wear: 0, rescue: null, carrying: null, service: false, chargeOrder: false, parked: null, untilFlat: false,
+    battery: 1, wear: 0, rescue: null, carrying: null, cargo: null, service: false, chargeOrder: false, parked: null, untilFlat: false,
   };
   s.people.push(p);
   return p;
@@ -523,8 +527,8 @@ export function batteryStock(s: GameState) {
 }
 
 export const padOf = (s: GameState) => s.buildings.find((b) => b.type === 'drone_pad' && isBuilt(b) && b.hp > 0);
-/** Drones land only while the pad is standing and staffed. */
-export const padOpen = (s: GameState) => (padOf(s)?.present ?? 0) > 0;
+/** Drones land while the pad stands and has room for another crate. */
+export const padOpen = (s: GameState) => { const pad = padOf(s); return !!pad && pad.cargo.length < DRONES.maxCrates; };
 
 /** Map colour for a robot, shared by the map's markers and the 3D world. */
 export function personColor(p: Person): string {

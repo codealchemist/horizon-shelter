@@ -1,0 +1,103 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Blender vs Sculta</title>
+<style>
+  html, body { margin: 0; background: #1b1e23; font: 15px system-ui, sans-serif; color: #e8e4dc; }
+  #grid { position: relative; width: 1280px; height: 1440px; }
+  canvas { display: block; }
+  .lbl { position: absolute; padding: 6px 10px; background: #000a; border-radius: 6px; }
+</style>
+</head>
+<body>
+<div id="grid">
+  <div class="lbl" style="left:12px;top:12px">Blender · overview</div>
+  <div class="lbl" style="left:652px;top:12px">Sculta · overview</div>
+  <div class="lbl" style="left:12px;top:492px">Blender · map (top-down)</div>
+  <div class="lbl" style="left:652px;top:492px">Sculta · map (top-down)</div>
+  <div class="lbl" style="left:12px;top:972px">Blender · front close-up</div>
+  <div class="lbl" style="left:652px;top:972px">Sculta · front close-up</div>
+</div>
+<script type="module">
+// Same renderer, lights and cameras for both models; neutral (not the game's toon look).
+// Parts named light_* glow in their base colour, as the game would make them.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+
+const W = 640, H = 480;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(W * 2, H * 3);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;  // nothing moves: draw each scene's shadow map once (see tile)
+renderer.setScissorTest(true);
+document.getElementById('grid').prepend(renderer.domElement);
+
+function scene(model) {
+  const s = new THREE.Scene();
+  s.background = new THREE.Color('#9fb3c4');
+  s.add(new THREE.HemisphereLight('#ffffff', '#5b5246', 1.4));
+  const sun = new THREE.DirectionalLight('#ffffff', 2.2);
+  sun.position.set(-90, 160, 120);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -130, right: 130, top: 130, bottom: -130, near: 1, far: 500 });
+  s.add(sun);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: '#8a8272', roughness: 1 }));
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -3;
+  ground.receiveShadow = true;
+  s.add(ground);
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = o.receiveShadow = true;
+    // a light as the game sees it (Blender: role extra) or by the Sculta part-name stand-in (issue #14)
+    let lit = false;
+    for (let p = o; p && !lit; p = p.parent) lit = p.userData.role === 'light' || p.name.startsWith('light_');
+    if (lit) {
+      const m = o.material.clone();
+      m.emissive = m.color.clone();
+      m.emissiveIntensity = 1.2;
+      o.material = m;
+    }
+  });
+  s.add(model);
+  s.userData.model = model;
+  return s;
+}
+
+const iso = new THREE.PerspectiveCamera(32, W / H, 1, 2000);
+const top = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1000);
+top.up.set(0, 0, -1);
+const door = new THREE.PerspectiveCamera(30, W / H, 1, 2000);
+
+// ?m=<name> loads art/out/blender/<name>.glb and art/out/sculta/<name>.glb (served by the dev server)
+const name = new URLSearchParams(location.search).get('m') || 'main_shelter';
+const load = (url) => new GLTFLoader().loadAsync(url).then((g) => scene(g.scene));
+const [blender, sculta] = await Promise.all([load(`/art/out/blender/${name}.glb`), load(`/art/out/sculta/${name}.glb`)]);
+// frame every view on both models (offsets tuned on the ~130-unit Main Shelter, scaled by k)
+const box = new THREE.Box3().setFromObject(blender.userData.model).union(new THREE.Box3().setFromObject(sculta.userData.model));
+const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+const k = Math.max(size.x, size.y, size.z) / 130;
+iso.position.set(c.x - 150 * k, c.y + 120 * k, c.z + 230 * k); iso.lookAt(c.x, c.y, c.z - 10 * k);
+Object.assign(top, { left: -120 * k, right: 120 * k, top: 90 * k, bottom: -90 * k, far: 2000 * k }); top.updateProjectionMatrix();
+top.position.set(c.x, c.y + 400 * k, c.z); top.lookAt(c.x, c.y, c.z);
+door.position.set(c.x + 55 * k, c.y + 5 * k, box.max.z + 90 * k); door.lookAt(c.x, c.y - 5 * k, box.max.z - 10 * k);
+
+function tile(s, cam, col, row) {
+  // WebGL's origin is bottom-left
+  const x = col * W, y = (2 - row) * H;
+  renderer.setViewport(x, y, W, H);
+  renderer.setScissor(x, y, W, H);
+  if (!s.userData.shadowed) renderer.shadowMap.needsUpdate = s.userData.shadowed = true;
+  renderer.render(s, cam);
+}
+tile(blender, iso, 0, 0); tile(sculta, iso, 1, 0);
+tile(blender, top, 0, 1); tile(sculta, top, 1, 1);
+tile(blender, door, 0, 2); tile(sculta, door, 1, 2);
+document.title = 'ready';
+</script>
+</body>
+</html>

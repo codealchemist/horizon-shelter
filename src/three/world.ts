@@ -98,6 +98,7 @@ export class World3D {
   private entries = new Map<string, Entry>();
   private ruins = new Map<string, { g: THREE.Group; wave: number }>();
   private people: Crowd;
+  private padCrates: THREE.InstancedMesh;
   /** Per person: facing (radians) and walk cycle phase, for turning and swinging the legs. */
   private gait = new Map<number, { heading: number; phase: number }>();
   private rings: THREE.InstancedMesh;
@@ -174,6 +175,10 @@ export class World3D {
     this.people = new Crowd(MAX_PEOPLE);
     this.people.load();
     sc.add(this.people.group);
+    this.padCrates = new THREE.InstancedMesh(new THREE.BoxGeometry(14, 12, 14), new THREE.MeshLambertMaterial({ color: '#ad713d' }), 3);
+    this.padCrates.castShadow = true;
+    this.padCrates.count = 0;
+    sc.add(this.padCrates);
     const rm = new THREE.MeshBasicMaterial({ color: '#ff4646', transparent: true, opacity: 0.8, depthWrite: false });
     rm.userData.outlineParameters = { visible: false };
     this.rings = new THREE.InstancedMesh(new THREE.TorusGeometry(9, 1.4, 4, 16).rotateX(Math.PI / 2), rm, MAX_PEOPLE);
@@ -559,6 +564,7 @@ export class World3D {
 
     this.syncBuildings(s, dt, time);
     this.syncPeople(s, dt, time, events);
+    this.syncPadCrates(s);
     this.syncDrones(s, dt, time);
     this.syncCargo(s, dt, time);
     this.syncCoverage(s, time);
@@ -604,6 +610,25 @@ export class World3D {
     const now = performance.now();
     if (this.pipShown && !this.pip!.busy && now - this.pip!.last >= 1000 / PIP_FPS) { this.pip!.last = now; this.drawPreview(); }
     this.drawMap(shake);
+  }
+
+  private syncPadCrates(s: GameState) {
+    const pad = s.buildings.find((b) => b.type === 'drone_pad' && isBuilt(b) && b.hp > 0);
+    const n = Math.min(3, pad?.cargo.length ?? 0);
+    this.padCrates.count = n;
+    if (pad && n) {
+      const p = plotOf(pad), h = heightAt(p.x - OX, p.y - OZ) + 8;
+      for (let i = 0; i < n; i++) {
+        const x = p.x - OX + ((i % 2) - 0.5) * 17;
+        const z = p.y - OZ + (Math.floor(i / 2) - 0.5) * 17;
+        this.dummy.position.set(x, h + Math.floor(i / 2) * 12, z);
+        this.dummy.rotation.set(0, i % 2 ? 0.25 : -0.25, 0);
+        this.dummy.scale.setScalar(1);
+        this.dummy.updateMatrix();
+        this.padCrates.setMatrixAt(i, this.dummy.matrix);
+      }
+    }
+    this.padCrates.instanceMatrix.needsUpdate = true;
   }
 
   private render(cam: THREE.Camera) {
@@ -872,7 +897,7 @@ export class World3D {
       this.dummy.scale.setScalar(PERSON_SCALE);
       this.dummy.updateMatrix();
       col.set(personColor(p));
-      this.people.add(this.dummy.matrix, col, p.id, stride, !flat(p) && !p.injured);
+      this.people.add(this.dummy.matrix, col, p.id, stride, !flat(p) && !p.injured, !!p.cargo);
       i++;
       const work = p.inside === 'work' && p.at ? s.buildings.find((x) => x.uid === p.at) : undefined;
       if ((!p.inside || emergencyRepair(work)) && danger.has(sectorAt(d.x, d.z))) {

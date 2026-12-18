@@ -6,6 +6,7 @@ const ppl = await import('../src/people.ts');
 const { buildPanel, crewList } = await import('../src/ui/side.ts');
 const { defaultTheme } = await import('../src/theme.ts');
 const regions = await import('../src/regions.ts');
+const save = await import('../src/save.ts');
 const { BATTERY, CLOCK, DRONES, FACTORY, WEAR } = await import('../src/config.ts');
 const H = CLOCK.hourSec;
 const fresh = () => {
@@ -115,6 +116,8 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
 {
   const s = fresh();
   const pad = sim.build(s, 'drone_pad', 'lowlands', 0)!;
+  pad.progress = 1;
+  ppl.trimCrew(s, pad); ppl.syncBuildings(s);
   ok(`the drone pad is unique`, !sim.canBuild(s, 'drone_pad'));
   s.resources.materials = 10;
   ok(`low on materials → materials (${ppl.neededCargo(s)})`, ppl.neededCargo(s) === 'materials');
@@ -128,7 +131,72 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   ex.hp = ex.maxHp;
   s.resources.materials = 10;
   sim.advanceClock(s, (DRONES.firstH[1] + DRONES.intervalH[1] + 1) * H, true);
-  ok(`drones land at a staffed pad (${s.drones.deliveries} deliveries, staffed ${pad.present}, last ${s.drones.last})`, s.drones.deliveries >= 1 && s.resources.materials > 10);
+  ok(`drones land at a self-running pad (${s.drones.deliveries} deliveries, staff ${pad.present}, last ${s.drones.last})`, s.drones.deliveries >= 1 && pad.present === 0 && s.resources.materials > 10);
+}
+
+// 5b. Landings queue crates at an unstaffed pad, pause at three, then resume after a crate is removed.
+{
+  const s = fresh();
+  const pad = sim.build(s, 'drone_pad', 'center', 0)!;
+  pad.progress = 1;
+  ppl.trimCrew(s, pad); ppl.syncBuildings(s);
+  s.resources.materials = 10;
+  s.drones.nextAt = s.time;
+  ppl.updateDrones(s, true);
+  ok(`an unstaffed pad receives a crate without changing stock (${pad.present} present, ${pad.cargo})`, pad.present === 0 && pad.cargo.length === 1 && s.resources.materials === 10);
+  pad.cargo = ['materials', 'batteries', 'repairs'];
+  s.drones.nextAt = null;
+  ppl.updateDrones(s, true);
+  ok(`a full pad does not start a new landing schedule (${s.drones.nextAt})`, s.drones.nextAt === null);
+  s.drones.nextAt = s.time;
+  const n = s.drones.deliveries;
+  ppl.updateDrones(s, true);
+  ok(`a full pad stops drone landings (${pad.cargo.length} crates)`, s.drones.deliveries === n && pad.cargo.length === DRONES.maxCrates);
+  pad.cargo.shift();
+  ppl.updateDrones(s, true);
+  ok(`delivery schedule resumes when a crate is cleared (${pad.cargo.length} crates)`, s.drones.deliveries === n + 1 && pad.cargo.length === DRONES.maxCrates);
+}
+
+// 5c. An idle robot carries one crate to the shelter before its contents enter stock.
+{
+  const s = fresh();
+  const pad = sim.build(s, 'drone_pad', 'center', 0)!;
+  pad.progress = 1;
+  ppl.trimCrew(s, pad); ppl.syncBuildings(s);
+  const shelter = main(s);
+  s.resources.materials = 10;
+  pad.cargo = ['materials'];
+  // Free the shelter crew so it acts as an available carrier.
+  const carrier = s.people.find((p: any) => p.job === shelter.uid)!;
+  carrier.job = null; carrier.at = null; carrier.inside = null; carrier.battery = 1;
+  for (let i = 0; i < 2000 && (pad.cargo.length || s.people.some((p: any) => p.cargo)); i++) ppl.updatePeople(s, 0.5, null);
+  ok(`cargo enters stock only after a robot reaches the shelter (${pad.cargo.length} waiting, ${s.people.filter((p: any) => p.cargo).length} carrying, ${s.resources.materials})`, pad.cargo.length === 0 && s.people.every((p: any) => p.cargo === null) && s.resources.materials > 10);
+  ok(`the log records the shelter delivery`, s.log.some((e: any) => e.msg.includes('cargo.reachedShelter') || e.msg.includes('delivered a cargo crate')));
+}
+
+// 5d. Destroyed-pad cargo is lost; saves from before cargo fields were added still load.
+{
+  const s = fresh();
+  const pad = sim.build(s, 'drone_pad', 'center', 0)!;
+  pad.progress = 1;
+  ppl.trimCrew(s, pad); ppl.syncBuildings(s);
+  pad.cargo = ['materials', 'repairs'];
+  pad.hp = 0;
+  s.manualImpact = { events: ['earthquake'], remaining: 2.5, total: 2.5 };
+  sim.advanceClock(s, 2.5, true);
+  ok(`destroying the pad loses its stored crates`, !s.buildings.some((b: any) => b.uid === pad.uid));
+  const oldState = fresh();
+  const oldPad = sim.build(oldState, 'drone_pad', 'center', 0)!;
+  oldPad.progress = 1;
+  oldPad.workers = 1; oldPad.present = 1;
+  oldState.people[0].job = oldPad.uid;
+  oldState.people[0].at = oldPad.uid; oldState.people[0].inside = 'work';
+  const old = save.toSaveFile(oldState) as any;
+  old.version = 6;
+  for (const b of old.state.buildings) delete b.cargo;
+  for (const p of old.state.people) delete p.cargo;
+  const loaded = save.fromSaveFile(old);
+  ok(`a v6 save loads with empty cargo fields and releases the old pad controller`, loaded.buildings.every((b: any) => Array.isArray(b.cargo)) && loaded.people.every((p: any) => p.cargo === null) && loaded.people.every((p: any) => p.job !== loaded.buildings.find((b: any) => b.type === 'drone_pad')?.uid));
 }
 // 6. The Robot Factory builds robots, for materials, while there are free places; robots never leave
 {

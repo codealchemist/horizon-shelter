@@ -12,13 +12,11 @@
 # Regenerate: python3 -I art/run_in_blender.py art/robot.py, then `~/dev/blender-mcp-sandbox/pull-glb public/models`
 # (move the old robot.glb away first: pull-glb never overwrites).
 import math
-import os
 
 import bmesh
 import bpy
 from mathutils import Matrix
 
-OUT = "/home/blender/work/export/robot.glb"
 HIP, LEG_X = 5.6, 1.7
 
 for ob in list(bpy.data.objects):
@@ -182,13 +180,6 @@ lamp.add(cyl(1.0, 0.8, 1.1, 10), WHITE, T((-0.3, 0.2, HIP + 9.3)))
 lamp.add(cube, WHITE, box(2.6, 0.3, 0.4, 0, -2.05, HIP + 8.9))                           # light bar over the visor
 lamp.build(root)
 
-os.makedirs(os.path.dirname(OUT), exist_ok=True)
-if os.path.exists(OUT):
-    os.remove(OUT)
-bpy.ops.export_scene.gltf(
-    filepath=OUT, export_format="GLB", export_apply=True, export_yup=True, export_extras=True,
-    export_vertex_color="ACTIVE", export_normals=True, export_materials="EXPORT",
-)
-tris = sum(sum(len(p.vertices) - 2 for p in ob.data.polygons) for ob in root.children)
 top = max((ob.matrix_world @ v.co).z for ob in root.children for v in ob.data.vertices)
-print(f"exported robot: {len(root.children)} parts, {tris} triangles, top {top:.1f}, {os.path.getsize(OUT)} bytes -> {OUT}")
+print(export(root, "robot"))
+print(f"  top {top:.1f}")

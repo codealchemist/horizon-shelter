@@ -1,12 +1,12 @@
-import { BATTERY, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PEOPLE, REPAIR, SectorId, TECHS, TechId, WEAR } from '../config';
+import { BATTERY, DRONES, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PEOPLE, REPAIR, SectorId, TECHS, TechId, WEAR } from '../config';
 import { t } from '../i18n';
-import { chargePlugs, chargersAt, defenseRadius, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, reservedAt, workerCap } from '../people';
+import { chargePlugs, chargersAt, coverException, defenseRadius, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, shelterCounts, workerCap } from '../people';
 import { eventNames } from '../report';
 import { canBuild, canBuildInZone, energy, needsReinforced, regionName, repairCost, techAvailable, underStrike } from '../sim';
 import { landPanel, tagLines } from './land';
 import {
-  batteryStock, Building, buildingAtPlot, flat, GameState, hasTech, lacksCrew, idleWorkers, isBuilt, lowBattery, occupants,
-  operational, padOf, padOpen, Person, places, plotAt, plotBuildCost, protection, regionOf, robotCost, standing, totalPlaces, PLOTS,
+  batteryStock, Building, buildingAtPlot, flat, GameState, hasTech, lacksCrew, idleWorkers, isBuilt, lowBattery,
+  operational, padOf, Person, plotAt, plotBuildCost, protection, regionOf, robotCost, standing, totalPlaces, PLOTS,
 } from '../state';
 import { Theme } from '../theme';
 import { bLabel, chip, energyBar, esc, fmt, hrs, pStatus, r0, STATUS_COLOR, STATUS_ICON } from './helpers';
@@ -18,29 +18,45 @@ const SECTOR_BONUS: Partial<Record<BuildingType, SectorId>> = {
   extractor: 'lowlands', generator: 'north_ridge', detection: 'north_ridge', defense: 'perimeter',
 };
 
+function coverSummary(s: GameState): string {
+  const shelter = shelterCounts(s);
+  return t('cover.summary')
+    .replace('{sheltered}', String(shelter.sheltered))
+    .replace('{incoming}', String(shelter.incoming))
+    .replace('{out}', String(shelter.out))
+    .replace('{safe}', String(shelter.notThreatened))
+    .replace('{emergency}', String(shelter.emergencyCrews))
+    .replace('{other}', String(shelter.noRoom));
+}
+
 /** Where a robot is and what it is doing, naming the building. */
 export function personStatus(s: GameState, p: Person): string {
   const name = (uid: string | null) => {
     const b = uid ? s.buildings.find((x) => x.uid === uid) : undefined;
     return b ? t('b.' + b.type) : '';
   };
-  if (p.inside === 'repair') return `🔧 ${t(p.injured ? 'ps.treated' : 'ps.inService')} ${name(p.at)}`;
-  if (flat(p)) return s.people.some((q) => q.rescue === p.id) ? `🪫 ${t('ps.flatHelp')}` : `🪫 ${t('ps.flat')}`;
-  if (p.injured && !p.inside) return `✚ ${t('ps.injuredTo')} ${p.dest.kind === 'repair' ? name(p.dest.uid) : t('ps.nowhere')}`;
-  if (p.inside === 'work') return `⛏ ${t('ps.working')} ${name(p.at)}`;
-  if (p.inside === 'shelter') return `🛡 ${t('ps.sheltering')} ${name(p.at)}`;
-  if (p.inside === 'charge') return `🔌 ${t('ps.charging')} ${name(p.at)} · ${Math.round(p.battery * 100)}%`;
-  if (p.parked && p.dest.kind === 'loiter') return `⏸ ${t('ps.parked')} ${name(p.parked)}`;
-  const to = name(p.dest.uid);
-  switch (p.dest.kind) {
-    case 'job': return `🚶 ${t('ps.toWork')} ${to}`;
-    case 'shelter': return p.dest.uid ? `🚶 ${t('ps.toShelter')} ${to}` : `⚠ ${t('ps.noShelter')}`;
-    case 'repair': return `🚶 ${t(p.injured ? 'ps.toClinic' : 'ps.toService')} ${to}`;
-    case 'charge': return `🔋 ${t('ps.toCharge')} ${to}`;
-    case 'fetch': return `🔌 ${t('ps.toFetch')} ${to}`;
-    case 'deliver': return `🔌 ${t('ps.toDeliver')} #${p.rescue}`;
-    default: return p.job ? `🚶 ${t('ps.onTheWay')}` : `⏸ ${t('ps.idle')}`;
+  let status: string;
+  if (p.inside === 'repair') status = `🔧 ${t(p.injured ? 'ps.treated' : 'ps.inService')} ${name(p.at)}`;
+  else if (flat(p)) status = s.people.some((q) => q.rescue === p.id) ? `🪫 ${t('ps.flatHelp')}` : `🪫 ${t('ps.flat')}`;
+  else if (p.injured && !p.inside) status = `✚ ${t('ps.injuredTo')} ${p.dest.kind === 'repair' ? name(p.dest.uid) : t('ps.nowhere')}`;
+  else if (p.inside === 'work') status = `⛏ ${t('ps.working')} ${name(p.at)}`;
+  else if (p.inside === 'shelter') status = `🛡 ${t('ps.sheltering')} ${name(p.at)}`;
+  else if (p.inside === 'charge') status = `🔌 ${t('ps.charging')} ${name(p.at)} · ${Math.round(p.battery * 100)}%`;
+  else if (p.parked && p.dest.kind === 'loiter') status = `⏸ ${t('ps.parked')} ${name(p.parked)}`;
+  else {
+    const to = name(p.dest.uid);
+    switch (p.dest.kind) {
+      case 'job': status = `🚶 ${t('ps.toWork')} ${to}`; break;
+      case 'shelter': status = p.dest.uid ? `🚶 ${t('ps.toShelter')} ${to}` : `⚠ ${t('ps.noShelter')}`; break;
+      case 'repair': status = `🚶 ${t(p.injured ? 'ps.toClinic' : 'ps.toService')} ${to}`; break;
+      case 'charge': status = `🔋 ${t('ps.toCharge')} ${to}`; break;
+      case 'fetch': status = `🔌 ${t('ps.toFetch')} ${to}`; break;
+      case 'deliver': status = `🔌 ${t('ps.toDeliver')} #${p.rescue}`; break;
+      default: status = p.job ? `🚶 ${t('ps.onTheWay')}` : `⏸ ${t('ps.idle')}`;
+    }
   }
+  const reason = coverException(s, p);
+  return reason ? `${status} · ${t(`cover.${reason}`)}` : status;
 }
 
 /** Battery and wear in words, for a robot's panel. */
@@ -82,6 +98,7 @@ export function personPanel(s: GameState, p: Person): string {
       ${p.untilFlat ? `<div class="warn">⚡ ${t('ps.untilFlatOn')}</div>` : ''}
       ${p.service && !p.injured ? `<div>🔧 ${t('ps.serviceOrdered')}${p.inside === 'repair' ? ` · ${Math.round((p.heal / REPAIR.serviceSec) * 100)}%` : ''}</div>` : ''}
       ${p.injured ? `<div class="bad">✚ ${t('ps.injured')}${p.inside === 'repair' ? ` · ${Math.round((p.heal / REPAIR.fixSec) * 100)}%` : ''}</div>` : ''}
+      ${s.cover ? `<div>🛡 ${coverSummary(s)}</div>` : ''}
     </div>
     <div class="row wrap">${acts}</div>
     <p class="muted small">${t('ps.hint')}</p>`;
@@ -169,12 +186,13 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
 
   // Facts: one line each, label left, value right
   const facts: [string, string][] = [];
-  const pl = places(s, b);
+  const shelter = shelterCounts(s, b);
+  const pl = shelter.places;
   if (pl > 0) {
-    const coming = reservedAt(s, b.uid, 'shelter') - insideAt(s, b.uid, 'shelter');
-    facts.push([`🛏 ${t('places')}`, `<b>${occupants(s, b)}/${pl}</b> ${t('inside')}${coming > 0 ? ` · ${coming} ${t('incoming')}` : ''}`]);
+    facts.push([`🛏 ${t('places')}`, `<b>${shelter.sheltered}/${pl}</b> ${t('inside')}${shelter.incoming > 0 ? ` · ${shelter.incoming} ${t('incoming')}` : ''}`]);
     facts.push([`🛡 ${t('protection')}`, `<b>${Math.round(protection(b) * 100)}%</b>`]);
   }
+  if (s.cover) facts.push([`🛡 ${t('cover.status')}`, coverSummary(s)]);
   const plugs = chargePlugs(b);
   if (plugs > 0) facts.push([`🔌 ${t('plugs')}`, `<b>${insideAt(s, b.uid, 'charge')}/${plugs}</b> ${t('inUse')}${chargersAt(s, b.uid) > insideAt(s, b.uid, 'charge') ? ` · ${chargersAt(s, b.uid) - insideAt(s, b.uid, 'charge')} ${t('incoming')}` : ''}`]);
   if (b.type === 'repair_shop' && built) facts.push([`🔧 ${t('beds')}`, `<b>${insideAt(s, b.uid, 'repair')}/${repairStations(b)}</b>`]);
@@ -218,13 +236,15 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
 
 /** "Next drone in 3.2 h · brings materials" and friends. */
 export function droneLine(s: GameState): string {
-  if (!padOf(s)) return t('info.noAirport');
+  const pad = padOf(s);
+  if (!pad) return t('info.noAirport');
+  const count = `${t('cargo.crates')}: ${pad.cargo.length}/${DRONES.maxCrates}`;
+  if (pad.cargo.length >= DRONES.maxCrates) return `<b>${count}</b> · <span class="warn">${t('cargo.padFull')}</span>`;
   const next = nextDroneIn(s);
   if (next === null) return t('info.noAirport');
-  if (!padOpen(s)) return `<span class="warn">${t('airportClosed')}</span>`;
   const cargo = neededCargo(s);
   const what = cargo === 'materials' ? `🧱 +${droneMaterials(s)}` : t('cargo.' + cargo);
-  return `${t('info.nextArrival')} ${next > 0 ? hrs(next) : t('info.flightHolding')} · ${t('cargo.brings')} ${what}`;
+  return `<b>${count}</b> · ${t('info.nextArrival')} ${next > 0 ? hrs(next) : t('info.flightHolding')} · ${t('cargo.brings')} ${what}`;
 }
 
 /** Spare batteries: charged, recharging, out of the supply. */

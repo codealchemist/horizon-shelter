@@ -1,0 +1,4 @@
+# Cargo crate dropped by drones (test model for the Sculta path; the Blender one is art/vehicles.py)
+crate = box(2, 2, 1.6) | inset(sides, 0.18, depth=0.05) | bevel(outer_rim, 0.06) | mat("crate", color=(0.78, 0.55, 0.22), roughness=0.8)
+straps = [box(2.06, 0.18, 1.66, at=(0, y, 0)) for y in [-0.55, 0.55]] | mat("strap", color=(0.2, 0.22, 0.25), roughness=0.6)
+light_ffb347 = box(0.3, 0.3, 0.12, at=(0, 0, 0.86)) | mat("light_ffb347", color=(1, 0.7, 0.28), emissive=(1, 0.7, 0.28))

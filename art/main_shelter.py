@@ -9,24 +9,11 @@
 # Everything else is one mesh, `shelter_body`, with toon colours per material and ambient occlusion computed here by
 # ray casting and stored per face corner in its colour attribute (the game multiplies it into the material colour).
 #
-# Regenerate: run this in the sandbox, then `./pull-glb ~/dev/horizon-shelter/public/models`
-# (move the old main_shelter.glb away first: pull-glb never overwrites).
-import math
-import os
+# Regenerate: python3 -I art/run_in_blender.py art/main_shelter.py --pull art/out/blender (see art/BLENDER_NOTES.md)
+# Runs with lib_blender.py in front (bpy, bmesh, math, Matrix, T/S/R*, export, bake_ao); the local Part, cube, cyl,
+# mat and light below are this script's own (Blender axes), predating the lib.
 
-import bmesh
-import bpy
-from mathutils import Matrix, Vector
-from mathutils.bvhtree import BVHTree
-
-OUT = "/home/blender/work/export/main_shelter.glb"
-
-for ob in list(bpy.data.objects):
-    bpy.data.objects.remove(ob)
-for me in list(bpy.data.meshes):
-    bpy.data.meshes.remove(me)
-for ma in list(bpy.data.materials):
-    bpy.data.materials.remove(ma)
+clear_scene()
 
 MATS: dict[str, bpy.types.Material] = {}
 
@@ -57,13 +44,6 @@ WHITE = ("white", "#e8e4dc")
 DOOR_RECESS = ("door_recess", "#3a3d42")
 WARM = "#ffd36b"
 RED = "#ff4a3d"
-
-T = Matrix.Translation
-S = lambda x, y, z: Matrix.Diagonal((x, y, z, 1))
-Rx = lambda a: Matrix.Rotation(a, 4, "X")
-Ry = lambda a: Matrix.Rotation(a, 4, "Y")
-Rz = lambda a: Matrix.Rotation(a, 4, "Z")
-
 
 class Part:
     """One mesh object built from many pieces, each with its own material."""
@@ -133,14 +113,6 @@ def box(w, d, h, x=0, y=0, z=0):
     return T((x, y, z + h / 2)) @ S(w, d, h)
 
 
-def frame(tangent: Vector, normal: Vector, at: Vector):
-    """Matrix mapping x→side, y→tangent, z→normal, placed at `at`."""
-    side = tangent.cross(normal).normalized()
-    m = Matrix((side, tangent.normalized(), normal.normalized())).transposed().to_4x4()
-    m.translation = at
-    return m
-
-
 def panel_seams(bm):
     """Inset every face a little: the thin border faces become dark seams between panels."""
     faces = [f for f in bm.faces if f.calc_area() > 4]
@@ -177,6 +149,7 @@ R, SQ, BASE = 48.0, 0.72, 13.0
 def dome(bm):
     bmesh.ops.create_uvsphere(bm, u_segments=16, v_segments=12, radius=R)
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < -0.01], context="VERTS")
+    bmesh.ops.holes_fill(bm, edges=bm.edges, sides=0)  # close the floor so the mesh is closed
     bmesh.ops.rotate(bm, cent=(0, 0, 0), matrix=Matrix.Rotation(math.pi / 16, 3, "Z"), verts=bm.verts)
 
 
@@ -191,16 +164,35 @@ def dome_point(az: float, pol: float, out=0.0):
     return p + n * out, n
 
 
+# One rib per octagon corner, swept along the dome as a single mesh with a chamfered 2.6 x 2.2 profile (the look of
+# the bevelled boxes it replaces: 1,248 triangles where 72 boxes took ~3,200).
+RIB = [(-1.0, -1.1), (1.0, -1.1), (1.3, -0.8), (1.3, 0.8), (1.0, 1.1), (-1.0, 1.1), (-1.3, 0.8), (-1.3, -0.8)]
+
+
+def rib(az, steps=9, span=1.32, out=0.6):
+    def f(bm):
+        pts = [dome_point(az, k / steps * span, out) for k in range(steps + 1)]
+        rings = []
+        for k, (p, n) in enumerate(pts):
+            t = (pts[min(k + 1, steps)][0] - pts[max(k - 1, 0)][0]).normalized()
+            n = (n - t * n.dot(t)).normalized()
+            side = t.cross(n)
+            if k in (0, steps):  # run 0.2 past each end, like the boxes did
+                p = p + t * (0.2 if k == steps else -0.2)
+            rings.append([bm.verts.new(p + side * a + n * b) for a, b in RIB])
+        m = len(RIB)
+        for k in range(steps):
+            for j in range(m):
+                a, b = rings[k], rings[k + 1]
+                bm.faces.new((a[j], a[(j + 1) % m], b[(j + 1) % m], b[j]))
+        bm.faces.new(list(reversed(rings[0])))
+        bm.faces.new(rings[-1])
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return f
+
+
 for i in range(8):
-    az = i / 8 * math.tau + math.pi / 8
-    steps = 9
-    for k in range(steps):
-        a0, a1 = k / steps * 1.32, (k + 1) / steps * 1.32
-        p0, _ = dome_point(az, a0, 0.6)
-        p1, _ = dome_point(az, a1, 0.6)
-        mid, n = dome_point(az, (a0 + a1) / 2, 0.6)
-        tan = p1 - p0
-        body.add(cube, METAL_LIGHT, frame(tan, n, mid) @ S(2.6, tan.length + 0.4, 2.2), bevel=0.3)
+    body.add(rib(i / 8 * math.tau + math.pi / 8), METAL_LIGHT)
 
 # ── Roof hatch with railing ─────────────────────────────────────────────────
 top = BASE + R * SQ
@@ -209,7 +201,7 @@ body.add(cyl(12.5, 12.5, 1.6, 12), METAL, T((0, 0, top + 1)))
 for i in range(10):
     a = i / 10 * math.tau
     body.add(cube, METAL_LIGHT, box(0.8, 0.8, 6, 14 * math.cos(a), 14 * math.sin(a), top + 1))
-body.add(lambda bm: bmesh.ops.create_cone(bm, cap_ends=False, segments=20, radius1=14.4, radius2=14.4, depth=0.8), METAL_LIGHT, T((0, 0, top + 6.6)))
+body.add(ring(14.8, 14.0, 0.8, 12), METAL_LIGHT, T((0, 0, top + 6.2)))  # top rail (closed, 12 sides like the hatch)
 
 # ── Entrance: blast door portal, canopy, hazard band, lamps, ramp ───────────
 FY = -48.0  # portal centre (front is -Y)
@@ -281,7 +273,7 @@ for k in range(3):
     body.add(cube, METAL_LIGHT, box(0.8, 9 - k * 2, 0.8, MX, MY, z))
 body.add(cube, WHITE, box(6, 6, 7, MX, MY, 66), bevel=0.4)
 
-body_ob = body.build(root)
+body.build(root)
 
 # ── Lights (the game swaps their material) ──────────────────────────────────
 def light(name, color, make, matrix):
@@ -306,56 +298,6 @@ radar.add(lambda bm: bmesh.ops.create_cone(bm, cap_ends=True, segments=10, radiu
 radar.build(root, location=(MX, MY, 74), role="spin", axis="y", speed=1.6)
 
 # ── Ambient occlusion per face corner, by ray casting ───────────────────────
-occ_bm = bmesh.new()
-for ob in root.children:
-    tmp = bmesh.new()
-    tmp.from_mesh(ob.data)
-    bmesh.ops.transform(tmp, matrix=ob.matrix_world, verts=tmp.verts)
-    me = bpy.data.meshes.new("occ_tmp")
-    tmp.to_mesh(me)
-    tmp.free()
-    occ_bm.from_mesh(me)
-    bpy.data.meshes.remove(me)
-bmesh.ops.create_grid(occ_bm, x_segments=1, y_segments=1, size=400)  # the ground the building stands on
-bvh = BVHTree.FromBMesh(occ_bm)
-occ_bm.free()
+bake_ao(root, rays=40, max_d=28.0)
 
-# fixed hemisphere directions (cosine-weighted spiral), the same for every corner: no noise
-N_RAYS, MAX_D = 40, 28.0
-dirs = []
-for i in range(N_RAYS):
-    t = (i + 0.5) / N_RAYS
-    r = math.sqrt(t)
-    a = i * 2.39996
-    dirs.append(Vector((r * math.cos(a), r * math.sin(a), math.sqrt(1 - t))))
-
-me = body_ob.data
-mw = body_ob.matrix_world
-attr = me.color_attributes.new("Col", "BYTE_COLOR", "CORNER")
-for poly in me.polygons:
-    n = (mw.to_3x3() @ poly.normal).normalized()
-    basis = n.to_track_quat("Z", "Y").to_matrix()
-    for li in poly.loop_indices:
-        v = me.vertices[me.loops[li].vertex_index].co
-        # sample a little inside the face, away from the exact corner
-        p = mw @ (v * 0.85 + poly.center * 0.15) + n * 0.08
-        hit = 0.0
-        for d in dirs:
-            w = basis @ d
-            loc, _, _, dist = bvh.ray_cast(p, w, MAX_D)
-            if loc is not None:
-                hit += 1 - (dist / MAX_D) ** 2
-        ao = 1 - 0.8 * hit / N_RAYS
-        ao = max(0.3, ao) ** 1.2
-        attr.data[li].color = (ao, ao, ao, 1)
-me.color_attributes.active_color = attr
-
-os.makedirs(os.path.dirname(OUT), exist_ok=True)
-if os.path.exists(OUT):
-    os.remove(OUT)
-bpy.ops.export_scene.gltf(
-    filepath=OUT, export_format="GLB", export_apply=True, export_yup=True, export_extras=True,
-    export_vertex_color="ACTIVE", export_normals=True, export_materials="EXPORT",
-)
-tris = sum(sum(len(p.vertices) - 2 for p in ob.data.polygons) for ob in root.children)
-print(f"exported main shelter: {len(root.children)} parts, {tris} triangles, {os.path.getsize(OUT)} bytes -> {OUT}")
+print(export(root, "main_shelter"))

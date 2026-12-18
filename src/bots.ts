@@ -174,10 +174,10 @@ export function decide(s: GameState, bot: number, tasks: Task[] = ALL_TASKS): bo
   }
 
   // 2. Robots: staff idle workers (construction & repairs first, then production).
-  // Nobody free but something needs hands (a site with no crew, a drone pad with no controller):
+  // Nobody free but something needs hands (a site with no crew):
   // pull someone off Main Shelter scavenging, an extractor with a full crew, Engineering, or one of several extractors.
   if ((has('people') || has('economy')) && idleWorkers(s) === 0) {
-    const needy = s.buildings.find((b) => b.workers === 0 && (!isBuilt(b) || b.repairing || b.type === 'drone_pad' || b.type === 'robot_factory'));
+    const needy = s.buildings.find((b) => b.workers === 0 && (!isBuilt(b) || b.repairing || b.type === 'robot_factory'));
     if (needy) {
       const donor = s.buildings.find((b) => b.type === 'main_shelter' && b.workers > 0)
         ?? s.buildings.find((b) => b.type === 'extractor' && b.workers >= 2)
@@ -190,8 +190,8 @@ export function decide(s: GameState, bot: number, tasks: Task[] = ALL_TASKS): bo
     const urgent = s.buildings.find((b) => (!isBuilt(b) || b.repairing) && b.workers < Math.min(2, workerCap(b)));
     if (urgent && assignJob(s, urgent)) return true;
     const order: BuildingType[] = has('people')
-      ? ['extractor', 'drone_pad', 'repair_shop', 'robot_factory', 'detection', 'engineering', 'main_shelter']
-      : ['extractor', 'drone_pad', 'robot_factory'];
+      ? ['extractor', 'repair_shop', 'robot_factory', 'detection', 'engineering', 'main_shelter']
+      : ['extractor', 'robot_factory'];
     for (const type of order) {
       const target = s.buildings.find((b) => b.type === type && isBuilt(b) && b.workers < BUILDINGS[type].maxWorkers);
       if (target && assignJob(s, target)) return true;

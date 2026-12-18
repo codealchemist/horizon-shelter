@@ -79,9 +79,9 @@ export const trendDelta = (now: number, past: number | undefined, wave: number |
 export type PStatus = 'working' | 'walking' | 'sheltered' | 'repair' | 'idle' | 'charging' | 'rescuing' | 'flat' | 'injured';
 export const pStatus = (p: Person): PStatus =>
   p.inside === 'repair' ? 'repair'
+  : p.inside === 'shelter' ? 'sheltered'
   : p.injured ? 'injured'
   : flat(p) ? 'flat'
-  : p.inside === 'shelter' ? 'sheltered'
   : p.rescue !== null ? 'rescuing'
   : p.inside === 'charge' || p.dest.kind === 'charge' ? 'charging'
   : p.inside === 'work' ? 'working'

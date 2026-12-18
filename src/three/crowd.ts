@@ -50,6 +50,8 @@ export class Crowd {
   private capsule: THREE.InstancedMesh;
   private fig: Figure | null = null;
   private n = 0;
+  private cargoN = 0;
+  private crates: THREE.InstancedMesh;
   private m = new THREE.Matrix4();
   private leg = new THREE.Matrix4();
   private tmp = new THREE.Matrix4();
@@ -57,6 +59,9 @@ export class Crowd {
   constructor(private max: number) {
     this.capsule = batch(capsuleGeometry(), material(), max);
     this.group.add(this.capsule);
+    this.crates = batch(new THREE.BoxGeometry(8, 7, 8), new THREE.MeshLambertMaterial({ color: '#b8793e' }), max);
+    this.crates.castShadow = true;
+    this.group.add(this.crates);
     this.group.name = 'people';
   }
 
@@ -87,15 +92,19 @@ export class Crowd {
     }).catch((e) => console.warn('Robot model not loaded; robots stay capsules.', e));
   }
 
-  begin() { this.n = 0; }
+  begin() { this.n = 0; this.cargoN = 0; }
 
   /**
    * Adds one robot: `base` places and turns the whole figure, `color` is the chassis (status) colour,
    * `id` picks the head paint, `stride` (−1…1) is how far the legs are swung. A flat robot's beacon is off.
    */
-  add(base: THREE.Matrix4, color: THREE.Color, id: number, stride: number, lit = true) {
+  add(base: THREE.Matrix4, color: THREE.Color, id: number, stride: number, lit = true, carrying = false) {
     const i = this.n++;
     const f = this.fig;
+    if (carrying) {
+      const crate = base.clone().multiply(new THREE.Matrix4().makeTranslation(0, 12.5, 0).multiply(new THREE.Matrix4().makeScale(0.75, 0.75, 0.75)));
+      this.crates.setMatrixAt(this.cargoN++, crate);
+    }
     if (!f) {
       this.capsule.setMatrixAt(i, base);
       this.capsule.setColorAt(i, color);
@@ -118,7 +127,8 @@ export class Crowd {
     const list = f ? [f.body, f.head, f.light] : [this.capsule];
     for (const b of list) b.count = this.n;
     if (f) f.legs.count = this.n * 2;
-    for (const b of f ? [...list, f.legs] : list) {
+    this.crates.count = this.cargoN;
+    for (const b of f ? [...list, f.legs, this.crates] : [...list, this.crates]) {
       b.instanceMatrix.needsUpdate = true;
       if (b.instanceColor) b.instanceColor.needsUpdate = true;
     }
