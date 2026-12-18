@@ -141,3 +141,18 @@ const plotWith = (r: any, tag: string, not: string[] = []) => st.PLOTS.find((p: 
   for (const b of s.buildings) if (st.plotOf(b).region) placed.add(b.uid);
   ok(`bots never build plain buildings on acid (${s.buildings.filter((b: any) => st.plotOf(b).tags.includes('acid')).length})`, s.buildings.every((b: any) => !st.plotOf(b).tags.includes('acid') || b.reinforced));
 }
+
+// 8. Bot allies add factories to claimed regions
+{
+  const s = fresh();
+  const r = landWith(s, 'ore');
+  sim.build(s, 'robot_factory', 'center', 0);
+  sim.build(s, 'extractor', 'center', 2);
+  sim.build(s, 'generator', 'north_ridge', 0);
+  sim.advanceClock(s, 60, true);
+  s.resources.materials = 10000;
+  for (let i = 0; i < 50; i++) bots.decide(s, 1, ['economy']);
+  const factories = s.buildings.filter((b: any) => b.type === 'robot_factory');
+  ok('a bot ally builds a factory in a claimed region',
+    factories.some((b: any) => st.plotOf(b).region === r.id));
+}

@@ -67,7 +67,7 @@ Buildings marked **self-running** work without staff once built (crews still bui
 | 9 | `repair_shop` | **Repair Facility** | Maintenance | `85` Mat · `-6` Energy · `20s` | `0` | Damaged and broken-down robots are repaired here (`3` stations at full HP), and their wear is reset. Runs on its own: no staff. |
 | 10 | `drone_pad` | **Drone Landing Area** | Supplies | `95` Mat · `-6` Energy · `24s` | self-running | Cargo drones land every `8–14` h with what the city needs most. Stores up to 3 crates; idle robots carry them to the Main Shelter. Can be destroyed. Only one. |
 | 11 | `sewer` | **Sewer System** | Flood Defense | `70` Mat · `-4` Energy · `20s` | self-running | Each working sewer cuts flood damage, injuries, stability loss and stock loss by `30%` city-wide (up to `75%`). The 3D flood water rises less. |
-| 12 | `robot_factory` | **Robot Factory** | New robots | `110` Mat · `-8` Energy · `26s` | `1` | Builds a robot every `16` h of work for `80` Materials each, while the city has a free place. Only one. |
+| 12 | `robot_factory` | **Robot Factory** | New robots | `110` Mat · `-8` Energy · `26s` | `1` | Builds a robot every `16` h of work for `80` Materials each, while the city has a free place. One per zone: the starting land and each claimed region. |
 
 ## 5\. Adverse Disasters, Progression, and Combined Events
 

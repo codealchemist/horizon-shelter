@@ -3,8 +3,10 @@ import { ok } from './setup.ts';
 const st = await import('../src/state.ts');
 const sim = await import('../src/sim.ts');
 const ppl = await import('../src/people.ts');
+const { buildPanel, crewList } = await import('../src/ui/side.ts');
+const { defaultTheme } = await import('../src/theme.ts');
+const regions = await import('../src/regions.ts');
 const save = await import('../src/save.ts');
-const { crewList } = await import('../src/ui/side.ts');
 const { BATTERY, CLOCK, DRONES, FACTORY, WEAR } = await import('../src/config.ts');
 const H = CLOCK.hourSec;
 const fresh = () => {
@@ -203,14 +205,27 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   sim.advanceClock(s, 30, true);
   const n0 = s.people.length, m0 = s.resources.materials;
   ok(`the factory is staffed (${f.present}) and started a robot (${f.make.toFixed(2)})`, f.present > 0 && f.make >= 0 && m0 <= 2000 - FACTORY.cost);
+  const homePlot = st.PLOTS.find((p: any) => !p.region && !st.buildingAtPlot(s, p.sector, p.slotIndex))!;
+  ok('a second factory in the starting land is refused',
+    !sim.canBuild(s, 'robot_factory', false, homePlot) && !sim.build(s, 'robot_factory', homePlot.sector, homePlot.slotIndex));
+  const region = regions.generateRegion(91, 2, 0, 1);
+  s.regions.push(region);
+  st.applyRegions(s);
+  (globalThis as any).matchMedia ??= () => ({ matches: false });
+  const panel = buildPanel(s, { sector: homePlot.sector, slot: homePlot.slotIndex }, defaultTheme());
+  ok('the Build tab explains the limit and lists zones with room',
+    panel.includes('This zone already has a Robot Factory.') && panel.includes(sim.regionName(region)));
+  const regionPlot = st.PLOTS.find((p: any) => p.region === region.id && !st.buildingAtPlot(s, p.sector, p.slotIndex))!;
+  const second = sim.build(s, 'robot_factory', regionPlot.sector, regionPlot.slotIndex)!;
+  ok('a factory can be built in a claimed region without one', !!second && st.plotOf(second).region === region.id);
   sim.advanceClock(s, (FACTORY.robotH + 2) * H, true);
   ok(`a new robot after ~${FACTORY.robotH} h (${n0} → ${s.people.length})`, s.people.length > n0);
-  const full = fresh();
-  const g = sim.build(full, 'robot_factory', 'center', 0)!;
-  sim.advanceClock(full, 30, true); g.make = -1;
-  while (full.people.length < st.totalPlaces(full)) st.addPerson(full);
-  sim.advanceClock(full, 30, true);
-  ok(`no new robot without a free place (make ${g.make})`, g.make < 0);
+  f.make = second.make = -1;
+  while (s.people.length < st.totalPlaces(s)) st.addPerson(s);
+  const full = s.people.length;
+  sim.advanceClock(s, 30, true);
+  ok(`two factories never build past the city's places (${s.people.length} ≤ ${st.totalPlaces(s)})`,
+    s.people.length === full && f.make < 0 && second.make < 0);
   const idle = fresh();
   sim.advanceClock(idle, 40 * H, true);
   ok(`idle robots never leave (${idle.people.length})`, idle.people.length === 6);

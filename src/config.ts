@@ -84,7 +84,15 @@ export interface BuildingDef {
   buildable: boolean;
   /** Only one may exist at a time. */
   unique?: boolean;
+  /** Maximum number that may exist in each zone. */
+  perZone?: number;
 }
+
+/**
+ * Robot factory (one per zone): one robot every `robotH` hours of a full crew's work, paid when it starts. Never past the
+ * city's places. A wave is 20–30 h, so a staffed factory adds roughly one robot per wave (the old airport brought ~7 a game).
+ */
+export const FACTORY = { robotH: 16, cost: 80, perZone: 1 };
 
 export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   main_shelter: { cost: 0, energy: 10, buildTime: 0, maxWorkers: 2, maxHp: 100, buildable: false }, // [GDD]
@@ -99,7 +107,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   repair_shop:  { cost: 85, energy: -6, buildTime: 20, maxWorkers: 0, maxHp: 100, buildable: true },
   drone_pad:    { cost: 95, energy: -6, buildTime: 24, maxWorkers: 0, maxHp: 110, buildable: true, unique: true },
   sewer:        { cost: 70, energy: -4, buildTime: 20, maxWorkers: 0, maxHp: 120, buildable: true },
-  robot_factory: { cost: 110, energy: -8, buildTime: 26, maxWorkers: 1, maxHp: 110, buildable: true, unique: true },
+  robot_factory: { cost: 110, energy: -8, buildTime: 26, maxWorkers: 1, maxHp: 110, buildable: true, perZone: FACTORY.perZone },
 };
 
 /** Self-running buildings that can break down. Charging bays run on their own too but never break. */
@@ -418,12 +426,6 @@ export const DRONES = {
   lowMaterials: 0.4,
   maxCrates: 3,
 };
-
-/**
- * Robot factory (one per city): one robot every `robotH` hours of a full crew's work, paid when it starts. Never past the
- * city's places. A wave is 20–30 h, so a staffed factory adds roughly one robot per wave (the old airport brought ~7 a game).
- */
-export const FACTORY = { robotH: 16, cost: 80 };
 
 export const DEFENSE = {
   radius: 300,
