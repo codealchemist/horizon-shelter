@@ -1,9 +1,8 @@
 // Side-by-side stats for GLB files: node art/sculta/compare/glbstats.mjs a.glb b.glb ...
-// Reads only the JSON chunk (no geometry decoding). "game data" counts nodes carrying the extras the game reads
-// (role, color, axis, speed, height, tier); Sculta's own `sculta` extras don't count.
-import { readFileSync } from 'node:fs';
+// Reads only the JSON chunk (no geometry decoding). "sidecar parts" counts the entries of the model's parts sidecar
+// (NAME.parts.json beside the .glb), where the game finds lights, spinning parts and the scan beam start.
+import { existsSync, readFileSync } from 'node:fs';
 
-const GAME_KEYS = ['role', 'color', 'axis', 'speed', 'height', 'tier'];
 const stats = (f) => {
   const b = readFileSync(f);
   if (b.toString('latin1', 0, 4) !== 'glTF') throw new Error(`${f}: not a GLB file`);
@@ -17,11 +16,12 @@ const stats = (f) => {
     verts += n;
     tris += (p.indices != null ? j.accessors[p.indices].count : n) / 3;
   }
-  const game = (j.nodes ?? []).filter((n) => n.extras && GAME_KEYS.some((k) => k in n.extras)).length;
+  const side = f.replace(/\.glb$/, '.parts.json');
+  const parts = existsSync(side) ? JSON.parse(readFileSync(side, 'utf8')).parts?.length ?? 0 : 'no sidecar';
   return {
     'file size': `${Math.round(b.length / 1024)} KB`, triangles: tris.toLocaleString('en'), vertices: verts.toLocaleString('en'),
     'meshes / nodes': `${j.meshes?.length ?? 0} / ${j.nodes?.length ?? 0}`, primitives: prims, materials: j.materials?.length ?? 0,
-    attributes: [...attrs].sort().join(', '), 'game data nodes': game,
+    attributes: [...attrs].sort().join(', '), 'sidecar parts': parts,
   };
 };
 

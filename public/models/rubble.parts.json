@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "model": "rubble",
+  "root": "building_rubble",
+  "values": {
+    "height": 0.0
+  },
+  "parts": []
+}

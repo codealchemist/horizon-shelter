@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { BuildingType } from '../config';
 import { toonGradient } from './terrain';
+import { ModelParts, resolveParts } from './modelParts';
 
 const matCache = new Map<string, THREE.Material>();
 export function toon(color: string): THREE.MeshToonMaterial {
@@ -348,8 +349,10 @@ function robotFactory(): Model {
 /** Other models made in Blender, once loaded: the cargo drone and ally drones (art/vehicles.py), scaffolding and rubble (art/site.py). */
 export type PieceKind = 'cargo' | 'drone' | 'scaffold' | 'rubble';
 export const PIECE_KINDS: PieceKind[] = ['cargo', 'drone', 'scaffold', 'rubble'];
-const pieceTemplates = new Map<PieceKind, THREE.Object3D>();
-export function setPieceTemplate(kind: PieceKind, root: THREE.Object3D) { pieceTemplates.set(kind, root); }
+/** A loaded model with its parts sidecar (modelParts.ts), which says which nodes glow, turn or start the scan beam. */
+interface Template { root: THREE.Object3D; parts: ModelParts }
+const pieceTemplates = new Map<PieceKind, Template>();
+export function setPieceTemplate(kind: PieceKind, root: THREE.Object3D, parts: ModelParts) { pieceTemplates.set(kind, { root, parts }); }
 
 /** Spinning parts of a vehicle (propellers, rotors), kept in the group's userData by makeCargo / makeDrone. */
 export type Spinner = Model['spin'][number];
@@ -359,21 +362,21 @@ export const spinnersOf = (g: THREE.Object3D): Spinner[] => (g.userData.spinners
  * A copy of a Blender vehicle: parts marked `team` (material "team" in Blender) take `color`,
  * lights glow in their own colour, or in `color` when it is given.
  */
-function fromVehicle(t: THREE.Object3D, color?: string): THREE.Group {
+function fromVehicle(t: Template, color?: string): THREE.Group {
   const g = new THREE.Group();
-  const copy = t.clone(true);
+  const copy = t.root.clone(true);
   g.add(copy);
-  const spinners: Spinner[] = [];
+  const parts = resolveParts(copy, t.parts);
+  const lit = new Map<THREE.Object3D, string>(parts.lights.map((l) => [l.mesh, l.color]));
   copy.traverse((o) => {
-    const u = o.userData;
     const mesh = o as THREE.Mesh;
-    if (u.role === 'spin' && (u.axis === 'x' || u.axis === 'y' || u.axis === 'z')) spinners.push({ obj: o, axis: u.axis, speed: Number(u.speed) || 1 });
     if (!mesh.isMesh) return;
     mesh.castShadow = true;
-    if (u.role === 'light') mesh.material = glow(color ?? String(u.color ?? '#ffffff'));
+    const light = lit.get(mesh);
+    if (light) mesh.material = glow(color ?? light);
     else if (mesh.userData.team && color) mesh.material = toonShaded(color);
   });
-  g.userData.spinners = spinners;
+  g.userData.spinners = parts.spin;
   return g;
 }
 
@@ -418,25 +421,23 @@ const FACTORY: Record<BuildingType, () => Model> = {
 };
 
 /**
- * Models made in Blender (public/models/<type>.glb, see art/), once loaded: they replace the code-built ones.
- * Parts are found by their glTF extras: `role: 'light'` + `color` glows, `role: 'spin'` + `axis` + `speed` turns,
- * `role: 'beam'` is where a scan beam starts, and the root's `height` is the roof height.
+ * Models made in Blender or Sculta (public/models/<type>.glb, see art/), once loaded: they replace the code-built ones.
+ * Their parts sidecar (<type>.parts.json) names the parts: `light` glows, `spin` turns, `beam` is where a scan beam
+ * starts, and `values.height` is the roof height.
  */
-const templates = new Map<BuildingType, THREE.Object3D>();
-export function setModelTemplate(type: BuildingType, root: THREE.Object3D) { templates.set(type, root); }
+const templates = new Map<BuildingType, Template>();
+export function setModelTemplate(type: BuildingType, root: THREE.Object3D, parts: ModelParts) { templates.set(type, { root, parts }); }
 export const hasModelTemplate = (type: BuildingType) => templates.has(type);
 
-function fromTemplate(t: THREE.Object3D): Model {
+function fromTemplate(t: Template): Model {
   const m = base();
-  const copy = t.clone(true);
+  const copy = t.root.clone(true);
   m.group.add(copy);
-  m.height = typeof t.userData.height === 'number' ? t.userData.height : m.height;
-  copy.traverse((o) => {
-    const u = o.userData;
-    if (u.role === 'spin' && (u.axis === 'x' || u.axis === 'y' || u.axis === 'z')) m.spin.push({ obj: o, axis: u.axis, speed: Number(u.speed) || 1 });
-    if (u.role === 'light' && (o as THREE.Mesh).isMesh) m.lights.push({ mesh: o as THREE.Mesh, color: String(u.color ?? WARM) });
-    if (u.role === 'beam') m.beamFrom = o;
-  });
+  m.height = t.parts.values.height ?? m.height;
+  const parts = resolveParts(copy, t.parts);
+  m.lights.push(...parts.lights);
+  m.spin.push(...parts.spin);
+  m.beamFrom = parts.beamFrom;
   return m;
 }
 
@@ -450,10 +451,10 @@ export function makeModel(type: BuildingType): Model {
 /** Wooden scaffolding shown around buildings under construction or repair. */
 export function makeScaffold(h: number): THREE.Group {
   const t = pieceTemplates.get('scaffold');
-  const tier = t?.getObjectByName('scaffold_tier'), top = t?.getObjectByName('scaffold_top');
+  const tier = t?.root.getObjectByName('scaffold_tier'), top = t?.root.getObjectByName('scaffold_top');
   if (t && tier && top) {
     // stack whole tiers, stretched a little so the top lands at h
-    const tierH = Number(t.userData.tier) || 14;
+    const tierH = t.parts.values.tier!;  // required when the scaffold loads (buildingModels.ts)
     const n = Math.max(1, Math.round(h / tierH));
     const k = h / (n * tierH);
     const g = new THREE.Group();
@@ -489,7 +490,7 @@ export function makeScaffold(h: number): THREE.Group {
 
 /** A pile of broken concrete left where a building was destroyed. */
 export function makeRubble(): THREE.Group {
-  const variants = pieceTemplates.get('rubble')?.children.filter((o) => o.name.startsWith('rubble_')) ?? [];
+  const variants = pieceTemplates.get('rubble')?.root.children.filter((o) => o.name.startsWith('rubble_')) ?? [];
   if (variants.length) {
     const g = new THREE.Group();
     const c = variants[Math.floor(Math.random() * variants.length)].clone(true);

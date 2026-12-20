@@ -7,7 +7,7 @@
 #   robot_leg    one piston leg + foot, hanging from the hip at its origin; drawn twice and swung while walking
 #   robot_head   visor head (white = chassis paint, picked per robot)
 #   robot_light  beacon and light bar (white = team colour, drawn unlit so it glows)
-# Root `robot` extras: hip = hip height, leg_x = sideways offset of each leg.
+# Sidecar robot.parts.json values: hip = hip height, leg_x = sideways offset of each leg.
 #
 # Regenerate: python3 -I art/run_in_blender.py art/robot.py, then `~/dev/blender-mcp-sandbox/pull-glb public/models`
 # (move the old robot.glb away first: pull-glb never overwrites).
@@ -124,8 +124,8 @@ def box(w, d, h, x=0, y=0, z=0):
 
 root = bpy.data.objects.new("robot", None)
 bpy.context.scene.collection.objects.link(root)
-root["hip"] = HIP
-root["leg_x"] = LEG_X
+value("hip", HIP)
+value("leg_x", LEG_X)
 
 # ── Body: a stocky boxy chassis (white = status colour), arms, battery pack on the back ─────────────
 body = Part("robot_body")

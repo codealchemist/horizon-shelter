@@ -1,0 +1,42 @@
+{
+  "format": 1,
+  "model": "drone",
+  "root": "building_drone",
+  "values": {
+    "height": 6.0
+  },
+  "parts": [
+    {
+      "node": "light_1",
+      "light": "#d9dde3"
+    },
+    {
+      "node": "rotor_0",
+      "spin": {
+        "axis": "y",
+        "speed": -30.0
+      }
+    },
+    {
+      "node": "rotor_1",
+      "spin": {
+        "axis": "y",
+        "speed": 30.0
+      }
+    },
+    {
+      "node": "rotor_2",
+      "spin": {
+        "axis": "y",
+        "speed": -30.0
+      }
+    },
+    {
+      "node": "rotor_3",
+      "spin": {
+        "axis": "y",
+        "speed": 30.0
+      }
+    }
+  ]
+}

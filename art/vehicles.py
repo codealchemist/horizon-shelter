@@ -3,7 +3,7 @@
 # to build only one. Used by makeCargo / makeDrone in src/three/models.ts (three.js coordinates):
 #   cargo  nose along +x, ~58 across, six rotors (spin parts, axis y), cargo pod underneath, feet at y = -4
 #   drone  ~28 across; rotors turn (spin parts, axis y); parts with the material named "team" take the
-#          drone's colour in the game, and its lamp (role light) glows in that colour
+#          drone's colour in the game, and its lamp (a light in the sidecar) glows in that colour
 import math
 
 TEAM = ("team", "#d9dde3")

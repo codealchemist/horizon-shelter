@@ -9,7 +9,7 @@ Read this before writing a `.sculta` model; it replaces reading `sculta.sh spec`
 - **Shapes:** `cyl(r, h, segs=, axis=x|y|z)`, `cone(r_bottom, r_top, h, segs=)`, `sphere(r, segs=, rings=)`, `torus(R, r)`, `pipe(r_out, r_in, h, segs=)` (a ring), `revolve([(r, z), ...], segs=)` (domes, lathe shapes), `extrude2d([(x, y), ...], z0, z1)` (prisms and wedges: extrude, then `rot(90, 0, 0)` to stand the profile up).
 - **One part per material:** `name = [piece, piece, ...] | flat() | mat(...)` unions the list into one part. A bare list with no pipe is an error.
 - **Repeats:** build one copy and use `| radial(n)` (around Z) or `| array(n, (dx, dy, dz))` (copies offset by that step). These are cheaper than a comprehension with many helper calls.
-- **Parts:** every top-level `name = ...` is exported with `--scene`. Prefix helpers with `_` to keep them out. Name lights `light_<hex>_<where>` and spinners `spin_<axis>_<speed>_<what>` (issue #14); `<axis>` is the game's (glTF) axis, so `y` turns round the vertical, Sculta's Z; the speed is radians/s with `_` for the point (`spin_y_1_6_radar` = 1.6). Use `| pivot((x, y, z))` for a part that turns.
+- **Parts:** every top-level `name = ...` is exported with `--scene`. Prefix helpers with `_` to keep them out. Give each part the game needs a plain, stable name (`light_door`, `radar`) and list its roles in the model's sidecar `models/NAME.parts.json` (README "Model parts sidecar"; the same format as the Blender models): `{"node": "radar", "spin": {"axis": "y", "speed": 1.6}}`, `{"node": "light_door", "light": "#ffd36b"}`, `{"node": "beam_from", "beam": true}`, `values.height` for a building's roof. Leave out `root` (Sculta writes no root node). `spin.axis` is the game's (glTF) axis, so `y` turns round the vertical, Sculta's Z; the speed is radians/s. Use `| pivot((x, y, z))` for a part that turns. `run` copies the sidecar next to a `.glb` it writes; name the `.glb` like the script.
 - **Colours:** `mat(color=)` takes **linear** values (glTF). Use the lib palette (`concrete()`, `metal()`, `warm()` …); to add a colour, convert sRGB hex to linear. Sculta's own PNG preview shows linear colours too dark; judge colours with `compare`.
 
 ## Helpers (lib.sculta, prepended automatically)
@@ -18,7 +18,7 @@ Call them as functions; a user helper can't follow `|`. Right: `concrete(seams(c
 - `ao(m)`: soft base shading in vertex colours. It is milder than Blender's ray-cast shading, but darkens the whole model more.
 - `beam((x0, y0, z0), (x1, y1, z1), w)`: square beam between two points (legs, braces, rails, ladders), one closed 12-tri mesh.
 - Palette: `concrete`, `concrete_dark`, `seam_grey`, `metal`, `metal_light`, `dark` (roofs), `hazard`, `hazard_dark`, `white`, `recess`.
-- `glow(m, hex, (r, g, b))`, plus `warm`, `red`, `cyan`: emissive materials named `light_<hex>`.
+- `glow(m, hex, (r, g, b))`, plus `warm`, `red`, `cyan`: emissive materials named `light_<hex>`. The part still needs a `light` entry in the sidecar (with the same colour) to glow in the game.
 
 ## Language limits
 - Maths: `+ - * / // %`, `sqrt sin cos tan asin acos atan atan2 abs floor min max pow`, `pi`. Strings join with `+`.

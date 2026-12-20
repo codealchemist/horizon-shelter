@@ -1,7 +1,7 @@
 # Construction scaffolding and collapse rubble, modelled in Blender; writes export/scaffold.glb and export/rubble.glb.
 # Run with art/run_in_blender.py (it puts lib_blender.py in front); pass `scaffold` or `rubble` to build only one.
 #
-# scaffold.glb  root `building_scaffold` (extras: tier = height of one tier), with two pieces:
+# scaffold.glb  root `building_scaffold` (sidecar value tier = height of one tier), with two pieces:
 #               `scaffold_tier`  one storey of the frame (74 × 62, like makeScaffold); the game stacks as many as a
 #                                building needs and stretches them a little to fit its height
 #               `scaffold_top`   guard rail and top deck, put on the highest tier
@@ -32,7 +32,7 @@ def perimeter():
 
 def scaffold():
     root = new_root("scaffold", 0)
-    root["tier"] = TIER
+    value("tier", TIER)
     tier = empty("scaffold_tier", root, V3(0, 0, 0))
     top = empty("scaffold_top", root, V3(140, 0, 0))
 

@@ -1,6 +1,7 @@
 # Main Shelter: a Sculta port of art/main_shelter.py, for comparing the two tools.
 # Z-up, door facing -Y (glTF +Z), roof hatch at ~48, mast to ~84; units match the Blender script.
-# One part per material (pieces of a part are unioned); lights and the radar are their own parts.
+# One part per material (pieces of a part are unioned); lights and the radar are their own parts, named in
+# main_shelter.parts.json (the game's sidecar format, shared with the Blender models).
 # Helpers (B, DEG, palette, seams, ao, warm/red/cyan) come from ../lib.sculta; see ../NOTES.md.
 
 R = 48
@@ -80,12 +81,12 @@ door_recess = recess(B(24, 2, 25, 0, FY - 8.6, 0.5))
 
 white = ao(white([B(7, 5, 10, x, FY - 2, 1.5) | bevel(all, 0.4) for x in [-28, 28]] + [B(6, 6, 7, MX, MY, 66) | bevel(all, 0.4)] | flat()))
 
-# ── Lights (named light_<hex>_<where>, see issue #14) ───────────────────────
-light_ffd36b_door = warm(B(20, 1.0, 21, 0, FY - 9.4, 1))
-light_ffd36b_hatch = warm(cyl(10.5, 0.8, segs=12, z0=TOP + 2.4))
-light_ff4a3d_beacon = red(B(3, 3, 3, MX, MY, 84))
-light_ffd36b_lamps = warm([B(3.2, 1.6, 2.2, x, FY - 11, 28.4) for x in [-15.5, 15.5]] | flat())
-light_7ff3ff_cabinets = cyan([B(4, 0.6, 1.2, x, FY - 4.7, 7.5) for x in [-28, 28]] | flat())
+# ── Lights: roles and colours are in main_shelter.parts.json, by part name ────
+light_door = warm(B(20, 1.0, 21, 0, FY - 9.4, 1))
+light_hatch = warm(cyl(10.5, 0.8, segs=12, z0=TOP + 2.4))
+light_beacon = red(B(3, 3, 3, MX, MY, 84))
+light_lamps = warm([B(3.2, 1.6, 2.2, x, FY - 11, 28.4) for x in [-15.5, 15.5]] | flat())
+light_cabinets = cyan([B(4, 0.6, 1.2, x, FY - 4.7, 7.5) for x in [-28, 28]] | flat())
 
-# ── Radar (turns in the game), pivot at its foot ────────────────────────────
-spin_y_1_6_radar = white([cyl(1.2, 3, segs=6, z0=0), B(10, 1.2, 1.2, 0, 0, 3), cone(6.5, 1.5, 2.4, segs=10, at=(4.5, 0, 4), rot=(0, (pi / 2 - 0.35) * DEG, 0))] | flat() | move(MX, MY, 74)) | pivot((MX, MY, 74))
+# ── Radar (turns in the game: spin in the sidecar), pivot at its foot ───────
+radar = white([cyl(1.2, 3, segs=6, z0=0), B(10, 1.2, 1.2, 0, 0, 3), cone(6.5, 1.5, 2.4, segs=10, at=(4.5, 0, 4), rot=(0, (pi / 2 - 0.35) * DEG, 0))] | flat() | move(MX, MY, 74)) | pivot((MX, MY, 74))

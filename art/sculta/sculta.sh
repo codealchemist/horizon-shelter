@@ -7,6 +7,7 @@
 #   art/sculta/sculta.sh spec [ARGS...]                         print the language reference
 #
 # lib.sculta (shared helpers) goes in front of every model. With no OUT, `run` only checks the script.
+# A .glb OUT gets the model's parts sidecar (MODEL.parts.json, beside the script) copied next to it.
 # It prints a one-line summary and any problems; -v adds a line per part. Errors name the model's own line.
 # OUT files: .glb .obj .stl (mesh), .png (preview render), .svg (blueprint). ARGS go to `sculta eval`
 # (default: --scene). Example:
@@ -89,6 +90,14 @@ except Rejected as e: sys.exit(str(e))' "$GLB_CHECKER" "$tmp" || die "${dst##*/}
       mkdir -p "$(dirname "$dst")"
       mv -f "$tmp" "$dst"
       echo "wrote $dst ($size bytes)"
+      # a model goes with its parts sidecar (MODEL.parts.json beside the script): copied next to the .glb
+      side="${script%.sculta}.parts.json"
+      if [ "${dst##*.}" = glb ] && [ -f "$side" ]; then
+        [ "$(basename "$dst" .glb)" = "$(basename "$script" .sculta)" ] \
+          || echo "sculta.sh: ${dst##*/} is not named like ${script##*/}; its sidecar names model $(basename "$script" .sculta)" >&2
+        cp "$side" "${dst%.glb}.parts.json"
+        echo "wrote ${dst%.glb}.parts.json"
+      fi
     done
     ;;
 

@@ -1,0 +1,30 @@
+{
+  "format": 1,
+  "model": "robot_factory",
+  "root": "building_robot_factory",
+  "values": {
+    "height": 34.0
+  },
+  "parts": [
+    {
+      "node": "light_1",
+      "light": "#ffd36b"
+    },
+    {
+      "node": "light_2",
+      "light": "#7ff3ff"
+    },
+    {
+      "node": "light_3",
+      "light": "#7ff3ff"
+    },
+    {
+      "node": "light_4",
+      "light": "#7ff3ff"
+    },
+    {
+      "node": "light_5",
+      "light": "#ff4a3d"
+    }
+  ]
+}

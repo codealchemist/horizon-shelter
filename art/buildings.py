@@ -313,7 +313,7 @@ def detection():
     p.add(cube, "metal_light", B(2.4, 2.4, 3, 0, 13, 14))
     p.add(cube, "concrete_dark", B(6, 5, 6, 0, 2, -6), bevel=0.3)
     head = p.build(**kw)
-    empty("beam_from", head, V3(0, 14, 14), role="beam")
+    beam("beam_from", head, V3(0, 14, 14))
     return root
 
 

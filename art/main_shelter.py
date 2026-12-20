@@ -2,14 +2,14 @@
 #
 # Same footprint, facing and size as the code-built model in src/three/models.ts (`mainShelter`): ~90 units wide,
 # door facing the camera (Blender -Y, which glTF turns into +Z), roof hatch at ~48, mast to ~84.
-# The game finds parts by their custom properties (glTF extras → three.js userData):
-#   root `building_main_shelter`  height = roof height, for smoke, scaffolding and badges
-#   role = "light", color = "#rrggbb"   glows (the game swaps its material)
-#   role = "spin", axis = "x"|"y"|"z" (three.js axes), speed = radians/s   turns while staffed
+# The game finds parts by name through the sidecar main_shelter.parts.json (lib mark()/value(), printed by export()):
+#   values.height = roof height, for smoke, scaffolding and badges
+#   light = "#rrggbb"   glows (the game swaps its material)
+#   spin = {axis: "x"|"y"|"z" (three.js axes), speed: radians/s}   turns while staffed
 # Everything else is one mesh, `shelter_body`, with toon colours per material and ambient occlusion computed here by
 # ray casting and stored per face corner in its colour attribute (the game multiplies it into the material colour).
 #
-# Regenerate: python3 -I art/run_in_blender.py art/main_shelter.py --pull art/out/blender (see art/BLENDER_NOTES.md)
+# Regenerate: python3 -I art/run_in_blender.py art/main_shelter.py --pull art/out/blender | python3 -I art/save_parts.py art/out/blender
 # Runs with lib_blender.py in front (bpy, bmesh, math, Matrix, T/S/R*, export, bake_ao); the local Part, cube, cyl,
 # mat and light below are this script's own (Blender axes), predating the lib.
 
@@ -78,7 +78,7 @@ class Part:
         bpy.data.meshes.remove(me)
         return self
 
-    def build(self, parent=None, location=(0, 0, 0), **props):
+    def build(self, parent=None, location=(0, 0, 0)):
         me = bpy.data.meshes.new(self.name)
         self.bm.normal_update()
         self.bm.to_mesh(me)
@@ -92,8 +92,6 @@ class Part:
         ob.location = location
         if parent:
             ob.parent = parent
-        for k, v in props.items():
-            ob[k] = v
         return ob
 
 
@@ -123,7 +121,7 @@ def panel_seams(bm):
 
 root = bpy.data.objects.new("building_main_shelter", None)
 bpy.context.scene.collection.objects.link(root)
-root["height"] = 48.0
+value("height", 48)
 
 body = Part("shelter_body")
 
@@ -279,7 +277,8 @@ body.build(root)
 def light(name, color, make, matrix):
     p = Part(name)
     p.add(make, ("light_" + color.strip("#"), color), matrix)
-    return p.build(root, role="light", color=color)
+    mark(name, light=color)
+    return p.build(root)
 
 
 light("light_door", WARM, cube, box(20, 1.0, 21, 0, FY - 9.4, 1))
@@ -295,7 +294,8 @@ radar = Part("radar")
 radar.add(cyl(1.2, 1.2, 3, 6), METAL, Matrix())
 radar.add(cube, METAL_LIGHT, box(10, 1.2, 1.2, 0, 0, 3))
 radar.add(lambda bm: bmesh.ops.create_cone(bm, cap_ends=True, segments=10, radius1=6.5, radius2=1.5, depth=2.4), WHITE, T((4.5, 0, 4)) @ Ry(math.pi / 2 - 0.35))
-radar.build(root, location=(MX, MY, 74), role="spin", axis="y", speed=1.6)
+radar.build(root, location=(MX, MY, 74))
+mark("radar", spin={"axis": "y", "speed": 1.6})
 
 # ── Ambient occlusion per face corner, by ray casting ───────────────────────
 bake_ao(root, rays=40, max_d=28.0)

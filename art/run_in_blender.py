@@ -6,8 +6,9 @@ art/lib_blender.py goes in front of the script, so scripts use its helpers direc
 
   --check     build and check only; export nothing
   -v          add one line per part (triangles, size, materials)
-  --pull DIR  copy the exported models out of the container (checked by pull-glb) into DIR. Under art/out a model
-              is replaced; anywhere else (public/models) an existing file is left alone: move it away first.
+  --pull DIR  copy the exported models out of the container (checked by pull-glb) into DIR, each with its parts
+              sidecar (<name>.parts.json, see art/save_parts.py). Under art/out a model is replaced; anywhere else
+              (public/models) an existing file is left alone: move it away first.
   ARG         passed to the script as the variable ARG (buildings.py: one building type to build)
 
 Prints one line per model (`OK name: triangles, parts, closed meshes, size, time`), then problems only.
@@ -24,6 +25,8 @@ import time
 from pathlib import Path
 
 here = Path(__file__).resolve().parent
+sys.path.insert(0, str(here))
+import save_parts  # noqa: E402
 ap = argparse.ArgumentParser(usage="python3 -I art/run_in_blender.py [-v] [--check] SCRIPT [ARG] [--pull DIR]")
 ap.add_argument("script", type=Path)
 ap.add_argument("arg", nargs="?")
@@ -93,6 +96,7 @@ if body.get("status") != "ok":
         print(f"  via {fn}:{ln} in {where_ or '?'}")
     sys.exit(1)
 
+out, sidecars = save_parts.split(out)  # the `parts` lines are the sidecars: saved with --pull, not printed
 print(out or "OK (the script exported nothing)")
 print(f"  {time.time() - t0:.1f} s")
 if pull and not opt.check:
@@ -113,3 +117,4 @@ if pull and not opt.check:
             else:
                 shutil.move(src, dst)
                 print(f"  pulled {dst}")
+    save_parts.save({k: v for k, v in sidecars.items() if (pull / f"{k}.glb").exists()}, pull, replace)

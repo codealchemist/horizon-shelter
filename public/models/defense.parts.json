@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "model": "defense",
+  "root": "building_defense",
+  "values": {
+    "height": 70.0
+  },
+  "parts": [
+    {
+      "node": "light_1",
+      "light": "#7ff3ff"
+    },
+    {
+      "node": "light_2",
+      "light": "#ff4a3d"
+    },
+    {
+      "node": "light_3",
+      "light": "#ffd36b"
+    },
+    {
+      "node": "light_4",
+      "light": "#ffd36b"
+    }
+  ]
+}

@@ -33,7 +33,7 @@ Models can be built two ways, so we can pick a tool per model and compare the ou
   python3 -I art/run_in_blender.py art/main_shelter.py --pull art/out/blender    # export and copy the .glb out (checked by pull-glb)
   python3 -I art/run_in_blender.py -v art/buildings.py repair_shop               # one building; -v adds a line per part
   ```
-  Errors name the script's own line. `--pull public/models` never replaces a file there: move the old model away first.
+  Errors name the script's own line. `--pull` also saves each model's parts sidecar (`<name>.parts.json`) next to it. `--pull public/models` never replaces a file there: move the old model (and sidecar) away first. With the dispatcher's queue instead: `blender-job art/buildings.py --pull art/out | python3 -I art/save_parts.py art/out`.
 * **Sculta:** `.sculta` scripts in `art/sculta/models/`, run by `art/sculta/sculta.sh` in a Docker container. The image is a ~4 MB static CLI built from source at a pinned, reviewed commit (v0.4.7, `art/sculta/Dockerfile`). Runs get no network, no host folders and no capabilities. The script goes in on stdin; only the output files named on the command line come out, after a check of type and size.
   ```bash
   art/sculta/sculta.sh build                       # once, or after changing the pin
@@ -41,7 +41,25 @@ Models can be built two ways, so we can pick a tool per model and compare the ou
   art/sculta/sculta.sh run art/sculta/models/main_shelter.sculta art/out/sculta/main_shelter.glb art/out/sculta/main_shelter.png -- --scene --view iso
   art/sculta/sculta.sh compare main_shelter        # Blender vs Sculta: stats table + art/out/compare_main_shelter.png (needs the dev server)
   ```
-  `art/sculta/lib.sculta` (palette, `B()`, seams, shading, glowing parts) goes in front of every model, and errors name the model's own line. `art/sculta/NOTES.md` has the language conventions and pitfalls: read it instead of `sculta.sh spec`. Write outputs to `art/out/sculta/` (git-ignored); for `compare`, put the Blender export in `art/out/blender/` (`pull-glb art/out/blender`). Copy a model into `public/models/` only once it should replace the Blender one. Sculta can't write the game's glTF extras (`role`/`color`/`axis`/`speed`); models carry them in part names for now (#14). Before updating the pin, review the new code again.
+  `art/sculta/lib.sculta` (palette, `B()`, seams, shading, glowing parts) goes in front of every model, and errors name the model's own line. `art/sculta/NOTES.md` has the language conventions and pitfalls: read it instead of `sculta.sh spec`. Write outputs to `art/out/sculta/` (git-ignored); for `compare`, put the Blender export in `art/out/blender/` (`pull-glb art/out/blender`). Copy a model into `public/models/` only once it should replace the Blender one, together with its sidecar (`run` writes `NAME.parts.json` next to `NAME.glb` from `art/sculta/models/NAME.parts.json`). Before updating the pin, review the new code again.
+
+### Model parts sidecar (`<name>.parts.json`)
+
+Every model the game loads from `public/models/` (all but `scenery.glb`) comes with a sidecar of the same name, and the game reads part roles and model values **only** from it: Blender and Sculta models use the same format, so either can replace the other. glTF extras are not exported (Blender) and not read. Format, checks and loader: `src/three/partsFormat.ts` and `src/three/modelParts.ts`.
+
+```json
+{ "format": 1, "model": "detection", "root": "building_detection",
+  "values": { "height": 100 },
+  "parts": [ { "node": "radar_head", "spin": { "axis": "y", "speed": 0.6 } },
+             { "node": "light_1", "light": "#ff4a3d" },
+             { "node": "beam_from", "beam": true } ] }
+```
+
+* `model`: the file name without `.glb`. `root`: the model's root node (Blender: `building_<type>`, `robot`); leave it out to use the whole scene (Sculta writes no root node).
+* `values`: `height` (roof height; required for buildings), `tier` (one scaffold tier; required for the scaffold), `hip` and `leg_x` (robot; required).
+* `parts`: one entry per node, by its exact name (letters, digits, `_` and `-`, unique in the model). Roles: `light` (glow colour; the mesh keeps its glow material, every other mesh turns toon), `spin` (three.js axis and radians/s), `beam` (scan beam start). One entry may have several roles (a spinning light).
+* **Checks:** the game loads the model and its sidecar together and keeps the built-in model, with every problem in the console, when the sidecar is missing, malformed or names a node the model doesn't have, has a duplicate entry, or lacks a required value. A mesh with a `light_…` material and no light entry gives a warning. `npm test -- models` checks every shipped pair, and that no model still carries glTF extras.
+* **Where it comes from:** Blender scripts record roles with `light()`, `spin()`, `beam()`, `value()`, `mark()` (`art/lib_blender.py`), and `export()` prints the sidecar into the report, which `run_in_blender.py --pull` / `art/save_parts.py` save beside the `.glb`. Sculta sidecars are written by hand beside the script (`art/sculta/models/NAME.parts.json`). The build copies `public/models/` as is, and the service worker caches the sidecars with the models.
 
 ## Simulation tests (`sim-tests/`)
 
@@ -82,19 +100,22 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/three/world.ts` | 3D world (Three.js, display-only): syncs buildings, robots, drones, the cargo drone, coverage domes, scan beams, risk holograms. Draws the overview (tap a sector to open the map) or, while the map is open, the map straight down (orthographic, following the canvas camera) plus the overview in the side panel's preview at a low frame rate and resolution |
 | `src/three/terrain.ts` | Height field (mesa, raised center, river basin), sky, clouds, mountains |
 | `src/three/models.ts` | Procedural low-poly building models, scaffolding, rubble, cargo drone, ally drones: the fallback for each Blender model, which replaces it once loaded |
-| `src/three/buildingModels.ts` | Loads the building, cargo drone, ally drone, scaffolding and rubble models made in Blender (`public/models/<type>.glb`, every type) and swaps them into shown buildings. Parts are found by glTF extras: `role: light` + `color`, `role: spin` + `axis` + `speed`, `role: beam` (scan beam start), root `height` |
+| `src/three/buildingModels.ts` | Loads the building, cargo drone, ally drone, scaffolding and rubble models (`public/models/<type>.glb`, every type, each with its `<type>.parts.json` sidecar) and swaps them into shown buildings; lights keep their glow, other meshes turn toon |
+| `src/three/partsFormat.ts` | The model parts sidecar format and its checks (plain code, used by the sim tests) |
+| `src/three/modelParts.ts` | Loads a model with its sidecar, checks one against the other, finds lights, spinning parts and the scan beam start in a model or its copies |
 | `src/three/fx.ts` | Disaster effects (meteors, lightning, flood water, cracks, rain/snow/embers/dust) and lighting mood |
 | `src/scatter.ts` | Where scenery props go (seeded; clear of plots, river and cliffs; junk near the town, plants by the river; ground cover and set pieces by feature on new land); plain math, tested in `sim-tests/scenery.test.ts` |
 | `src/three/scenery.ts` | Loads the scenery kit (`public/models/scenery.glb`) and draws the scattered props, one instanced batch per part |
-| `src/three/crowd.ts` | Robots in the 3D world as instanced batches: the Blender walking utility robot (`public/models/robot.glb`; body, two swinging legs, visor head with paint by id, beacon in the team colour that goes dark when flat or damaged; chassis = status colour), capsules until it loads |
+| `src/three/crowd.ts` | Robots in the 3D world as instanced batches: the Blender walking utility robot (`public/models/robot.glb` + `robot.parts.json` for hip height and leg offset; body, two swinging legs, visor head with paint by id, beacon in the team colour that goes dark when flat or damaged; chassis = status colour), capsules until it loads |
 | `art/robot.py` | Blender script for the walking utility robot; tint-able parts are white in its vertex colours |
-| `art/run_in_blender.py` | Runs a script from `art/` in the sandboxed Blender, with `art/lib_blender.py` (shared modelling helpers, ambient occlusion, export with a closed-mesh check) in front; `--check`, `-v`, `--pull DIR`; `art/BLENDER_NOTES.md` is the guide to both |
+| `art/run_in_blender.py` | Runs a script from `art/` in the sandboxed Blender, with `art/lib_blender.py` (shared modelling helpers, part roles for the sidecar, ambient occlusion, export with a closed-mesh check) in front; `--check`, `-v`, `--pull DIR` (models and their sidecars); `art/BLENDER_NOTES.md` is the guide to both |
+| `art/save_parts.py` | Saves the parts sidecars printed in a Blender report (`blender-job … \| python3 -I art/save_parts.py DIR`); `run_in_blender.py` uses it for `--pull` |
 | `art/buildings.py` | Blender script for the eleven other buildings (Charging bay, Repair facility, Drone landing area and Robot factory included), each a port of its code-built model with more detail; pass a type to build one |
 | `art/vehicles.py` | Blender script for the cargo drone (six rotors, cargo pod) and the bot allies' drones (rotors turn; parts with the material `team` take each drone's colour) |
 | `art/site.py` | Blender script for construction scaffolding (one tier the game stacks to a building's height, plus a top rail) and three rubble piles the game picks from |
 | `art/main_shelter.py` | Blender script for the Main Shelter (panelled dome, blast door, mast, radar), with ambient occlusion computed by ray casting into its vertex colours |
 | `art/make_icons.py` | Draws the app icons (a shelter dome at dusk) and renders the PNGs with headless Chrome into `public/icons/` |
-| `art/sculta/` | Sculta path: `Dockerfile` (pinned build), `sculta.sh` (isolated runs, compact report via `report.py`), `lib.sculta` (shared helpers), `NOTES.md` (conventions, pitfalls), `compare/` (side-by-side viewer and GLB stats), `models/*.sculta` (`main_shelter` port; `cargo` test crate) |
+| `art/sculta/` | Sculta path: `Dockerfile` (pinned build), `sculta.sh` (isolated runs, compact report via `report.py`), `lib.sculta` (shared helpers), `NOTES.md` (conventions, pitfalls), `compare/` (side-by-side viewer and GLB stats), `models/*.sculta` (`main_shelter` port; `cargo` test crate), each with its `models/*.parts.json` sidecar |
 | `art/scenery_kit.py` | Blender script that builds the scenery kit; run it in the sandboxed Blender MCP, then copy the export with `pull-glb` into `public/models/` |
 
 `window.hs.state` exposes the live state in the browser console. `await hs.dev.setup({ wave: 6, players: 3, phase: 'alert' })` starts a game and fast-forwards it with the bots playing; `hs.dev.run(seconds)` advances it.

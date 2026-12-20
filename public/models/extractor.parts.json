@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "model": "extractor",
+  "root": "building_extractor",
+  "values": {
+    "height": 70.0
+  },
+  "parts": [
+    {
+      "node": "drill",
+      "spin": {
+        "axis": "y",
+        "speed": 6.0
+      }
+    },
+    {
+      "node": "light_1",
+      "light": "#ffd36b"
+    },
+    {
+      "node": "light_2",
+      "light": "#ff4a3d"
+    }
+  ]
+}

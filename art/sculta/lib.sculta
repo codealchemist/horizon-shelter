@@ -24,7 +24,7 @@ def white(m=0) = _paint(m, "white", (0.807, 0.7758, 0.7157))
 def dark(m=0) = _paint(m, "dark", (0.0423, 0.0467, 0.0545))
 def recess(m=0) = _paint(m, "door_recess", (0.0423, 0.0467, 0.0545))
 
-# Glowing part; name the part light_<hex>_<where> so the game can find it (issue #14).
+# Glowing material, named light_<hex>. The game finds lights by part name in the model's <name>.parts.json sidecar.
 def glow(m=0, hex="ffffff", c=(1, 1, 1)) = m | mat("light_" + hex, color=c, emissive=c)
 def warm(m=0) = glow(m, "ffd36b", (1.0, 0.6514, 0.147))
 def red(m=0) = glow(m, "ff4a3d", (1.0, 0.0685, 0.0467))
