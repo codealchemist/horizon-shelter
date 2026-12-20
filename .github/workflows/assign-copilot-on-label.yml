@@ -1,0 +1,84 @@
+name: Assign ready issues to Copilot
+
+on:
+  issues:
+    types: [opened, reopened, labeled, unlabeled]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: Existing ready issue to check
+        required: true
+        type: number
+
+permissions: {}
+
+concurrency:
+  group: copilot-issue-${{ github.event.issue.number || inputs.issue_number }}
+  cancel-in-progress: false
+
+jobs:
+  assign:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (contains(github.event.issue.labels.*.name, 'agent:copilot') &&
+       contains(github.event.issue.labels.*.name, 'status:ready'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify routing and assign Copilot
+        shell: python
+        env:
+          TOKEN: ${{ secrets.COPILOT_ASSIGN_TOKEN }}
+          NUMBER: ${{ github.event.issue.number || inputs.issue_number }}
+        run: |
+          import json
+          import os
+          from urllib.request import Request, urlopen
+
+          token = os.environ['TOKEN']
+          if not token:
+              raise SystemExit('Configure the COPILOT_ASSIGN_TOKEN repository secret.')
+
+          number = int(os.environ['NUMBER'])
+          url = f"{os.environ['GITHUB_API_URL']}/repos/{os.environ['GITHUB_REPOSITORY']}/issues/{number}"
+          bot = 'copilot-swe-agent[bot]'
+
+          def api(path='', method='GET', data=None):
+              headers = {
+                  'Authorization': f'Bearer {token}',
+                  'Accept': 'application/vnd.github+json',
+                  'X-GitHub-Api-Version': '2022-11-28',
+                  'Content-Type': 'application/json',
+              }
+              body = json.dumps(data).encode() if data is not None else None
+              with urlopen(Request(url + path, body, headers, method=method), timeout=20) as response:
+                  return json.load(response)
+
+          def eligible(issue):
+              labels = {label['name'].lower() for label in issue['labels']}
+              agents = {name for name in labels if name.startswith('agent:')}
+              return (issue['state'] == 'open' and 'pull_request' not in issue
+                      and agents == {'agent:copilot'} and 'status:ready' in labels
+                      and not labels.intersection({'status:in-review', 'status:done'}))
+
+          def assigned(issue):
+              return any(user['login'] == bot for user in issue['assignees'])
+
+          # Recheck live state after queued label events. Never replace other assignees.
+          issue = api()
+          if not eligible(issue):
+              print('Issue is no longer eligible.')
+              raise SystemExit(0)
+
+          if not assigned(issue):
+              if any(label['name'].lower() == 'status:in-progress' for label in issue['labels']):
+                  raise SystemExit('Issue already in progress. Check ownership before retrying.')
+              issue = api('/assignees', 'POST', {'assignees': [bot]})
+              if not assigned(issue):
+                  raise SystemExit('GitHub did not assign Copilot. Check token access and agent availability.')
+
+          # Change only lifecycle labels. A retry can finish an interrupted transition.
+          if eligible(issue):
+              api('/labels', 'POST', {'labels': ['status:in-progress']})
+              api('/labels/status%3Aready', 'DELETE')
+              print(f'Copilot assigned to #{number}.')
