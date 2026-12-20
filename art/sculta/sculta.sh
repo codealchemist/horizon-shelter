@@ -6,8 +6,9 @@
 #   art/sculta/sculta.sh compare NAME                           Blender vs Sculta captures + stats (see compare/)
 #   art/sculta/sculta.sh spec [ARGS...]                         print the language reference
 #
-# lib.sculta (shared helpers) goes in front of every model. With no OUT, `run` only checks the script.
-# It prints a one-line summary and any problems; -v adds a line per part. Errors name the model's own line.
+# lib.sculta (shared helpers) and the palette (palette.py, from art/lib_blender.py) go in front of every model.
+# With no OUT, `run` only checks the script. It prints `OK name: tris, parts, closed, time` (the same shape as
+# run_in_blender.py) and any problems; -v adds a line per part. Errors name the model's own line.
 # OUT files: .glb .obj .stl (mesh), .png (preview render), .svg (blueprint). ARGS go to `sculta eval`
 # (default: --scene). Example:
 #   art/sculta/sculta.sh run art/sculta/models/cargo.sculta art/out/sculta/cargo.glb art/out/sculta/cargo.png
@@ -67,9 +68,12 @@ case "${1:-}" in
     stage="$(mktemp -d)"
     trap 'docker rm -f "$cid" >/dev/null 2>&1 || true; rm -rf "$stage"' EXIT
 
+    # lib.sculta, then the palette generated from art/lib_blender.py (palette.py), then the model
+    python3 -I "$HERE/palette.py" > "$stage/palette.sculta" || die "could not generate the palette"
     lib_lines=$(wc -l < "$HERE/lib.sculta" | tr -d " ")
-    status=0; cat "$HERE/lib.sculta" "$script" | docker start -ai "$cid" > "$stage/report.json" || status=$?
-    python3 -I "$HERE/report.py" "$script" "$lib_lines" $verbose < "$stage/report.json" || true
+    pal_lines=$(wc -l < "$stage/palette.sculta" | tr -d " ")
+    status=0; cat "$HERE/lib.sculta" "$stage/palette.sculta" "$script" | docker start -ai "$cid" > "$stage/report.json" || status=$?
+    python3 -I "$HERE/report.py" "$script" "$lib_lines" "$pal_lines" $verbose < "$stage/report.json" || true
     [ $status -eq 0 ] || { echo "sculta.sh: sculta exited with $status; nothing copied" >&2; exit $status; }
 
     for i in "${!outs[@]}"; do
@@ -109,7 +113,7 @@ except Rejected as e: sys.exit(str(e))' "$GLB_CHECKER" "$tmp" || die "${dst##*/}
     ;;
 
   *)
-    sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac
