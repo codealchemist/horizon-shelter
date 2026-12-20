@@ -33,7 +33,7 @@ export type Quality = 'high' | 'low';
 const FLIGHT_SEC = 1.1;
 
 interface Entry { b: Building; model: Model; scaffold: THREE.Group | null; root: THREE.Group; smokeT: number; tilt: number }
-interface Holo { sector: SectorId; fence: THREE.Mesh; mat: THREE.ShaderMaterial; outline: Line2; region?: string }
+interface Holo { sector: SectorId; fence: THREE.Mesh; mat: THREE.ShaderMaterial; outline: Line2; hover: Line2; wing: number; region?: string }
 
 const DRONE_COLORS = ['#4ee1c1', '#ffb347', '#ff6b9d'];
 const MAX_PEOPLE = 220;
@@ -109,7 +109,6 @@ export class World3D {
   private beams = new Map<string, THREE.Mesh>();
   private beamMat: THREE.ShaderMaterial;
   private holos: Holo[] = [];
-  private hoverLines = new Map<SectorId, Line2[]>();
   private labels = new Map<string, HTMLElement>();
   private smoke: THREE.Points;
   private smokeState: { p: THREE.Vector3; v: THREE.Vector3; life: number }[] = [];
@@ -117,7 +116,7 @@ export class World3D {
   private dummy = new THREE.Object3D();
   private fxLevel = 0;
   private alertLevel = 0;
-  private hover: SectorId | null = null;
+  private hover: string | null = null;
   private quality: Quality = 'high';
   private ready = false;
 
@@ -139,7 +138,7 @@ export class World3D {
   private steamState: { p: THREE.Vector3; v: THREE.Vector3; life: number; acid: boolean }[] = [];
   private seenHazards = 0;
   /** Area shown on the map, outlined in the overview (e.g. in the corner preview). */
-  highlight: { sector: SectorId; wing: number } | null = null;
+  highlight: { sector: SectorId; wing: number; region?: string } | null = null;
 
   constructor(canvas: HTMLCanvasElement, private labelLayer: HTMLElement, private getPreviewFx: () => DisasterId[]) {
     this.canvas = canvas;
@@ -434,11 +433,11 @@ export class World3D {
   }
 
   private buildHolograms() {
-    for (const sector of SECTORS) for (const r of SECTOR_RECTS[sector]) this.addHolo(sector, r);
+    for (const sector of SECTORS) SECTOR_RECTS[sector].forEach((r, wing) => this.addHolo(sector, r, wing));
   }
 
   /** The red fence that rises round an area under threat (and its hover outline). */
-  private addHolo(sector: SectorId, r: { x: number; y: number; w: number; h: number }, region?: string) {
+  private addHolo(sector: SectorId, r: { x: number; y: number; w: number; h: number }, wing: number, region?: string) {
     {
       {
         const { pts, path } = this.rectLoop(r, 14, 2);
@@ -473,15 +472,11 @@ export class World3D {
         const outline = this.line(pts, '#ff5a4a', 3);
         outline.visible = false;
         this.scene.add(outline);
-        this.holos.push({ sector, fence, mat, outline, region });
-        if (region) return;
         // hover outline
         const hover = this.line(this.rectLoop(r, 6, 3).pts, '#7ff3ff', 2.5);
         hover.visible = false;
         this.scene.add(hover);
-        const list = this.hoverLines.get(sector) ?? [];
-        list.push(hover);
-        this.hoverLines.set(sector, list);
+        this.holos.push({ sector, wing, fence, mat, outline, hover, region });
       }
     }
   }
@@ -531,7 +526,9 @@ export class World3D {
         h = heightAt(p.x + OX, p.z + OZ);
       }
       const x = p.x + OX, y = p.z + OZ;
-      if (!inRect(HOME, x, y) && !LAND.regions.some((r) => inRect(regionRect(r), x, y))) return null;
+      const region = LAND.regions.find((r) => inRect(regionRect(r), x, y));
+      if (region) return { x, y, sector: region.climate, region: region.id };
+      if (!inRect(HOME, x, y)) return null;
       return { x, y, sector: sectorAt(x, y) };
     };
     let down: { x: number; y: number } | null = null;
@@ -539,7 +536,7 @@ export class World3D {
     this.canvas.addEventListener('pointermove', (e) => {
       if (e.pointerType !== 'mouse') return;
       const hit = pick(e);
-      this.hover = hit?.sector ?? null;
+      this.hover = hit?.region ?? hit?.sector ?? null;
       this.canvas.style.cursor = hit ? 'pointer' : 'default';
     });
     this.canvas.addEventListener('pointerleave', () => (this.hover = null));
@@ -582,8 +579,10 @@ export class World3D {
       if (dt > 0) c.position.x += (c.userData.speed as number) * dt * (1 + this.fxLevel * 2);
       if (c.position.x > 2100) c.position.x = -2100;
     }
-    for (const [sec, lines] of this.hoverLines) {
-      lines.forEach((l, wing) => (l.visible = this.hover === sec || (this.highlight?.sector === sec && this.highlight.wing === wing)));
+    const selected = this.highlight;
+    for (const h of this.holos) {
+      h.hover.visible = this.hover === (h.region ?? h.sector) ||
+        (selected?.sector === h.sector && selected.wing === h.wing && selected.region === h.region);
     }
 
     // camera: a flight between framings, then gentle idle drift + shake
@@ -1020,8 +1019,9 @@ export class World3D {
     const fc = forecast(s);
     const events = activeEvents(s);
     const striking = new Set(events.flatMap((e) => DISASTER_DEFS[e].sectors));
+    const threatened = (sector: SectorId) => striking.has(sector) || (fc.revealed && fc.riskSectors.includes(sector) && !s.wave.impactEnded);
     for (const [key, el] of this.labels) {
-      if (key.startsWith('r:')) { this.placeRegionLabel(s, key.slice(2), el, r); continue; }
+      if (key.startsWith('r:')) { this.placeRegionLabel(s, key.slice(2), el, r, threatened); continue; }
       const [sector, wing] = key.split(':') as [SectorId, string];
       const rect = SECTOR_RECTS[sector][Number(wing)];
       // anchor near the front edge of the sector, toward the camera
@@ -1030,7 +1030,7 @@ export class World3D {
       const visible = p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05;
       el.style.display = visible ? '' : 'none';
       el.style.transform = `translate(-50%, -50%) translate(${((p.x + 1) / 2) * r.width}px, ${((1 - p.y) / 2) * r.height}px)`;
-      const danger = striking.has(sector) || (fc.revealed && fc.riskSectors.includes(sector) && !s.wave.impactEnded);
+      const danger = threatened(sector);
       const n = s.buildings.filter((b) => b.sector === sector && !plotOf(b).region).length;
       const text = `${danger ? '⚠ ' : ''}${t('s.' + sector)} · ${n}`;
       if (el.dataset.text !== text) { el.dataset.text = text; el.innerHTML = iconize(text); }
@@ -1041,7 +1041,7 @@ export class World3D {
 
   // ── New land ──────────────────────────────────────────────────────────────
 
-  private placeRegionLabel(s: GameState, id: string, el: HTMLElement, box: DOMRect) {
+  private placeRegionLabel(s: GameState, id: string, el: HTMLElement, box: DOMRect, threatened: (sector: SectorId) => boolean) {
     const reg = s.regions.find((x) => x.id === id);
     if (!reg) { el.style.display = 'none'; return; }
     const q = regionRect(reg);
@@ -1050,7 +1050,10 @@ export class World3D {
     el.style.display = p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05 ? '' : 'none';
     el.style.transform = `translate(-50%, -50%) translate(${((p.x + 1) / 2) * box.width}px, ${((1 - p.y) / 2) * box.height}px)`;
     const n = s.buildings.filter((b) => plotOf(b).region === id).length;
-    const text = `${regionName(reg)} · ${n}`;
+    const danger = threatened(reg.climate);
+    el.classList.toggle('danger', danger);
+    el.classList.toggle('hover', this.hover === id);
+    const text = `${danger ? '⚠ ' : ''}${regionName(reg)} · ${n}`;
     if (el.dataset.text !== text) { el.dataset.text = text; el.innerHTML = iconize(text); }
   }
 
@@ -1126,9 +1129,15 @@ export class World3D {
     }
 
     // threat fences and labels for regions
-    for (const h of this.holos.filter((x) => x.region)) { this.scene.remove(h.fence, h.outline); h.fence.geometry.dispose(); }
+    for (const h of this.holos.filter((x) => x.region)) {
+      this.scene.remove(h.fence, h.outline, h.hover);
+      for (const mesh of [h.fence, h.outline, h.hover]) mesh.geometry.dispose();
+      h.mat.dispose();
+      h.outline.material.dispose();
+      h.hover.material.dispose();
+    }
     this.holos = this.holos.filter((x) => !x.region);
-    for (const r of s.regions) this.addHolo(r.climate, regionRect(r), r.id);
+    for (const r of s.regions) this.addHolo(r.climate, regionRect(r), -1, r.id);
     for (const [k, el] of this.labels) if (k.startsWith('r:')) { el.remove(); this.labels.delete(k); }
     for (const r of s.regions) this.addRegionLabel(r);
     this.seenHazards = s.hazards.length ? s.hazards[s.hazards.length - 1].at : 0;
@@ -1138,6 +1147,8 @@ export class World3D {
   private addRegionLabel(r: Region) {
     const el = document.createElement('button');
     el.className = 'sector-label';
+    el.addEventListener('pointerenter', () => (this.hover = r.id));
+    el.addEventListener('pointerleave', () => (this.hover = null));
     el.addEventListener('click', () => { const q = regionRect(r); this.onSectorTap(r.climate, q.x + q.w / 2, q.y + q.h / 2); });
     this.labelLayer.appendChild(el);
     this.labels.set(`r:${r.id}`, el);
