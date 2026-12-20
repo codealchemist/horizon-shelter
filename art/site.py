@@ -124,7 +124,7 @@ def rubble():
         m = at(bx, 2, bz) @ turn(rnd.uniform(0, math.tau))
         p.add(cube, "rust", m @ Rz(0.25) @ B(26, 2.4, 1.6, -6, 0, 0))
         p.add(cube, "rust", m @ T((7, 0, 0)) @ Ry(-0.5) @ B(14, 2.4, 1.6, 7, 0, 0))
-        p.add(cyl(2, 2, 16, 10, caps=False), "metal", at(rnd.uniform(-20, 20), 2, rnd.uniform(-16, 16)) @ turn(rnd.uniform(0, 3)) @ Ry(math.pi / 2 - 0.15))
+        p.add(ring(2, 1.6, 16, 10), "metal", at(rnd.uniform(-20, 20), 2, rnd.uniform(-16, 16)) @ turn(rnd.uniform(0, 3)) @ Ry(math.pi / 2 - 0.15))
         if v == 1:  # a wall stump still standing
             p.add(cube, "concrete", at(-14, 0, -10) @ turn(0.3) @ B(22, 12, 3), bevel=0.4, post=seams(0.4, 0.2, 20))
             p.add(cube, "concrete", at(-14, 0, -10) @ turn(0.3) @ at(6, 12, 0) @ Rz(0.4) @ B(9, 7, 3), bevel=0.4)
