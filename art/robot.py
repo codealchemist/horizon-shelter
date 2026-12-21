@@ -9,8 +9,8 @@
 #   robot_light  beacon and light bar (white = team colour, drawn unlit so it glows)
 # Sidecar robot.parts.json values: hip = hip height, leg_x = sideways offset of each leg.
 #
-# Regenerate: python3 -I art/run_in_blender.py art/robot.py, then `~/dev/blender-mcp-sandbox/pull-glb public/models`
-# (move the old robot.glb away first: pull-glb never overwrites).
+# Regenerate: python3 -I art/run_in_blender.py art/robot.py --pull public/models, which also saves robot.parts.json
+# (move the old robot.glb and robot.parts.json away first: --pull never replaces a file there).
 import math
 
 import bmesh

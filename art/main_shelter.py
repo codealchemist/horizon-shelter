@@ -9,7 +9,7 @@
 # Everything else is one mesh, `shelter_body`, with toon colours per material and ambient occlusion computed here by
 # ray casting and stored per face corner in its colour attribute (the game multiplies it into the material colour).
 #
-# Regenerate: python3 -I art/run_in_blender.py art/main_shelter.py --pull art/out/blender | python3 -I art/save_parts.py art/out/blender
+# Regenerate: python3 -I art/run_in_blender.py art/main_shelter.py --pull art/out/blender (see art/BLENDER_NOTES.md)
 # Runs with lib_blender.py in front (bpy, bmesh, math, Matrix, T/S/R*, export, bake_ao); the local Part, cube, cyl,
 # mat and light below are this script's own (Blender axes), predating the lib.
 

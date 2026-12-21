@@ -20,7 +20,7 @@ ok('a part can be a light and a spinning part at once', p.parts?.parts[0].light 
 ok('values are read', p.parts?.values.height === 30);
 ok('root may be left out (Sculta: the whole scene)', !!parseModelParts({ ...good, root: undefined }, 'test').parts);
 
-const bad = (name: string, raw: unknown, expect: RegExp, required: ('height' | 'tier')[] = []) => {
+const bad = (name: string, raw: unknown, expect: RegExp, required: ('height' | 'tier' | 'hip' | 'leg_x')[] = []) => {
   const r = parseModelParts(raw, 'test', required);
   ok(`${name} is reported (${r.errors[0] ?? 'no error'})`, !r.parts && r.errors.some((e) => expect.test(e) && e.startsWith('test.parts.json: ')));
 };
@@ -38,6 +38,11 @@ bad('a missing node name', { ...good, parts: [{ light: '#ffffff' }] }, /node .* 
 bad('a missing required value', { ...good, values: {} }, /values\.tier is missing/, ['tier']);
 bad('a value that is not a number', { ...good, values: { height: '30' } }, /values\.height is not a number/);
 for (const tier of [0, -14, 1e-9, Number.MIN_VALUE]) bad(`a scaffold tier of ${tier}`, { ...good, values: { tier } }, /values\.tier is .* must be at least 1/, ['tier']);
+for (const k of ['height', 'hip', 'leg_x'] as const) {
+  bad(`a negative ${k}`, { ...good, values: { [k]: -5 } }, new RegExp(`values\\.${k} is -5, must not be negative`));
+  bad(`a required ${k} of 0`, { ...good, values: { [k]: 0 } }, new RegExp(`values\\.${k} is 0, must be above 0`), [k]);
+}
+ok('an optional height of 0 is read (scaffold, rubble)', parseModelParts({ ...good, values: { height: 0 } }, 'test').parts?.values.height === 0);
 ok('the shortest scaffold tier is read', parseModelParts({ ...good, values: { tier: MIN_TIER } }, 'test', ['tier']).parts?.values.tier === MIN_TIER);
 bad('an unknown value', { ...good, values: { roof: 3 } }, /unknown key "roof"/);
 

@@ -64,9 +64,14 @@ export function parseModelParts(raw: unknown, model: string, required: readonly 
     if (!(VALUE_KEYS as readonly string[]).includes(k)) err(`values: unknown key "${k}" (known: ${VALUE_KEYS.join(', ')})`);
     else if (!finite(v)) err(`values.${k} is not a number`);
     else if (k === 'tier' && v < MIN_TIER) err(`values.tier is ${v}, must be at least ${MIN_TIER}`);
+    else if (v < 0) err(`values.${k} is ${v}, must not be negative`);
     else values[k as ValueKey] = v;
   }
-  for (const k of required) if (values[k] === undefined) err(`values.${k} is missing`);
+  // a required value must be above 0; an optional one may be 0 (the scaffold and rubble have height 0)
+  for (const k of required) {
+    if (values[k] === 0) err(`values.${k} is 0, must be above 0`);
+    else if (values[k] === undefined && !(isObj(raw.values) && k in raw.values)) err(`values.${k} is missing`);
+  }
 
   const parts: PartEntry[] = [];
   const seen = new Set<string>();
