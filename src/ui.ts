@@ -30,6 +30,7 @@ type Modal = { kind: 'menu' } | { kind: 'info'; key: InfoKey } | { kind: 'report
 
 export type View = 'overview' | 'map';
 
+const areaAction = (a: Area) => `area:${a.sector}.${a.wing}`;
 /** A phone held upright: the game asks to be turned sideways and pauses. */
 const portraitPhone = matchMedia('(orientation: portrait) and (max-width: 600px) and (pointer: coarse)');
 /** Phones (and small tablets) with a touch screen. */
@@ -162,7 +163,7 @@ export class UI {
     const chips = AREAS.map((a) => {
       const on = cur !== null && areaKey(cur) === areaKey(a);
       const label = t(a.sector === 'perimeter' ? `area.perimeter.${a.wing}` : `area.${a.sector}`);
-      return `<button class="${on ? 'on' : ''} ${risk.has(a.sector) ? 'risk' : ''}" data-act="area:${a.sector}.${a.wing}">${risk.has(a.sector) ? '⚠ ' : ''}${label}</button>`;
+      return `<button class="${on ? 'on' : ''} ${risk.has(a.sector) ? 'risk' : ''}" data-act="${areaAction(a)}">${risk.has(a.sector) ? '⚠ ' : ''}${label}</button>`;
     }).join('');
     return `<button data-act="view:overview" title="${t('view.overview')}">🌍</button><span class="sep"></span>${chips}`;
   }
@@ -340,8 +341,7 @@ export class UI {
       case 'tab': this.setTab(arg as Tab); break;
       case 'view': if (arg === 'map') this.openArea(this.renderer.area ?? { sector: 'center', wing: 0 }); else this.setView('overview'); break;
       case 'area': {
-        const [sec, wing] = arg.split('.');
-        const area = AREAS.find((a) => a.sector === sec && a.wing === +wing);
+        const area = AREAS.find((a) => el.dataset.act === areaAction(a));
         if (area) this.openArea(area);
         break;
       }

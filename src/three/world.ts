@@ -512,6 +512,14 @@ export class World3D {
     }
   }
 
+  private updateHover() {
+    const selected = this.highlight;
+    for (const h of this.holos) {
+      h.hover.visible = this.hover === (h.region ?? h.sector) ||
+        (selected?.sector === h.sector && selected.wing === h.wing && selected.region === h.region);
+    }
+  }
+
   private bindInput() {
     const pick = (e: PointerEvent) => {
       const r = this.canvas.getBoundingClientRect();
@@ -579,11 +587,7 @@ export class World3D {
       if (dt > 0) c.position.x += (c.userData.speed as number) * dt * (1 + this.fxLevel * 2);
       if (c.position.x > 2100) c.position.x = -2100;
     }
-    const selected = this.highlight;
-    for (const h of this.holos) {
-      h.hover.visible = this.hover === (h.region ?? h.sector) ||
-        (selected?.sector === h.sector && selected.wing === h.wing && selected.region === h.region);
-    }
+    this.updateHover();
 
     // camera: a flight between framings, then gentle idle drift + shake
     if (this.flight && dt > 0) {
