@@ -9,7 +9,7 @@ python3 -I art/run_in_blender.py art/my_model.py --pull art/out/blender     # ex
 python3 -I art/run_in_blender.py -v art/buildings.py repair_shop            # ARG = "repair_shop"; -v adds a line per part
 ```
 - `lib_blender.py` goes in front of every script (so no imports needed: `bpy`, `bmesh`, `math`, `Matrix`, `Vector` are there).
-- Output: `OK name: 1,492 tris, 6 parts, 6/6 closed, 106 KB`, then `! part: N open edges, N flat faces` lines.
+- Output: `OK name: 1,492 tris, 6 parts, 6/6 closed, 106 KB`, then `! part: N open edges, N flat faces` lines. `sculta.sh run` prints the same shape.
 - Errors print once, as `ERR my_model.py:42: NameError: ...` with the script's own line.
 - `export(root, "name")` writes `name.glb` in the container (`/home/blender/work/export`); `--pull DIR` copies it out through
   pull-glb's checks. Into `public/models` only when the model should go in the game (an existing file is never replaced there).

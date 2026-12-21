@@ -33,17 +33,17 @@ def mat(name: str, hex_: str):
     return MATS[name]
 
 
-CONCRETE = ("concrete", "#a3a6ab")
-CONCRETE_DARK = ("concrete_dark", "#767b82")
-SEAM = ("seam", "#8c9197")
-METAL = ("metal", "#5d646e")
-METAL_LIGHT = ("metal_light", "#8d949d")
-HAZARD = ("hazard", "#e0b13a")
-HAZARD_DARK = ("hazard_dark", "#2f3136")
-WHITE = ("white", "#e8e4dc")
-DOOR_RECESS = ("door_recess", "#3a3d42")
-WARM = "#ffd36b"
-RED = "#ff4a3d"
+# Colours come from C in lib_blender.py (shared with the Sculta path); the material names are this model's.
+CONCRETE = ("concrete", C["concrete"])
+CONCRETE_DARK = ("concrete_dark", C["concrete_dark"])
+SEAM = ("seam", C["seam"])
+METAL = ("metal", C["metal"])
+METAL_LIGHT = ("metal_light", C["metal_light"])
+HAZARD = ("hazard", C["yellow"])
+HAZARD_DARK = ("hazard_dark", C["hazard_dark"])
+WHITE = ("white", C["white"])
+DOOR_RECESS = ("door_recess", C["dark"])
+RED = RED_LIGHT  # WARM comes from lib_blender.py as it is
 
 class Part:
     """One mesh object built from many pieces, each with its own material."""

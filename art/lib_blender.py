@@ -65,7 +65,8 @@ def material(name, hex_):
     return m
 
 
-# The game's palette (src/three/models.ts PAL), plus a few shades for detail.
+# The game's palette (src/three/models.ts PAL), plus a few shades for detail. art/sculta/palette.py reads C and the
+# light colours below (with _lin) to make the Sculta palette, so keep them plain literals.
 C = dict(
     concrete="#a3a6ab", concrete_dark="#767b82", seam="#8c9197", metal="#5d646e", metal_light="#8d949d",
     rust="#9a5b3a", roof_blue="#3f6e9e", roof_red="#a5473a", red="#b8433a", yellow="#e0b13a", white="#e8e4dc",
