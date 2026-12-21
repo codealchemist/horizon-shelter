@@ -35,6 +35,7 @@ def build_robot_part(part):
     for face in mesh.polygons:
         for index in face.loop_indices:
             col.data[index].color = colors[face.material_index]
+        face.material_index = 0  # the only slot left after clear() below
     mesh.color_attributes.active_color = col
     mesh.materials.clear()
     mesh.materials.append(material("tinted", "#ffffff"))

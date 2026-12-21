@@ -48,6 +48,9 @@ SIGN = ("sign", "#e0b42a")
 
 class Prop(Part):
     def add(self, make, mat, matrix, jitter=0.0):
+        # Jitter runs as Part.add's post step, after its cleanup and bevel. It draws 3 random numbers per
+        # point, so random.seed(7) stays repeatable only while nothing before it changes the point count
+        # or draws random numbers itself.
         def scatter(bm):
             for v in bm.verts:
                 v.co += Vector([random.uniform(-jitter, jitter) for _ in range(3)])
