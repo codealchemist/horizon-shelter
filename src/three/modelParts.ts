@@ -18,21 +18,36 @@ function meshesOf(o: THREE.Object3D): THREE.Mesh[] {
 const materialsOf = (m: THREE.Mesh) => (Array.isArray(m.material) ? m.material : [m.material]);
 
 /**
- * Checks a sidecar against a loaded model (its root node): every entry must name exactly one node, a light must have
- * a mesh. Warnings: meshes with a `light_…` material that no light entry covers (a light the sidecar forgot).
+ * Checks a sidecar against a loaded model (the file's whole scene) and finds its root node. The root and every entry
+ * must name exactly one node, and a light must have a mesh. Names are compared as the file has them (GLTFLoader keeps
+ * them in `userData.name`), because the loader renames a second "radar" to "radar_1", which would hide the duplicate.
+ * Warnings: meshes with a `light_…` material that no light entry covers (a light the sidecar forgot).
  */
-export function checkModelParts(root: THREE.Object3D, parts: ModelParts): { errors: string[]; warnings: string[] } {
+export function checkModelParts(scene: THREE.Object3D, parts: ModelParts): { root?: THREE.Object3D; errors: string[]; warnings: string[] } {
   const file = `${parts.model}.parts.json`;
   const errors: string[] = [], warnings: string[] = [];
-  const byName = new Map<string, number>();
-  root.traverse((o) => byName.set(o.name, (byName.get(o.name) ?? 0) + 1));
+  const byName = new Map<string, THREE.Object3D[]>();
+  scene.traverse((o) => {
+    const name = o.userData.name;
+    if (typeof name === 'string') byName.set(name, [...(byName.get(name) ?? []), o]);
+  });
+  /** The one node with this name in the file, if the game's lookup by name (`resolveParts`) finds that same node. */
+  const find = (name: string, within: THREE.Object3D, what: string) => {
+    const nodes = byName.get(name) ?? [];
+    if (nodes.length > 1) errors.push(`${file}: ${nodes.length} nodes are named "${name}"; names must be unique`);
+    else if (!nodes.length) errors.push(`${file}: no ${what} named "${name}" in the model`);
+    else if (scene.getObjectByName(name) !== nodes[0]) errors.push(`${file}: another part of the model also uses the name "${name}"; names must be unique`);
+    else if (within.getObjectByName(name) !== nodes[0]) errors.push(`${file}: "${name}" is outside the root node "${parts.root}"`);
+    else return nodes[0];
+    return undefined;
+  };
+  const root = parts.root ? find(parts.root, scene, 'root node') : scene;
+  if (!root) return { errors, warnings };
   const lit = new Set<THREE.Object3D>();
   for (const e of parts.parts) {
-    const n = byName.get(e.node) ?? 0;
-    if (n === 0) { errors.push(`${file}: no node named "${e.node}" in the model`); continue; }
-    if (n > 1) { errors.push(`${file}: ${n} nodes are named "${e.node}"; names must be unique`); continue; }
-    if (e.light) {
-      const meshes = meshesOf(root.getObjectByName(e.node)!);
+    const node = find(e.node, root, 'node');
+    if (node && e.light) {
+      const meshes = meshesOf(node);
       if (!meshes.length) errors.push(`${file}: light "${e.node}" has no mesh`);
       meshes.forEach((m) => lit.add(m));
     }
@@ -43,7 +58,7 @@ export function checkModelParts(root: THREE.Object3D, parts: ModelParts): { erro
       warnings.push(`${file}: "${m.name}" has a light_ material but no light entry`);
     }
   });
-  return { errors, warnings };
+  return { root, errors, warnings };
 }
 
 export interface ResolvedParts {
@@ -86,10 +101,8 @@ export async function loadModelWithParts(
   ]);
   const { parts, errors } = parseModelParts(raw, model, required);
   if (!parts) throw new Error(errors.join('\n'));
-  const root = parts.root ? gltf.scene.getObjectByName(parts.root) : gltf.scene;
-  if (!root) throw new Error(`${model}.parts.json: no root node "${parts.root}" in ${model}.glb`);
-  const check = checkModelParts(root, parts);
-  if (check.errors.length) throw new Error(check.errors.join('\n'));
+  const { root, ...check } = checkModelParts(gltf.scene, parts);
+  if (!root || check.errors.length) throw new Error(check.errors.join('\n'));
   if (check.warnings.length) console.warn(check.warnings.join('\n'));
   root.removeFromParent();
   root.position.set(0, 0, 0);

@@ -448,6 +448,9 @@ export function makeModel(type: BuildingType): Model {
   return m;
 }
 
+/** Most scaffold tiers ever stacked, whatever the model says (the sidecar's own limit is MIN_TIER, partsFormat.ts). */
+const MAX_TIERS = 100;
+
 /** Wooden scaffolding shown around buildings under construction or repair. */
 export function makeScaffold(h: number): THREE.Group {
   const t = pieceTemplates.get('scaffold');
@@ -455,7 +458,7 @@ export function makeScaffold(h: number): THREE.Group {
   if (t && tier && top) {
     // stack whole tiers, stretched a little so the top lands at h
     const tierH = t.parts.values.tier!;  // required when the scaffold loads (buildingModels.ts)
-    const n = Math.max(1, Math.round(h / tierH));
+    const n = Math.min(MAX_TIERS, Math.max(1, Math.round(h / tierH)));
     const k = h / (n * tierH);
     const g = new THREE.Group();
     for (let i = 0; i < n; i++) {

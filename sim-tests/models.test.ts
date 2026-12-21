@@ -3,7 +3,7 @@
 import { ok } from './setup.ts';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 
-const { parseModelParts } = await import('../src/three/partsFormat.ts');
+const { MIN_TIER, parseModelParts } = await import('../src/three/partsFormat.ts');
 const { BUILDING_TYPES } = await import('../src/config.ts');
 
 const MODELS = new URL('../public/models/', import.meta.url);
@@ -37,6 +37,8 @@ bad('a node name three.js would change', { ...good, parts: [{ node: 'light_1.001
 bad('a missing node name', { ...good, parts: [{ light: '#ffffff' }] }, /node .* is missing/);
 bad('a missing required value', { ...good, values: {} }, /values\.tier is missing/, ['tier']);
 bad('a value that is not a number', { ...good, values: { height: '30' } }, /values\.height is not a number/);
+for (const tier of [0, -14, 1e-9, Number.MIN_VALUE]) bad(`a scaffold tier of ${tier}`, { ...good, values: { tier } }, /values\.tier is .* must be at least 1/, ['tier']);
+ok('the shortest scaffold tier is read', parseModelParts({ ...good, values: { tier: MIN_TIER } }, 'test', ['tier']).parts?.values.tier === MIN_TIER);
 bad('an unknown value', { ...good, values: { roof: 3 } }, /unknown key "roof"/);
 
 // ── every shipped model with its sidecar ────────────────────────────────────
@@ -105,7 +107,7 @@ for (const f of readdirSync(SCULTA).filter((f) => f.endsWith('.parts.json'))) {
 // ── the game's loader path: three.js reads the model, the sidecar finds the parts ──
 const THREE = await import('three');
 const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
-const { checkModelParts, resolveParts } = await import('../src/three/modelParts.ts');
+const { checkModelParts, loadModelWithParts, resolveParts } = await import('../src/three/modelParts.ts');
 const load = (m: string) => {
   const b = readFileSync(new URL(`${m}.glb`, MODELS));
   return new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), '');
@@ -113,9 +115,8 @@ const load = (m: string) => {
 for (const m of ['main_shelter', 'detection', 'repair_shop', 'drone']) {
   const gltf = await load(m);
   const parts = side(m);
-  const root = parts.root ? gltf.scene.getObjectByName(parts.root)! : gltf.scene;
-  const check = checkModelParts(root, parts);
-  const copy = root.clone(true);
+  const check = checkModelParts(gltf.scene, parts);
+  const copy = (check.root ?? gltf.scene).clone(true);
   const got = resolveParts(copy, parts);
   const lights = parts.parts.filter((e) => e.light).length, spins = parts.parts.filter((e) => e.spin).length;
   ok(`${m} in three.js: every part found in a copy (${got.lights.length}/${lights} lights, ${got.spin.length}/${spins} spinning${check.errors.length + check.warnings.length ? '; ' + [...check.errors, ...check.warnings].join('; ') : ''})`,
@@ -129,4 +130,51 @@ for (const m of ['main_shelter', 'detection', 'repair_shop', 'drone']) {
   const both = { ...parts, parts: parts.parts.map((e) => (e.node === 'light_3' ? { ...e, spin: { axis: 'y' as const, speed: 2 } } : e)) };
   const got = resolveParts(gltf.scene.getObjectByName(parts.root!)!, both);
   ok('a spinning light is both lit and turning', got.lights.some((l) => l.mesh.name === 'light_3') && got.spin.some((s) => s.obj.name === 'light_3'));
+}
+
+// names used twice in the file: GLTFLoader renames the second one, so the check must go by the file's own names
+/** A .glb with only nodes (no meshes), as an ArrayBuffer. */
+function nodesGlb(nodes: { name: string; children?: number[] }[], top: number[]) {
+  const text = JSON.stringify({ asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: top }], nodes });
+  const json = new TextEncoder().encode(text.padEnd(Math.ceil(text.length / 4) * 4));
+  const out = new Uint8Array(20 + json.length), head = new DataView(out.buffer);
+  [0x46546c67, 2, out.length, json.length, 0x4e4f534a].forEach((v, i) => head.setUint32(i * 4, v, true));
+  out.set(json, 20);
+  return out.buffer;
+}
+const spin = { axis: 'y', speed: 1 };
+/** Loads a nodes-only model the way the game does; returns the error text, or '' when it loads. */
+async function loadNodes(nodes: { name: string; children?: number[] }[], top: number[], sidecar: object) {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ format: 1, model: 'test', ...sidecar });
+  try {
+    await loadModelWithParts({ loadAsync: () => new GLTFLoader().parseAsync(nodesGlb(nodes, top), '') }, 'test', [], 'models/');
+    return '';
+  } catch (e) { return (e as Error).message; } finally { globalThis.fetch = realFetch; }
+}
+const twoRadars = [{ name: 'root', children: [1, 2] }, { name: 'radar' }, { name: 'radar' }];
+{
+  const { scene } = await new GLTFLoader().parseAsync(nodesGlb(twoRadars, [0]), '');
+  ok('three.js renames a duplicate node (what the check has to see through)', !!scene.getObjectByName('radar') && !!scene.getObjectByName('radar_1'));
+}
+const reported = (name: string, msg: string, expect: RegExp) => ok(`${name} (${msg || 'no error'})`, expect.test(msg));
+reported('unique names load', await loadNodes([{ name: 'root', children: [1] }, { name: 'radar' }], [0], { root: 'root', parts: [{ node: 'radar', spin }] }), /^$/);
+reported('a duplicate node name is reported', await loadNodes(twoRadars, [0], { root: 'root', parts: [{ node: 'radar', spin }] }), /2 nodes are named "radar"/);
+reported('a name three.js made up is not a node', await loadNodes(twoRadars, [0], { root: 'root', parts: [{ node: 'radar_1', spin }] }), /no node named "radar_1"/);
+reported('a name taken by a renamed duplicate is reported', await loadNodes([...twoRadars, { name: 'radar_1' }], [0, 3], { parts: [{ node: 'radar_1', spin }] }), /also uses the name "radar_1"/);
+reported('a duplicate root name is reported', await loadNodes([{ name: 'root' }, { name: 'root' }], [0, 1], { root: 'root', parts: [] }), /2 nodes are named "root"/);
+reported('a part outside the root is reported', await loadNodes([{ name: 'root' }, { name: 'radar' }], [0, 1], { root: 'root', parts: [{ node: 'radar', spin }] }), /"radar" is outside the root/);
+
+// ── scaffold tiers: a bad tier must never stack without end ─────────────────
+{
+  const { makeScaffold, setPieceTemplate } = await import('../src/three/models.ts');
+  const { scene } = await load('scaffold');
+  const parts = side('scaffold');
+  const root = checkModelParts(scene, parts).root!;
+  const tiers = (tier: number) => {
+    setPieceTemplate('scaffold', root, { ...parts, values: { ...parts.values, tier } });
+    return makeScaffold(80).children.length - 1;  // the last child is the top rail
+  };
+  ok(`an 80-high scaffold stacks the shipped tiers (${tiers(14)})`, tiers(14) === 6);
+  ok(`tiny or zero tiers stop at a limit (${tiers(1e-9)}, ${tiers(0)})`, tiers(1e-9) === 100 && tiers(0) === 100);
 }

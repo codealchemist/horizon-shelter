@@ -15,6 +15,8 @@ export type Axis = 'x' | 'y' | 'z';
 /** Model values: roof height (buildings, vehicles), height of one scaffold tier, robot hip height and leg offset. */
 export const VALUE_KEYS = ['height', 'tier', 'hip', 'leg_x'] as const;
 export type ValueKey = typeof VALUE_KEYS[number];
+/** Shortest scaffold tier: the game stacks tiers up to a building's height, so zero or a tiny one would never end. */
+export const MIN_TIER = 1;
 
 export interface PartEntry {
   node: string;
@@ -61,6 +63,7 @@ export function parseModelParts(raw: unknown, model: string, required: readonly 
   else for (const [k, v] of Object.entries(raw.values ?? {})) {
     if (!(VALUE_KEYS as readonly string[]).includes(k)) err(`values: unknown key "${k}" (known: ${VALUE_KEYS.join(', ')})`);
     else if (!finite(v)) err(`values.${k} is not a number`);
+    else if (k === 'tier' && v < MIN_TIER) err(`values.tier is ${v}, must be at least ${MIN_TIER}`);
     else values[k as ValueKey] = v;
   }
   for (const k of required) if (values[k] === undefined) err(`values.${k} is missing`);
