@@ -341,7 +341,8 @@ export class UI {
       case 'view': if (arg === 'map') this.openArea(this.renderer.area ?? { sector: 'center', wing: 0 }); else this.setView('overview'); break;
       case 'area': {
         const [sec, wing] = arg.split('.');
-        this.openArea({ sector: sec as SectorId, wing: +wing });
+        const area = AREAS.find((a) => a.sector === sec && a.wing === +wing);
+        if (area) this.openArea(area);
         break;
       }
       case 'claim':

@@ -1088,6 +1088,7 @@ export class World3D {
     this.landKey = key;
     this.land = landBounds(s);
     if (!s.regions.some((r) => r.id === this.focusId)) this.focusId = 'home';
+    this.hover = null; // region ids restart at r1 in each game, so an old id could match a new region
     if (!first || s.regions.length) {
       this.scene.remove(this.terrain);
       this.terrain.geometry.dispose();
