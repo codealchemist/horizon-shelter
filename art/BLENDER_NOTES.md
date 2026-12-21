@@ -7,6 +7,7 @@ Read this before writing or changing a model script in `art/`. Everything here w
 python3 -I art/run_in_blender.py --check art/my_model.py                   # build + check only: one line, then problems
 python3 -I art/run_in_blender.py art/my_model.py --pull art/out/blender     # export and copy the .glb out (replaced under art/out)
 python3 -I art/run_in_blender.py -v art/buildings.py repair_shop            # ARG = "repair_shop"; -v adds a line per part
+python3 -I art/compare_glb.py OLD.glb NEW.glb                               # after a refactor: same nodes, materials, triangles?
 ```
 - `lib_blender.py` goes in front of every script (so no imports needed: `bpy`, `bmesh`, `math`, `Matrix`, `Vector` are there).
 - Output: `OK name: 1,492 tris, 6 parts, 6/6 closed, 106 KB`, then `! part: N open edges, N flat faces` lines. `sculta.sh run` prints the same shape.
