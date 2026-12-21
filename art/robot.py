@@ -9,8 +9,8 @@
 #   robot_light  beacon and light bar (white = team colour, drawn unlit so it glows)
 # Root `robot` extras: hip = hip height, leg_x = sideways offset of each leg.
 #
-# Regenerate: python3 -I art/run_in_blender.py art/robot.py, then `~/dev/blender-mcp-sandbox/pull-glb public/models`
-# (move the old robot.glb away first: pull-glb never overwrites).
+# Regenerate: python3 -I art/run_in_blender.py art/robot.py --pull art/out/blender (see art/BLENDER_NOTES.md);
+# --pull public/models only to put it in the game (move the old robot.glb away first: it is never replaced).
 
 clear_scene()
 

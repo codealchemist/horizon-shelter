@@ -32,6 +32,7 @@ Models can be built two ways, so we can pick a tool per model and compare the ou
   python3 -I art/run_in_blender.py --check art/main_shelter.py                  # check only: one summary line, then problems
   python3 -I art/run_in_blender.py art/main_shelter.py --pull art/out/blender    # export and copy the .glb out (checked by pull-glb)
   python3 -I art/run_in_blender.py -v art/buildings.py repair_shop               # one building; -v adds a line per part
+  python3 -I art/compare_glb.py OLD.glb NEW.glb                                  # same model? nodes, materials, triangles
   ```
   Errors name the script's own line. `--pull public/models` never replaces a file there: move the old model away first.
 * **Sculta:** `.sculta` scripts in `art/sculta/models/`, run by `art/sculta/sculta.sh` in a Docker container. The image is a ~4 MB static CLI built from source at a pinned, reviewed commit (v0.4.7, `art/sculta/Dockerfile`). Runs get no network, no host folders and no capabilities. The script goes in on stdin; only the output files named on the command line come out, after a check of type and size.
@@ -87,7 +88,7 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/scatter.ts` | Where scenery props go (seeded; clear of plots, river and cliffs; junk near the town, plants by the river; ground cover and set pieces by feature on new land); plain math, tested in `sim-tests/scenery.test.ts` |
 | `src/three/scenery.ts` | Loads the scenery kit (`public/models/scenery.glb`) and draws the scattered props, one instanced batch per part |
 | `src/three/crowd.ts` | Robots in the 3D world as instanced batches: the Blender walking utility robot (`public/models/robot.glb`; body, two swinging legs, visor head with paint by id, beacon in the team colour that goes dark when flat or damaged; chassis = status colour), capsules until it loads |
-| `art/robot.py` | Blender script for the walking utility robot; tint-able parts are white in its vertex colours |
+| `art/robot.py` | Blender script for the walking utility robot; its vertex colours hold the part palette, with tint-able parts white |
 | `art/run_in_blender.py` | Runs a script from `art/` in the sandboxed Blender, with `art/lib_blender.py` (shared modelling helpers, ambient occlusion, export with a closed-mesh check) in front; `--check`, `-v`, `--pull DIR`; `art/BLENDER_NOTES.md` is the guide to both |
 | `art/buildings.py` | Blender script for the eleven other buildings (Charging bay, Repair facility, Drone landing area and Robot factory included), each a port of its code-built model with more detail; pass a type to build one |
 | `art/vehicles.py` | Blender script for the cargo drone (six rotors, cargo pod) and the bot allies' drones (rotors turn; parts with the material `team` take each drone's colour) |
@@ -95,6 +96,7 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `art/main_shelter.py` | Blender script for the Main Shelter (panelled dome, blast door, mast, radar), with ambient occlusion computed by ray casting into its vertex colours |
 | `art/make_icons.py` | Draws the app icons (a shelter dome at dusk) and renders the PNGs with headless Chrome into `public/icons/` |
 | `art/sculta/` | Sculta path: `Dockerfile` (pinned build), `sculta.sh` (isolated runs, compact report via `report.py`), `lib.sculta` (shared helpers), `NOTES.md` (conventions, pitfalls), `compare/` (side-by-side viewer and GLB stats), `models/*.sculta` (`main_shelter` port; `cargo` test crate) |
-| `art/scenery_kit.py` | Blender script that builds the scenery kit; run it in the sandboxed Blender MCP, then copy the export with `pull-glb` into `public/models/` |
+| `art/scenery_kit.py` | Blender script that builds the scenery kit (props the game scatters, ground shading in their vertex colours) |
+| `art/compare_glb.py` | Compares two exported GLBs (nodes, extras, materials, and per-mesh triangles by unordered corners: position, normal, vertex colour); exits 1 on any node or geometry difference |
 
 `window.hs.state` exposes the live state in the browser console. `await hs.dev.setup({ wave: 6, players: 3, phase: 'alert' })` starts a game and fast-forwards it with the bots playing; `hs.dev.run(seconds)` advances it.

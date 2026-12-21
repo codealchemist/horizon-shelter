@@ -8,8 +8,8 @@
 # Every vertex gets a colour that darkens towards the ground: cheap ambient occlusion that the game multiplies
 # with the material colour, so props sit in the terrain instead of floating on it.
 #
-# Regenerate: run this in the sandbox, then `./pull-glb ~/dev/horizon-shelter/public/models`
-# (move the old scenery.glb away first: pull-glb never overwrites).
+# Regenerate: python3 -I art/run_in_blender.py art/scenery_kit.py --pull art/out/blender (see art/BLENDER_NOTES.md);
+# --pull public/models only to put it in the game (move the old scenery.glb away first: it is never replaced).
 import random
 
 clear_scene()
