@@ -47,7 +47,7 @@ print(export(root, "water_tower"))       # export(None, name) for a kit of loose
 |---|---|
 | `Part(name).add(make, mat, matrix, bevel=0, post=None)` | Adds one piece; pieces are joined (not unioned) into one mesh per part. `post=seams()` insets big faces into panel lines (`seam` material). |
 | `.build(parent, location=Vector(), **props)` | Makes the object; props become glTF extras. |
-| `cube`, `cyl(rb, rt, h, seg=8)`, `ring(r_out, r_in, h, seg=16)`, `taper_box(bw, bd, tw, td, h)`, `prism(yz_points, length)`, `torus(R, r)`, `sphere_cap(r)` | Shape makers. `cyl(r, 0, h)` gives a proper pointed cone. |
+| `cube`, `cyl(rb, rt, h, seg=8)`, `ring(r_out, r_in, h, seg=16)`, `taper_box(bw, bd, tw, td, h)`, `prism(yz_points, length)`, `torus(R, r)`, `sphere_cap(r, fill=False)` | Shape makers. `sphere_cap` is open at the bottom: `fill=True` closes it; a dish seen from behind needs `bmesh.ops.solidify`. `cyl(r, 0, h)` gives a proper pointed cone. |
 | `strut(part, mat, p0, p1, w, h=None, bevel=0)` | Box beam between two game points. |
 | `along(a, b)` | `(matrix, length)` standing a shape built along +Z from Blender point `a` to `b` (for round beams: `cyl(r, r, length)`). |
 | `lattice(part, h, rb, rt, mat, x, y, z, levels=4)` | Four-legged braced tower (frustum). |

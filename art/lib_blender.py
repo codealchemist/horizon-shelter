@@ -103,12 +103,16 @@ def ring(r_out, r_in, h, seg=16):
     return f
 
 
-def sphere_cap(r, frac=0.5, useg=12, vseg=8):
-    """Upper part of a sphere down to height r*(1-2*frac)... frac=0.5 is a hemisphere."""
+def sphere_cap(r, frac=0.5, useg=12, vseg=8, fill=False):
+    """Upper part of a sphere down to height r*(1-2*frac)... frac=0.5 is a hemisphere.
+    Open at the bottom unless fill=True (a flat floor closes it). A dish seen from behind needs a back: solidify it."""
     def f(bm):
         bmesh.ops.create_uvsphere(bm, u_segments=useg, v_segments=vseg, radius=r)
         cut = r * (1 - 2 * frac)
         bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < cut - 0.01], context="VERTS")
+        if fill:
+            bmesh.ops.holes_fill(bm, edges=bm.edges, sides=0)
+            bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     return f
 
 
