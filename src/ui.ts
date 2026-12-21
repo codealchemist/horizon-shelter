@@ -3,12 +3,12 @@ import { getLang, Lang, setLang, t } from './i18n';
 import { ic, iconize } from './icons';
 import { Install } from './install';
 import { assignJob, backToWork, orderCharge, releasePerson, sendForService, serviceWorn, setUntilFlat, shelterCounts, unassignJob } from './people';
-import { Area, areaKey, areaList, areaRect, inRect, Renderer } from './render';
+import { Area, areaKey, AREAS, areaRect, inRect, Renderer } from './render';
 import { regionRect } from './regions';
 import { shareReport } from './report';
 import { AUTOSAVE, deleteSlot, exportGame, importGame, loadSlot, saveSlot, slotInfo, SLOTS } from './save';
 import {
-  activeEvents, build, claimLand, collapse, demolish, regionName, energy, forecast, regroup, repair, setCover, skipPhase, startResearch, startWave, triggerManual,
+  activeEvents, build, claimLand, collapse, demolish, energy, forecast, regroup, repair, setCover, skipPhase, startResearch, startWave, triggerManual,
   warningLevel,
 } from './sim';
 import { addPerson, buildingAtPlot, clock, flat, fmtClock, GameState, idleWorkers, lowBattery, materialCap, plotOf, snapshot, coverSectors } from './state';
@@ -30,6 +30,7 @@ type Modal = { kind: 'menu' } | { kind: 'info'; key: InfoKey } | { kind: 'report
 
 export type View = 'overview' | 'map';
 
+const areaAction = (a: Area) => `area:${a.sector}.${a.wing}`;
 /** A phone held upright: the game asks to be turned sideways and pauses. */
 const portraitPhone = matchMedia('(orientation: portrait) and (max-width: 600px) and (pointer: coarse)');
 /** Phones (and small tablets) with a touch screen. */
@@ -159,11 +160,10 @@ export class UI {
     const fc = forecast(s);
     const risk = new Set([...(fc.revealed && !s.wave.impactEnded ? fc.riskSectors : []), ...activeEvents(s).flatMap((e) => DISASTER_DEFS[e].sectors)]);
     const cur = this.renderer.area;
-    const chips = areaList().map((a) => {
+    const chips = AREAS.map((a) => {
       const on = cur !== null && areaKey(cur) === areaKey(a);
-      const reg = a.region ? this.getState().regions.find((r) => r.id === a.region) : undefined;
-      const label = reg ? regionName(reg) : t(a.sector === 'perimeter' ? `area.perimeter.${a.wing}` : `area.${a.sector}`);
-      return `<button class="${on ? 'on' : ''} ${risk.has(a.sector) ? 'risk' : ''}" data-act="area:${a.region ? `region.${a.region}` : `${a.sector}.${a.wing}`}">${risk.has(a.sector) ? '⚠ ' : ''}${label}</button>`;
+      const label = t(a.sector === 'perimeter' ? `area.perimeter.${a.wing}` : `area.${a.sector}`);
+      return `<button class="${on ? 'on' : ''} ${risk.has(a.sector) ? 'risk' : ''}" data-act="${areaAction(a)}">${risk.has(a.sector) ? '⚠ ' : ''}${label}</button>`;
     }).join('');
     return `<button data-act="view:overview" title="${t('view.overview')}">🌍</button><span class="sep"></span>${chips}`;
   }
@@ -341,10 +341,8 @@ export class UI {
       case 'tab': this.setTab(arg as Tab); break;
       case 'view': if (arg === 'map') this.openArea(this.renderer.area ?? { sector: 'center', wing: 0 }); else this.setView('overview'); break;
       case 'area': {
-        const [sec, wing] = arg.split('.');
-        const reg = sec === 'region' ? s.regions.find((r) => r.id === wing) : undefined;
-        if (reg) this.openArea({ sector: reg.climate, wing: -1, region: reg.id });
-        else if (sec !== 'region') this.openArea({ sector: sec as SectorId, wing: +wing });
+        const area = AREAS.find((a) => el.dataset.act === areaAction(a));
+        if (area) this.openArea(area);
         break;
       }
       case 'claim':
