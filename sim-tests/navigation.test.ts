@@ -1,0 +1,66 @@
+import type { Area } from '../src/render';
+import { ok } from './setup.ts';
+import { createServer } from 'vite';
+import { PerspectiveCamera } from 'three';
+
+// Load the UI's raw SVG imports through Vite. Skip the DOM and WebGL constructors.
+const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+try {
+  (globalThis as any).matchMedia = () => ({ matches: false });
+  const { UI } = await server.ssrLoadModule('/src/ui.ts');
+  const { World3D } = await server.ssrLoadModule('/src/three/world.ts');
+  const { OX, OZ } = await server.ssrLoadModule('/src/three/terrain.ts');
+  const { createState, applyRegions } = await server.ssrLoadModule('/src/state.ts');
+  const { generateRegion, regionRect } = await server.ssrLoadModule('/src/regions.ts');
+  const state = createState(1);
+  const claims = [1, 2].map(n => generateRegion(n, n - 1, -1, n));
+  state.regions = claims;
+  applyRegions(state);
+
+  const camera = new PerspectiveCamera();
+  const canvas = Object.assign(new EventTarget(), {
+    style: {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 400 }),
+  });
+  const areas = [{ sector: 'north_ridge', wing: 0 },
+    ...claims.map(r => ({ sector: r.climate, wing: -1, region: r.id }))];
+  const holos = areas.map(area => ({ ...area, hover: { visible: false } }));
+  const world = Object.assign(Object.create(World3D.prototype), { camera, canvas, holos });
+  world.bindInput();
+  const outlined = () => holos.filter(h => h.hover.visible);
+  for (const [i, claim] of claims.entries()) {
+    // Aim the center ray straight down at each claim.
+    const rect = regionRect(claim);
+    camera.position.set(rect.x + rect.w / 2 - OX, 500, rect.y + rect.h / 2 - OZ);
+    camera.rotation.x = -Math.PI / 2;
+    camera.updateMatrixWorld();
+    canvas.dispatchEvent(Object.assign(new Event('pointermove'), { pointerType: 'mouse', clientX: 400, clientY: 200 }));
+    ok(`terrain pick identifies ${claim.id}`, world.hover === claim.id);
+    world.updateHover();
+    ok(`only ${claim.id} outlined on hover`, outlined().length === 1 && holos[i + 1].hover.visible);
+  }
+  canvas.dispatchEvent(new Event('pointerleave'));
+  world.highlight = areas[1];
+  world.updateHover();
+  ok('preview isolates the selected claim', outlined().length === 1 && holos[1].hover.visible);
+
+  const opened: Area[] = [];
+  const ui = Object.assign(Object.create(UI.prototype), {
+    view: 'map', renderer: { area: areas[1] }, getState: () => state,
+    openArea: (area: Area) => opened.push(area),
+  });
+  const html: string = ui.viewbar(state);
+  const actions = Array.from(html.matchAll(/data-act="([^"]+)"/g), m => m[1]);
+  ok('claimed map shows globe and five starting areas', actions.join(' ') ===
+    'view:overview area:north_ridge.0 area:perimeter.0 area:center.0 area:perimeter.1 area:lowlands.0');
+  const click = (act: string) => ui.onClick({ target: { closest: () => ({ dataset: { act } }) } });
+  for (const arg of ['', ':region.r1', ':unknown.0', ':center.', ':center.1', ':center.0.extra', ':center.0:extra']) {
+    click('area' + arg);
+  }
+  ok('invalid area actions are ignored', opened.length === 0);
+  click('area:perimeter.1');
+  ok('valid east perimeter action opens its wing', opened.length === 1 && opened[0].sector === 'perimeter' && opened[0].wing === 1);
+} finally {
+  delete (globalThis as any).matchMedia;
+  await server.close();
+}
