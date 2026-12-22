@@ -5,6 +5,7 @@
 # Coordinates: the helpers take three.js-style positions as the game's code-built models use them
 # (x right, y up, z toward the camera), so models port one to one. Blender is Z up with the front at -Y:
 # three (x, y, z) = Blender (x, -z, y). glTF export turns it back.
+from collections import Counter
 import contextlib
 import io
 import json
@@ -16,6 +17,7 @@ import bpy
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
+EXPORTED = []
 EXPORT_DIR = "/home/blender/work/export"
 CHECK = globals().get("CHECK", False)  # set by run_in_blender.py (--check, -v)
 VERBOSE = globals().get("VERBOSE", False)
@@ -406,12 +408,11 @@ def _report(root, type_, kb):
     meshes = sorted((ob for ob in obs if ob.type == "MESH"), key=lambda o: o.name)
     lines, tris_all, closed = [], 0, 0
     for ob in meshes:
-        bm = bmesh.new()
-        bm.from_mesh(ob.data)
-        tris = sum(len(f.verts) - 2 for f in bm.faces)
-        open_e = sum(1 for e in bm.edges if not e.is_manifold)
-        flat = sum(1 for f in bm.faces if f.calc_area() < 1e-6)
-        bm.free()
+        mesh = ob.data
+        tris = sum(f.loop_total - 2 for f in mesh.polygons)
+        uses = Counter(key for f in mesh.polygons for key in f.edge_keys)
+        open_e = sum(uses[e.key] != 2 for e in mesh.edges)
+        flat = sum(f.area < 1e-6 for f in mesh.polygons)
         tris_all += tris
         closed += open_e == 0
         d = ob.dimensions  # Blender x, y, z = three w, d, h
@@ -452,4 +453,6 @@ def export(root, type_):
             filepath=out, export_format="GLB", export_apply=True, export_yup=True, export_extras=False,
             export_vertex_color="ACTIVE", export_normals=True, export_materials="EXPORT",
         )
-    return _report(root, type_, os.path.getsize(out) // 1024) + parts
+    report = _report(root, type_, os.path.getsize(out) // 1024) + parts
+    EXPORTED.append(type_)
+    return report

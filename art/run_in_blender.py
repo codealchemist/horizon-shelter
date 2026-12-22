@@ -6,9 +6,7 @@ art/lib_blender.py goes in front of the script, so scripts use its helpers direc
 
   --check     build and check only; export nothing
   -v          add one line per part (triangles, size, materials)
-  --pull DIR  copy the exported models out of the container (checked by pull-glb) into DIR, each with its parts
-              sidecar (<name>.parts.json, see art/save_parts.py). Under art/out a model is replaced; anywhere else
-              (public/models) an existing file is left alone: move it away first.
+  --pull DIR  copy this run's models and parts sidecars into DIR (see README "3D models: two tools")
   ARG         passed to the script as the variable ARG (buildings.py: one building type to build)
 
 Prints one line per model (`OK name: triangles, parts, closed meshes, size, time`), then problems only.
@@ -17,7 +15,7 @@ An error names the script's own line (or lib_blender.py's), not the line in the 
 import argparse
 import json
 import re
-import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -34,17 +32,32 @@ ap.add_argument("-v", dest="verbose", action="store_true")
 ap.add_argument("--check", action="store_true")
 ap.add_argument("--pull", type=Path)
 opt = ap.parse_args()
-script_path, pull = opt.script, opt.pull and opt.pull.resolve()
+script_path, pull = opt.script, opt.pull.resolve() if opt.pull and not opt.check else None
 
 # Each file is compiled under its own name, so tracebacks and syntax errors name the right file and line.
 code = (f"ARG, CHECK, VERBOSE = {opt.arg!r}, {opt.check!r}, {opt.verbose!r}\n"
         f"exec(compile({(here / 'lib_blender.py').read_text()!r}, 'lib_blender.py', 'exec'), globals())\n"
         f"exec(compile({script_path.read_text()!r}, {script_path.name!r}, 'exec'), globals())\n")
 
+if pull:
+    code += 'print("exports " + json.dumps(EXPORTED))\n'
+
 
 p = subprocess.Popen(["docker", "exec", "-i", "blender-mcp", "/opt/mcp/bin/blender-mcp"],
                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
 n = 0
+
+
+def validate_glb(src):
+    if src.is_symlink() or not src.is_file() or not 20 <= src.stat().st_size <= 64 * 1024 * 1024:
+        raise SystemExit(f"--pull: invalid file {src.name}")
+    data = src.read_bytes()
+    magic, version, size, length, kind = struct.unpack_from("<4sIII4s", data)
+    if (magic, version, size, kind) != (b"glTF", 2, len(data), b"JSON") or length > size - 20:
+        raise SystemExit(f"--pull: invalid GLB header in {src.name}")
+    doc = json.loads(data[20:20 + length])
+    if any("uri" in item for key in ("buffers", "images") for item in doc.get(key, [])):
+        raise SystemExit(f"--pull: external resource in {src.name}")
 
 
 def send(method, params=None, notify=False):
@@ -96,25 +109,29 @@ if body.get("status") != "ok":
         print(f"  via {fn}:{ln} in {where_ or '?'}")
     sys.exit(1)
 
+if pull:
+    out, _, manifest = out.rpartition("\n")
+    if not manifest.startswith("exports "):
+        raise SystemExit("--pull: missing export list")
+    names = json.loads(manifest.removeprefix("exports "))
+    if not isinstance(names, list) or not all(isinstance(n, str) and re.fullmatch(r"[a-z0-9_]{1,64}", n) for n in names):
+        raise SystemExit("--pull: invalid export list")
+
 out, sidecars = save_parts.split(out)  # the `parts` lines are the sidecars: saved with --pull, not printed
 print(out or "OK (the script exported nothing)")
 print(f"  {time.time() - t0:.1f} s")
-if pull and not opt.check:
-    names = re.findall(r"^OK (\S+?):", out, re.M)
+if pull:
     if not names:
         raise SystemExit("--pull: nothing was exported")
     pull.mkdir(parents=True, exist_ok=True)
-    replace = (here / "out").resolve() in [pull, *pull.parents]
-    with tempfile.TemporaryDirectory() as tmp:
-        r = subprocess.run([str(Path.home() / "dev/blender-mcp-sandbox/pull-glb"), tmp], capture_output=True, text=True)
-        for name in names:
-            src, dst = Path(tmp) / f"{name}.glb", pull / f"{name}.glb"
-            if not src.exists():
-                print(f"! {name}.glb did not pass pull-glb's checks:")
-                print("\n".join(l for l in (r.stdout + r.stderr).splitlines() if name in l) or r.stdout[-400:])
-            elif dst.exists() and not replace:
-                print(f"! {dst} exists: left alone (move it away first)")
-            else:
-                shutil.move(src, dst)
-                print(f"  pulled {dst}")
-    save_parts.save({k: v for k, v in sidecars.items() if (pull / f"{k}.glb").exists()}, pull, replace)
+    with tempfile.TemporaryDirectory(dir=pull) as tmp:
+        for name in dict.fromkeys(names):
+            src = Path(tmp) / f"{name}.glb"
+            dst = pull / src.name
+            remote = f"blender-mcp:/home/blender/work/export/{src.name}"
+            subprocess.run(["docker", "cp", remote, str(src)], check=True)
+            validate_glb(src)
+            src.replace(dst)
+            print(f"  pulled {dst}")
+            if name in sidecars:
+                save_parts.save({name: sidecars[name]}, pull)
