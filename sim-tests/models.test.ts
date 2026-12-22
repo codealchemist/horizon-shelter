@@ -183,3 +183,21 @@ reported('a part outside the root is reported', await loadNodes([{ name: 'root' 
   ok(`an 80-high scaffold stacks the shipped tiers (${tiers(14)})`, tiers(14) === 6);
   ok(`tiny or zero tiers stop at a limit (${tiers(1e-9)}, ${tiers(0)})`, tiers(1e-9) === 100 && tiers(0) === 100);
 }
+
+// The robot needs both painted details and white surfaces for per-instance tints.
+const robot = await load('robot');
+const robotParts = side('robot');
+const checked = checkModelParts(robot.scene, robotParts);
+ok('robot sidecar matches without warnings', !checked.errors.length && !checked.warnings.length);
+ok('robot leg placement is unchanged', robotParts.values.hip === 5.6 && robotParts.values.leg_x === 1.7);
+for (const name of ['robot_body', 'robot_head', 'robot_leg', 'robot_light']) {
+  const mesh = checked.root!.getObjectByName(name) as import('three').Mesh;
+  const colors = mesh.geometry.getAttribute('color');
+  let white = 0;
+  for (let i = 0; i < colors.count; i++) {
+    if (colors.getX(i) === 1 && colors.getY(i) === 1 && colors.getZ(i) === 1) white++;
+  }
+  ok(`${name} keeps white vertices for tinting`, white > 0);
+  if (name === 'robot_light') ok('beacon takes the full team colour', white === colors.count);
+  else ok(`${name} keeps painted details`, white < colors.count);
+}
