@@ -34,13 +34,13 @@ def split(report):
 def save(found, dest):
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
-    for model, doc in found.items():
-        out = dest / f"{model}.parts.json"
-        with tempfile.TemporaryDirectory(dir=dest) as tmp:
+    with tempfile.TemporaryDirectory(dir=dest) as tmp:
+        for model, doc in found.items():
+            out = dest / f"{model}.parts.json"
             staged = Path(tmp) / out.name
             staged.write_text(json.dumps(doc, indent=2) + "\n")
             staged.replace(out)
-        print(f"  saved {out}")
+            print(f"  saved {out}")
 
 
 if __name__ == "__main__":

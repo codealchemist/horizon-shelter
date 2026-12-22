@@ -46,6 +46,10 @@ class PullTest(unittest.TestCase):
         self.assertTrue(output.startswith("OK unrelated: ignored\n"))
         self.assertNotIn("exports ", output)
 
+    def test_batch_copies_each_distinct_export_once(self):
+        self.pull(["repair_shop", "scenery", "repair_shop"])
+        self.assertEqual([Path(command[-1]).name for command in self.copies], ["repair_shop.glb", "scenery.glb"])
+
     def test_sidecar_replaces_symlink_without_writing_through_it(self):
         other = self.parts.rename(self.dest / "other")
         self.parts.symlink_to(other)
