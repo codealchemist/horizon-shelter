@@ -19,7 +19,8 @@ def cargo():
     root = new_root("cargo", 10)
     b = Part("cargo_body")
     b.add(cube, "white", B(26, 5, 12, 0, 2, 0), bevel=1.2)                      # fuselage
-    b.add(sphere_cap(6, frac=0.3, useg=14, vseg=8, fill=True), "white", at(0, 5.6, 0) @ S(1.9, 0.9, 0.7))
+    # canopy: its flat bottom (y = 6.77) sits inside the fuselage (top at y = 7)
+    b.add(sphere_cap(6, frac=0.3, useg=14, vseg=8, fill=True), "white", at(0, 3.8, 0) @ S(1.9, 0.9, 0.7))
     b.add(cube, "roof_blue", B(26.4, 1.2, 12.4, 0, 3.4, 0))                    # band
     b.add(cube, "glass", at(12.6, 4.4, 0) @ Rz(0.4) @ B(2, 2.4, 7))             # sensor window at the nose
     b.add(cube, "yellow", B(4, 0.4, 12.6, -8, 4.2, 0))                          # hazard stripe
