@@ -616,6 +616,18 @@ button.toggled { border-color: var(--accent); background: rgba(78, 225, 193, 0.1
 .reinf.forced button { opacity: 1; border-color: var(--warn); }
 .land-chip { border-color: #ffd36b !important; color: #ffd36b; }
 
+/* The climb to the win: goal card and victory screen */
+.goal { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); }
+.goal-step { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.goal-step b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dash-title h2.good { color: var(--good); }
+.victory { max-width: 620px; text-align: center; }
+.victory-scene { position: relative; height: 210px; margin-bottom: 14px; border-radius: 12px; overflow: hidden; color: #1a2130;
+  background: linear-gradient(180deg, #22365c 0%, #b8607a 55%, #f2b46b 100%); }
+.victory-peak .ic { position: absolute; left: 50%; bottom: -70px; width: 320px; height: 320px; transform: translateX(-50%); fill: #1a2130; }
+.victory-robot .ic { position: absolute; left: 50%; top: 4px; width: 34px; height: 34px; transform: translateX(-50%); color: #fff; }
+.victory-kpis { grid-template-columns: repeat(4, 1fr); }
+
 /* Overview minimap: the whole land, low-res (one canvas pixel per CSS pixel, scaled pixelated) */
 #minimap { position: absolute; right: 10px; bottom: 10px; z-index: 4; width: 210px; height: 150px; padding: 4px;
   background: rgba(12, 15, 20, 0.82); border: 1px solid var(--line); border-radius: 10px; }

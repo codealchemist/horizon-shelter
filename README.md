@@ -66,8 +66,8 @@ Every model the game loads from `public/models/` (all but `scenery.glb`) comes w
 
 Both commands run the real game code in Node with no browser (`setup.ts` stubs `localStorage` and `document`).
 
-* **`npm test`** runs every `*.test.ts`: it builds small cities, triggers disasters on purpose and checks the rules (collapses, self-running buildings and defects, robot batteries, charging plugs and orders, rescues, wear and repairs, cargo drones and the robot factory, crews and sheltering, take-cover areas and emergency repairs, new land: claims, plot traits, reinforced buildings, eruptions, salvage, saves). Exits non-zero on any FAIL. A few checks measure rates over random games, so a rare FAIL can be noise: run again first.
-* **`npm run balance`** plays whole games and prints collapses per wave and the city at the end. Options: `--players 1,3` `--runs 5` `--waves 18`, and `--trace` for one game wave by wave (the city before each strike, then damage, stability lost and collapses).
+* **`npm test`** runs every `*.test.ts`: it builds small cities, triggers disasters on purpose and checks the rules (collapses, self-running buildings and defects, robot batteries, charging plugs and orders, rescues, wear and repairs, cargo drones and the robot factory, crews and sheltering, take-cover areas and emergency repairs, new land: claims, plot traits, reinforced buildings, eruptions, salvage, saves, the win: holding a mountain region). Exits non-zero on any FAIL. A few checks measure rates over random games, so a rare FAIL can be noise: run again first.
+* **`npm run balance`** plays whole games and prints collapses per wave and the city at the end. Options: `--players 1,3` `--runs 5` `--waves 18` (`--waves 30` with `--players 1` also shows whether the autopilot wins, and in which wave), and `--trace` for one game wave by wave (the city before each strike, then damage, stability lost and collapses).
   * Co-op games use the real bot allies. Solo has no bot in the game, so one bot does every task every 9 s; it never pauses, so it plays better than a person alone would.
   * Disasters, breakdowns and drone deliveries are random, so compare several runs, and treat bot results as a comparison between rule versions, not real difficulty.
 
@@ -77,12 +77,12 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | --- | --- |
 | `src/config.ts` | **All balance numbers** (GDD values marked `[GDD]`) and map layout |
 | `src/state.ts` | Game state, plots (the starting map's plus claimed regions', rebuilt by `applyRegions`), claims and offered regions, derived values (clock, robot batteries and spares, places and protection, struck and covered areas, drone pad, cargo drone pose), canonical snapshot |
-| `src/sim.ts` | Simulation: energy, waves/phases, construction, research, disasters, damage to robots, battery recharging, the robot factory, collapse, claiming land, terrain hazards (eruptions, rockslides), salvage, reinforced builds |
-| `src/regions.ts` | New land: seeded generation of regions (theme, features, 16 plots, plot traits, name), grid cells and frontier cells; plain math |
+| `src/sim.ts` | Simulation: energy, waves/phases, construction, research, disasters, damage to robots, battery recharging, the robot factory, collapse, claiming land, terrain hazards (eruptions, rockslides), salvage, reinforced builds, the climb (`goalProgress`, the hold count and the win) |
+| `src/regions.ts` | New land: seeded generation of regions (theme, features, 16 plots, plot traits, name), grid cells and frontier cells, the mountain area (`inMountains`); plain math |
 | `src/people.ts` | Individual robots (still `Person` in code): jobs, battery drain, charging at the nearest free plug (and the player's charge / work-until-flat / back-to-work orders), rescues of flat robots, wear and breakdowns, walking, taking cover (only in the threatened areas), emergency repair crews, Repair facility stations (self-running; damaged robots first) and maintenance orders, defense coverage, damage, and cargo drone deliveries carried from the pad to the Main Shelter |
 | `src/report.ts` | Event reports: scoring, prosperity, lessons, shareable PNG card |
 | `src/save.ts` | Save slots, autosave, JSON export/import |
-| `src/bots.ts` | Co-op bot allies (and the solo autopilot, which also claims land) |
+| `src/bots.ts` | Co-op bot allies (and the solo autopilot, which also claims land, climbs and tries to win) |
 | `src/render.ts` | The map's information layer: a transparent canvas over the 3D map. Owns the map camera (one area at a time, camera lock, pan/zoom/pinch) and taps; draws free plots, construction and health, badges, power lines, coverage, risk, selection, markers on robots (damaged, battery flat or low, carrying a spare), weather tints |
 | `src/ground.ts` | Terrain shape (heights, river, mesa, plateau, and regions: mountains, lake bowls, geyser craters, flat plot pads) shared by the 3D world and the scenery placement; plain math, no Three.js |
 | `src/theme.ts` | Graphics and Dev theme (building colours, layers, camera), persisted to localStorage; defaults are the built-in values plus `src/theme.defaults.json` |
@@ -94,6 +94,7 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/ui/helpers.ts` | Shared HTML helpers (`mxFrame`, `stackBar`, `meter`, `sparkline`, `miniBars`, `chip`, `tabsRow`, `filterRow`, `insight`, `ruleCards`, `trendDelta`, `pStatus`…) and the `InfoCtx` panels receive |
 | `src/ui/panels/*.ts` | One info panel per file: `materials`, `energy`, `stability`, `wave`, `population` |
 | `src/ui/land.ts` | Offered regions with their features, plot traits and claim buttons; plot trait lines for the plot panel |
+| `src/ui/goal.ts` | The climb to the win: HUD chip, goal card in the Build tab, mountain ground rule, victory screen (placeholder scene, then the final report) |
 | `src/ui/report.ts` | Event report modal, casualties, history list and trend charts |
 | `src/ui/side.ts` | Side panels: Build (plot panel with plot traits and the reinforced toggle; building panel listing every robot tied to it, spares and charging, factory progress; robot panel with battery and wear), Research, Reports, Log, Graphics, and Dev (dev build only: sandbox controls, camera, effect previews, assets, save defaults) |
 | `src/i18n.ts` | English + Spanish strings |

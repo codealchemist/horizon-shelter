@@ -1,12 +1,12 @@
-import { BATTERY, BUILDINGS, BuildingType, COOP, FACTORY, SectorId, TECHS, TechId, WEAR } from './config';
+import { BATTERY, BUILDINGS, BuildingType, COOP, FACTORY, MOUNTAIN, SectorId, TECHS, TechId, WEAR } from './config';
 import { t } from './i18n';
 import { assignJob, chargePlugs, coverageAt, defenseRadius, freeStations, sendForService, serviceCandidates, unassignJob, workerCap } from './people';
-import { build, canBuildInZone, claimLand, energy, forecast, repair, repairCost, setCover, startResearch, techAvailable } from './sim';
+import { build, canBuildInZone, claimLand, energy, forecast, repair, repairCost, setCover, startResearch, techAvailable, wavesSurvived } from './sim';
 import {
   activeEvents, buildingAtPlot, GameState, idleWorkers, isBuilt, log, materialCap, Plot, plotBuildCost, plotOf, PLOTS,
   standing, totalPlaces,
 } from './state';
-import { Region } from './regions';
+import { inMountains, Region } from './regions';
 
 /** Preferred sectors per building type (first free plot wins). */
 const PREFERRED: Record<BuildingType, SectorId[]> = {
@@ -29,8 +29,10 @@ const TECH_ORDER: TechId[] = ['det_1', 'eng_1', 'pwr_1', 'det_2', 'eng_2', 'pwr_
 /** Positions of the co-op drones (for rendering): bot index → world target. */
 export const droneTargets: { x: number; y: number }[] = [];
 
-/** Plots a bot builds on: free ones, never acid ground (its buildings must be reinforced), rockslide plots last. */
-const usable = (s: GameState, pl: Plot) => !pl.tags.includes('acid') && !buildingAtPlot(s, pl.sector, pl.slotIndex);
+/** Free plots a bot can build on: never acid ground (its buildings must be reinforced). */
+const freeGround = (s: GameState, pl: Plot) => !pl.tags.includes('acid') && !buildingAtPlot(s, pl.sector, pl.slotIndex);
+/** Plots a bot picks for the city: not in the mountains, where every extra building is one more to keep undamaged for the win. */
+const usable = (s: GameState, pl: Plot) => !pl.mountain && freeGround(s, pl);
 const PLOT_BONUS: Partial<Record<BuildingType, Plot['tags'][number]>> = { extractor: 'ore', generator: 'geothermal' };
 
 function freePlot(s: GameState, type: BuildingType) {
@@ -57,8 +59,12 @@ function freePlot(s: GameState, type: BuildingType) {
   return null;
 }
 
-/** The offered region a bot would claim: the most plots that pay off, the fewest risky ones. */
+/**
+ * The offered region a bot would claim: the most plots that pay off, the fewest risky ones. Later in the game it
+ * climbs instead, taking the northmost one until it holds a mountain region.
+ */
 function bestRegion(s: GameState): Region | undefined {
+  if (s.wave.number >= MOUNTAIN.botClimbWave && !s.regions.some(inMountains)) return [...s.frontier].sort((a, b) => a.gy - b.gy)[0];
   const score = (r: Region) => r.plots.reduce((n, p) => n + (p.tags.length === 0 ? 1 : 0)
     + (p.tags.includes('ore') || p.tags.includes('geothermal') ? 1.5 : 0) + (p.tags.includes('salvage') ? 0.5 : 0)
     - (p.tags.includes('acid') ? 1 : 0) - (p.tags.includes('rockfall') ? 0.5 : 0), 0);
@@ -92,12 +98,12 @@ function count(s: GameState, type: BuildingType) {
   return s.buildings.filter((b) => b.type === type).length;
 }
 
-function tryBuild(s: GameState, bot: number, type: BuildingType): boolean {
-  const p = freePlot(s, type);
+function tryBuild(s: GameState, bot: number, type: BuildingType, at?: Plot): boolean {
+  const p = at ?? freePlot(s, type);
   if (!p) return false;
   // on rockslide plots, reinforced when it can afford it
-  const reinforced = p.tags.includes('rockfall') && s.resources.materials >= plotBuildCost(s, type, true) + 15;
-  if (s.resources.materials < plotBuildCost(s, type, reinforced) + 15) return false;
+  const reinforced = p.tags.includes('rockfall') && s.resources.materials >= plotBuildCost(s, type, true, p) + 15;
+  if (s.resources.materials < plotBuildCost(s, type, reinforced, p) + 15) return false;
   const b = build(s, type, p.sector, p.slotIndex, bot, reinforced);
   if (!b) return false;
   if (bot > 0) droneTargets[bot - 1] = { x: p.x, y: p.y };
@@ -162,8 +168,9 @@ export function decide(s: GameState, bot: number, tasks: Task[] = ALL_TASKS): bo
   if ((has('defense') || has('economy')) && (!s.wave.impactTriggered || s.wave.impactEnded)) {
     // the economy bot repairs its own buildings, the defense bot everything else
     const mine = (type: BuildingType) => (has('defense') ? has('economy') || !ECONOMY.includes(type) : ECONOMY.includes(type));
+    const climbing = !s.victory && wavesSurvived(s) >= MOUNTAIN.waves; // mountain buildings must have no damage at all to win
     const damaged = s.buildings
-      .filter((b) => isBuilt(b) && !b.repairing && (b.defect || b.hp < b.maxHp * 0.7) && mine(b.type))
+      .filter((b) => isBuilt(b) && !b.repairing && (b.defect || b.hp < b.maxHp * (climbing && plotOf(b).mountain ? 1 : 0.7)) && mine(b.type))
       .sort((a, b) => Number(b.defect) - Number(a.defect) || a.hp / a.maxHp - b.hp / b.maxHp)[0];
     if (damaged && s.resources.materials >= repairCost(damaged) + 10 && repair(s, damaged)) {
       const p = plotOf(damaged);
@@ -202,6 +209,13 @@ export function decide(s: GameState, bot: number, tasks: Task[] = ALL_TASKS): bo
   if (has('people') && !s.cover && !activeEvents(s).length && !s.people.some((p) => p.service)) {
     const worn = serviceCandidates(s, WEAR.safeH * WEAR.botServiceAt)[0];
     if (worn && freeStations(s) > 0 && sendForService(s, worn, true)) return true;
+  }
+
+  // The autopilot goes for the win: a dome in the mountains, on the quietest free plot there.
+  if (bot === 0 && !s.victory && wavesSurvived(s) >= MOUNTAIN.waves && !s.buildings.some((b) => plotOf(b).mountain)) {
+    const free = PLOTS.filter((pl) => pl.mountain && freeGround(s, pl));
+    const spot = free.find((pl) => !pl.tags.includes('rockfall')) ?? free[0];
+    if (spot && tryBuild(s, bot, 'defense', spot)) return true;
   }
 
   // 3. Research whenever affordable (techs survive collapses).

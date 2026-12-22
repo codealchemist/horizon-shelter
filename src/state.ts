@@ -1,6 +1,6 @@
-import { BATTERY, BUILDINGS, BuildingType, CAPS, CLOCK, COOP, DISASTER_DEFS, DisasterId, DRONES, FACTORY, HOME, PhaseId, PHASES, PLOT_GRID, REGIONS, REINFORCED, SECTOR_RECTS, SectorId, SECTORS, SEWER, SHELTER, SHELTER_DEFAULT, START, TechId, THREAT_PER_WAVE, WAVE_INTRO, waveDuration, WEAR } from './config';
+import { BATTERY, BUILDINGS, BuildingType, CAPS, CLOCK, COOP, DISASTER_DEFS, DisasterId, DRONES, FACTORY, HOME, PhaseId, PHASES, MOUNTAIN, PLOT_GRID, REGIONS, REINFORCED, SECTOR_RECTS, SectorId, SECTORS, SEWER, SHELTER, SHELTER_DEFAULT, START, TechId, THREAT_PER_WAVE, WAVE_INTRO, waveDuration, WEAR } from './config';
 import { setGroundRegions } from './ground';
-import { frontierCells, generateRegion, PlotTag, Region, regionRect, regionSlot } from './regions';
+import { frontierCells, generateRegion, inMountains, PlotTag, Region, regionRect, regionSlot } from './regions';
 
 export const SAVE_VERSION = 7;
 
@@ -94,6 +94,8 @@ export interface Plot {
   y: number;
   /** Region id for plots on claimed land (none on the starting map), and what the plot is like there. */
   region?: string;
+  /** In the mountain area (see MOUNTAIN). */
+  mountain?: boolean;
   tags: PlotTag[];
 }
 
@@ -129,6 +131,17 @@ export interface Report {
   grade: string;
   tips: Tip[];
   damagedUids: string[];
+}
+
+/** How long a mountain region's buildings have all been undamaged, and which finished buildings counted. */
+export interface Hold { sec: number; uids: string[] }
+
+/** The win, with the city as it was at that moment (the final report). */
+export interface Victory {
+  wave: number; time: number; region: string;
+  robots: number; buildings: number; regions: number; techs: number; collapses: number; deaths: number;
+  /** Average score of the strikes' event reports, or null with none. */
+  score: number | null;
 }
 
 export interface GameState {
@@ -212,6 +225,11 @@ export interface GameState {
   salvaged: string[];
   /** Recent eruptions and rockfalls, for the 3D effects (not needed in saves). */
   hazards: { kind: 'eruption' | 'rockfall'; x: number; y: number; at: number }[];
+  /** Progress toward the win, by claimed mountain region id. */
+  holds: Record<string, Hold>;
+  victory: Victory | null;
+  /** The victory screen is waiting to be shown to the player. */
+  pendingVictory: boolean;
 }
 
 /** Every plot: the starting map's, then claimed regions' (see applyRegions). */
@@ -290,6 +308,7 @@ export function createState(playersCount: number, botAllies = true): GameState {
     drones: { deliveries: 0, nextAt: null, landedAt: null, last: null },
     defects: { periodEnd: null, queue: [] },
     regions: [], frontier: [], claims: 0, regionSeq: 0, salvaged: [], hazards: [],
+    holds: {}, victory: null, pendingVictory: false,
   };
   refillFrontier(s);
   applyRegions(s);
@@ -325,17 +344,23 @@ export function applyRegions(s: GameState) {
   PLOTS.length = 0;
   PLOTS.push(...buildPlots());
   for (const r of s.regions) {
-    r.plots.forEach((p, i) => PLOTS.push({ sector: r.climate, slotIndex: regionSlot(r, i), x: p.x, y: p.y, region: r.id, tags: p.tags }));
+    r.plots.forEach((p, i) => PLOTS.push({ sector: r.climate, slotIndex: regionSlot(r, i), x: p.x, y: p.y, region: r.id, mountain: inMountains(r), tags: p.tags }));
   }
   setGroundRegions(s.regions);
 }
 
-/** Offer new regions next to the land until `REGIONS.offered` wait to be claimed. */
+/**
+ * Offer new regions next to the land until `REGIONS.offered` wait to be claimed. Until the land reaches the mountain
+ * area, one of them always lies further north than the land, so the climb never depends on luck.
+ */
 export function refillFrontier(s: GameState) {
   while (s.frontier.length < REGIONS.offered) {
     const cells = frontierCells(s.regions, s.frontier);
     if (!cells.length) return;
-    const [gx, gy] = cells[Math.floor(Math.random() * cells.length)];
+    const top = Math.min(0, ...s.regions.map((r) => r.gy));
+    const climbs = inMountains({ gy: top }) || s.frontier.some((r) => r.gy < top);
+    const pool = climbs ? cells : cells.filter(([, y]) => y < top);
+    const [gx, gy] = pool[Math.floor(Math.random() * pool.length)];
     s.frontier.push(generateRegion(++s.regionSeq, gx, gy, Math.floor(Math.random() * 2 ** 31)));
   }
 }
@@ -365,9 +390,9 @@ export function landBounds(s: GameState, offered = false) {
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
-/** Build cost on a plot: reinforced construction costs more. */
-export const plotBuildCost = (s: GameState, type: BuildingType, reinforced: boolean) =>
-  Math.ceil(buildCost(s, type) * (reinforced ? REINFORCED.costMult : 1));
+/** Build cost on a plot: reinforced construction costs more, and so does the mountain area. */
+export const plotBuildCost = (s: GameState, type: BuildingType, reinforced: boolean, plot?: Plot) =>
+  Math.ceil(buildCost(s, type) * (reinforced ? REINFORCED.costMult : 1) * (plot?.mountain ? MOUNTAIN.costMult : 1));
 
 /** Add a robot standing at (x, y), by default next to the Main Shelter, fully charged. */
 export function addPerson(s: GameState, at?: { x: number; y: number }): Person {
@@ -499,7 +524,7 @@ export function idleWorkers(s: GameState): number {
 // ── Clock & batteries ───────────────────────────────────────────────────────
 
 /** Whole game hours since the start, and the time of day. */
-export function clock(s: GameState) {
+export function clock(s: Pick<GameState, 'time'>) {
   const h = s.time / CLOCK.hourSec + CLOCK.startHour;
   return { day: Math.floor(h / 24) + 1, hour: Math.floor(h % 24), minute: Math.floor((h * 60) % 60) };
 }

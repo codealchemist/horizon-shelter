@@ -1,6 +1,6 @@
 // Robots: jobs, cover, batteries (charging and rescues), wear and breakdowns, repairs, and drone deliveries.
 // The code still calls them people (`Person`, `s.people`).
-import { BATTERY, BUILDINGS, CLOCK, DEFENSE, DRONES, INJURY, PEOPLE, PRODUCTION, REPAIR, WEAR } from './config';
+import { BATTERY, BUILDINGS, CLOCK, DEFENSE, DRONES, INJURY, MOUNTAIN, PEOPLE, PRODUCTION, REPAIR, WEAR } from './config';
 import { t } from './i18n';
 import {
   batteryStock, Building, canWork, Inside, Cargo, coverSectors, emergencyRepair, flat, GameState, hpEfficiency, hpFrac, isActive, isBuilt, log,
@@ -576,7 +576,7 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
 
     // Wear: hours of work since the last repair. Past WEAR.safeH, breakdowns become ever more likely.
     if (p.inside === 'work' && canWork(p)) {
-      p.wear += hrs;
+      p.wear += hrs * (b && plotOf(b).mountain ? MOUNTAIN.wearMult : 1);
       const over = p.wear - WEAR.safeH;
       if (over > 0 && Math.random() < (WEAR.failPerH + WEAR.growthPerH * over) * hrs) {
         breakDown(s, p);

@@ -278,6 +278,22 @@ export const REGIONS = {
 };
 /** Reinforced construction: costs more, has more HP, and stands up to acid and rockfalls. Required on acid plots. */
 export const REINFORCED = { costMult: 1.6, hpMult: 1.4 };
+/**
+ * The mountain area (region rows `topRow` and beyond, counting north: the row just north of the starting land is −1)
+ * and the win: once `waves` waves are survived, keep every building of one claimed mountain region undamaged for
+ * `holdWaves` of a wave's length without a break.
+ */
+export const MOUNTAIN = {
+  topRow: -2,
+  /** Harder ground: build cost, robot wear while working there, and time between eruptions and rockslides. */
+  costMult: 1.3,
+  wearMult: 1.5,
+  hazardGap: 0.6,
+  waves: 20,
+  holdWaves: 0.5,
+  /** The solo autopilot (balance runs) starts claiming its way north from this wave. */
+  botClimbWave: 12,
+};
 /** Terrain hazards and rewards (see REGIONS for which plots they touch). */
 export const TERRAIN = {
   /** Acid geysers erupt every `eruptionH` game hours (random in range) and splash the plots around them. */

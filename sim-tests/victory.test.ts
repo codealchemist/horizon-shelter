@@ -1,0 +1,236 @@
+import { ok } from './setup.ts';
+
+const st = await import('../src/state.ts');
+const sim = await import('../src/sim.ts');
+const rg = await import('../src/regions.ts');
+const save = await import('../src/save.ts');
+const ppl = await import('../src/people.ts');
+const bots = await import('../src/bots.ts');
+const cfg = await import('../src/config.ts');
+const { MOUNTAIN } = cfg;
+
+/** A city at the start of wave `n`, with a claimed region in row `gy` and finished domes on its first plots. */
+function city(n: number, gy: number = MOUNTAIN.topRow, domes = 2) {
+  const s = st.createState(1);
+  sim.startWave(s, n);
+  s.resources.materials = 5000;
+  const r = rg.generateRegion(50, 0, gy, 7);
+  s.regions.push(r);
+  st.applyRegions(s);
+  quiet(s);
+  const plots = st.PLOTS.filter((p: any) => p.region === r.id);
+  const bs = plots.slice(0, domes).map((p: any) => {
+    const b = sim.build(s, 'defense', p.sector, p.slotIndex)!;
+    b.progress = 1;
+    return b;
+  });
+  return { s, r, bs, plots };
+}
+/** No eruptions, rockslides or defects by chance. */
+function quiet(s: any) {
+  for (const r of s.regions) for (const f of r.features) f.nextAt = 1e9;
+  s.defects = { periodEnd: 1e9, queue: [] };
+}
+const held = (s: any) => sim.goalProgress(s).held;
+
+// 1. The win: 20 waves survived, a mountain region claimed, its buildings held for half a wave
+{
+  const { s, r } = city(MOUNTAIN.waves + 1);
+  const need = s.wave.durationSec * MOUNTAIN.holdWaves;
+  sim.advanceClock(s, need - 5, true);
+  ok(`no win before half a wave (${held(s)} / ${need} s)`, !s.victory && held(s) > need - 10);
+  sim.advanceClock(s, 10, true);
+  ok(`holding a mountain region for half a wave wins (wave ${s.victory?.wave})`, s.victory?.region === r.id && s.pendingVictory);
+  ok(`…with the city in the final report (${s.victory?.buildings} buildings)`, s.victory?.buildings === s.buildings.length);
+  const at = s.victory!.time;
+  sim.advanceClock(s, 60, true);
+  ok('the game goes on and is won only once', s.victory!.time === at);
+  const back = save.fromSaveFile(JSON.parse(JSON.stringify(save.toSaveFile(s))));
+  ok('a save keeps the win', back.victory?.time === at);
+}
+
+// 2. What doesn't count: too few waves, land below the mountains, a region with nothing finished
+{
+  const early = city(MOUNTAIN.waves).s;
+  sim.advanceClock(early, 500, true);
+  ok(`wave ${MOUNTAIN.waves} not survived yet: nothing counts (${held(early)})`, !early.victory && held(early) === 0);
+  const low = city(MOUNTAIN.waves + 1, MOUNTAIN.topRow + 1).s;
+  sim.advanceClock(low, 500, true);
+  ok('the row below the mountains doesn\'t win', !low.victory && sim.goalProgress(low).region === null);
+  const { s, plots } = city(MOUNTAIN.waves + 1, MOUNTAIN.topRow, 0);
+  sim.build(s, 'defense', plots[0].sector, plots[0].slotIndex);
+  s.people.forEach((p: any) => { p.job = null; });
+  sim.advanceClock(s, 500, true);
+  ok('neither does a region with only an unfinished site', !s.victory && held(s) === 0);
+}
+
+// 3. Losing, damaging or breaking a building starts the count over
+{
+  const cases: [string, (s: any, b: any) => void][] = [
+    ['losing a building', (s, b) => { s.buildings = s.buildings.filter((x: any) => x !== b); }],
+    ['demolishing one', (s, b) => sim.demolish(s, b)],
+    ['damage', (_s, b) => { b.hp -= 1; }],
+    ['a breakdown', (_s, b) => { b.defect = true; }],
+  ];
+  for (const [name, harm] of cases) {
+    const { s, bs } = city(MOUNTAIN.waves + 1);
+    sim.advanceClock(s, 300, true);
+    const before = held(s);
+    harm(s, bs[0]);
+    sim.advanceClock(s, 0.5, true);
+    ok(`${name} resets the count (${before} → ${held(s)})`, before >= 299 && held(s) === 0);
+    bs[0].hp = bs[0].maxHp; bs[0].defect = false;
+    sim.advanceClock(s, 200, true);
+    ok(`…and it starts again from zero (${held(s)})`, !s.victory && held(s) >= 195 && held(s) <= 201);
+  }
+  const { s, plots } = city(MOUNTAIN.waves + 1);
+  sim.advanceClock(s, 100, true);
+  sim.build(s, 'defense', plots[5].sector, plots[5].slotIndex);
+  sim.advanceClock(s, 1, true);
+  ok(`starting a new building there doesn't (${held(s)})`, held(s) >= 100);
+}
+
+// 4. The strike that destroys a building goes through the same rule
+{
+  const { s, bs } = city(MOUNTAIN.waves + 1);
+  sim.advanceClock(s, 100, true);
+  for (const b of bs) b.hp = b.maxHp = 1;
+  sim.triggerManual(s, ['meteor_shower']);
+  sim.advanceClock(s, 10, true);
+  ok(`a strike on the region resets the count (${held(s)})`, held(s) === 0 && !s.victory);
+}
+
+// 5. Mountain land is harder
+{
+  const { s, r, plots } = city(MOUNTAIN.waves + 1, MOUNTAIN.topRow, 0);
+  const p = plots.find((q: any) => !q.tags.includes('acid'))!;
+  const before = s.resources.materials;
+  sim.build(s, 'warehouse', p.sector, p.slotIndex);
+  const paid = before - s.resources.materials;
+  ok(`building there costs more (${paid})`, paid === Math.ceil(cfg.BUILDINGS.warehouse.cost * MOUNTAIN.costMult));
+
+  /** Longest wait before a feature's next hazard, over many tries. */
+  const longest = (gy: number) => {
+    const g = city(5, gy, 0);
+    const f = g.r.features.find((x: any) => x.kind === 'mountain')!;
+    let max = 0;
+    for (let i = 0; i < 200; i++) { f.nextAt = null; sim.updateHazards(g.s); max = Math.max(max, f.nextAt! - g.s.time); }
+    return max / cfg.CLOCK.hourSec;
+  };
+  ok(`rocks fall more often (at most ${longest(MOUNTAIN.topRow).toFixed(1)} h apart)`, longest(MOUNTAIN.topRow) <= cfg.TERRAIN.rockfallH[1] * MOUNTAIN.hazardGap);
+  ok('every mountain region has a mountain', [1, 2, 3, 4, 5, 6, 7, 8].every((seed) => rg.generateRegion(1, 0, MOUNTAIN.topRow - (seed % 3), seed).features.some((f: any) => f.kind === 'mountain')));
+
+  /** Wear of a robot after an hour of work in a building on this plot. */
+  const wearAt = (plot: any) => {
+    const b = st.newBuilding('w', 'extractor', plot.sector, plot.slotIndex, 0);
+    b.progress = 1;
+    s.buildings.push(b);
+    const w = s.people[1];
+    Object.assign(w, { job: 'w', at: 'w', inside: 'work', dest: { kind: 'job', uid: 'w' }, x: plot.x, y: plot.y, wear: 0, battery: 1 });
+    ppl.updatePeople(s, cfg.CLOCK.hourSec, null);
+    s.buildings.pop();
+    return w.wear;
+  };
+  const free = plots.find((q: any) => !st.buildingAtPlot(s, q.sector, q.slotIndex))!;
+  const high = wearAt(free), home = wearAt(st.plotAt('lowlands', 0));
+  ok(`robots wear out faster there (${high} vs ${home} h)`, home > 0 && Math.abs(high / home - MOUNTAIN.wearMult) < 1e-6);
+  ok('the region is a mountain region', rg.inMountains(r));
+}
+
+// 6. The climb never depends on luck: always claiming the northmost offer reaches the mountains in two claims
+{
+  let reached = 0;
+  for (let i = 0; i < 50; i++) {
+    const s = st.createState(1);
+    for (let n = 2; n <= 3; n++) {
+      sim.startWave(s, n);
+      sim.claimLand(s, [...s.frontier].sort((a, b) => a.gy - b.gy)[0].id);
+    }
+    if (s.regions.some(rg.inMountains)) reached++;
+  }
+  ok(`two claims always reach the mountains (${reached}/50)`, reached === 50);
+}
+
+// 7. Bots: the autopilot builds a dome up there once the win is open; allies leave mountain land to the player
+{
+  const mountainBuildings = (s: any) => s.buildings.filter((b: any) => st.plotOf(b).mountain).length;
+  const { s } = city(MOUNTAIN.waves + 1, MOUNTAIN.topRow, 0);
+  s.claims = 0;
+  for (let i = 0; i < 100; i++) { s.resources.materials = 5000; bots.decide(s, 1); }
+  ok(`allies never build there (${mountainBuildings(s)}, ${s.buildings.length} in the city)`, mountainBuildings(s) === 0 && s.buildings.length > 3);
+  for (let i = 0; i < 20; i++) bots.decide(s, 0);
+  ok(`the autopilot builds one dome there (${mountainBuildings(s)})`, mountainBuildings(s) === 1);
+}
+
+// 8. Saves from before the climb load with no progress
+{
+  const old = JSON.parse(JSON.stringify(save.toSaveFile(st.createState(1))));
+  delete old.state.holds; delete old.state.victory; delete old.state.pendingVictory;
+  const s = save.fromSaveFile(old);
+  sim.startWave(s, MOUNTAIN.waves + 1);
+  sim.advanceClock(s, 5, true);
+  ok('an older save loads and plays on', s.victory === null && held(s) === 0);
+}
+
+// 9. The UI: progress and victory screens in both languages, with every text and placeholder filled in
+{
+  // Load the UI's raw SVG imports through Vite (its modules are separate copies, so the city is built from them).
+  const { createServer } = await import('vite');
+  const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+  try {
+    (globalThis as any).matchMedia ??= () => ({ matches: false });
+    const load = (p: string) => server.ssrLoadModule(p);
+    const goal = await load('/src/ui/goal.ts');
+    const { buildPanel } = await load('/src/ui/side.ts');
+    const { UI } = await load('/src/ui.ts');
+    const { setLang } = await load('/src/i18n.ts');
+    const { defaultTheme } = await load('/src/theme.ts');
+    const { createState, applyRegions, PLOTS } = await load('/src/state.ts');
+    const { startWave, build, advanceClock } = await load('/src/sim.ts');
+    const { generateRegion } = await load('/src/regions.ts');
+    const raw = /\{\w+\}|\b(goal|mtn)\.\w+|undefined|NaN/;
+    for (const lang of ['en', 'es']) {
+      setLang(lang);
+      const s = createState(1);
+      const pages: string[] = [];
+      const panel = (sel: any = null) => { const h = buildPanel(s, sel, defaultTheme()); pages.push(h, goal.goalChip(s)); return h; };
+      ok(`${lang}: the goal shows from the start, the chip not yet`, panel().includes('0/20') && goal.goalChip(s) === '');
+      startWave(s, 21);
+      s.resources.materials = 5000;
+      const r = generateRegion(50, 0, -2, 7);
+      s.frontier[0] = generateRegion(51, 0, -3, 8);
+      panel();
+      s.regions.push(r);
+      applyRegions(s);
+      quiet(s);
+      const p = PLOTS.find((q: any) => q.region === r.id);
+      const plot = panel({ sector: p.sector, slot: p.slotIndex });
+      ok(`${lang}: a mountain plot shows its rule and the higher price`, plot.includes('30%') && plot.includes(`🧱${Math.ceil(65 * MOUNTAIN.costMult * (p.tags.includes('acid') ? cfg.REINFORCED.costMult : 1))}`));
+      const b = build(s, 'defense', p.sector, p.slotIndex);
+      b.progress = 1;
+      advanceClock(s, 90, true);
+      ok(`${lang}: the chip and the card count the time held`, goal.goalChip(s).includes('01:30') && panel().includes('01:30 / 07:30'));
+      b.hp -= 5;
+      ok(`${lang}: a damaged building is pointed out`, panel().includes('class="small warn"') && goal.goalChip(s).includes('warn'));
+      b.hp = b.maxHp;
+      advanceClock(s, 460, true);
+      panel();
+      pages.push(goal.victoryHtml(s, ''), goal.victoryHtml(s, 'report'));
+
+      // the win opens the victory screen once, and the chip opens it again
+      const opened: string[] = [];
+      const ui = Object.assign(Object.create(UI.prototype), {
+        getState: () => s, gameStarted: true, modal: null, pointerBusy: true, renderer: {},
+        openModal(m: any) { opened.push(m.kind); },
+      });
+      s.pendingReport = null;
+      ui.update(); ui.update();
+      ui.onClick({ target: { closest: () => ({ dataset: { act: 'goal' } }) } });
+      ok(`${lang}: winning opens the victory screen once, the chip reopens it (${opened})`, opened.join() === 'victory,victory' && !s.pendingVictory);
+      const bad = pages.map((h) => h.replace(/<[^>]*>/g, ' ').match(raw)?.[0]).filter(Boolean);
+      ok(`${lang}: every text is filled in (${bad.join(' ') || 'yes'})`, bad.length === 0);
+    }
+  } finally {
+    await server.close();
+  }
+}

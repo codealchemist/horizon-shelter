@@ -1,6 +1,6 @@
 // New land: regions generated at random around the starting map, their terrain features (mountains, lakes, acid
 // geysers, boulder fields, ruins) and what each of their plots is like. Plain data and math, no DOM: runs in Node.
-import { REGIONS, SectorId } from './config';
+import { MOUNTAIN, REGIONS, SectorId } from './config';
 
 export type FeatureKind = 'mountain' | 'lake' | 'geyser' | 'rocks' | 'ruins';
 /**
@@ -43,6 +43,8 @@ export const regionRect = (r: { gx: number; gy: number }) =>
   ({ x: r.gx * REGIONS.cell.w, y: r.gy * REGIONS.cell.h, w: REGIONS.cell.w, h: REGIONS.cell.h });
 /** North of the starting map: ridge country; south: lowlands; east and west: open perimeter ground. */
 export const climateOf = (_gx: number, gy: number): SectorId => (gy < 0 ? 'north_ridge' : gy > 1 ? 'lowlands' : 'perimeter');
+/** In the mountain area near the top: harder to build and run on, and where the game is won (see MOUNTAIN). */
+export const inMountains = (r: { gy: number }) => r.gy <= MOUNTAIN.topRow;
 /** Slot number of a region's plot `i`. */
 export const regionSlot = (r: Region, i: number) => REGIONS.slotBase + (r.n - 1) * REGIONS.plots + i;
 
@@ -75,6 +77,7 @@ export function generateRegion(n: number, gx: number, gy: number, seed: number):
   const pick = <T>(a: T[]) => a[Math.floor(rnd() * a.length)];
   let roll = rnd(), theme: FeatureKind = 'rocks';
   for (const [k, w] of THEMES) { if (roll < w) { theme = k; break; } roll -= w; }
+  if (inMountains({ gy })) theme = 'mountain'; // every region up there has its peak
   const climate = climateOf(gx, gy);
   const rect = regionRect({ gx, gy });
   const C = REGIONS.cols, R = REGIONS.rows;
