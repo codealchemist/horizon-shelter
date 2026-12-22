@@ -69,7 +69,9 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
   }
   const per = total / waves;
   ok(`defects per wave ≈ ${per.toFixed(2)} (expected 0.17–0.67, mean ~0.33)`, per > 0.17 && per < 0.67);
-  const s = fresh(); const g = sim.build(s, 'generator', 'north_ridge', 0)!; sim.advanceClock(s, 60, true);
+  const s = fresh();
+  s.defects = { periodEnd: Infinity, queue: [] }; // only the breakdown below: a random one could strike again after the repair
+  const g = sim.build(s, 'generator', 'north_ridge', 0)!; sim.advanceClock(s, 60, true);
   sim.breakDown(s);
   const gen = sim.energy(s).sources.find((x: any) => x.label === g.uid);
   ok(`broken generator makes no power (${gen ? gen.value : 0})`, g.defect && !gen);
