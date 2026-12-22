@@ -15,7 +15,6 @@ An error names the script's own line (or lib_blender.py's), not the line in the 
 import argparse
 import json
 import re
-import struct
 import subprocess
 import sys
 import tempfile
@@ -40,24 +39,17 @@ code = (f"ARG, CHECK, VERBOSE = {opt.arg!r}, {opt.check!r}, {opt.verbose!r}\n"
         f"exec(compile({script_path.read_text()!r}, {script_path.name!r}, 'exec'), globals())\n")
 
 if pull:
+    sys.path.insert(0, str(Path.home() / "dev/blender-mcp-sandbox"))
+    try:
+        from pull_glb import Rejected, check_glb
+    except ImportError as exc:
+        raise SystemExit(f"--pull: cannot load sandbox GLB checker: {exc}") from None
     code += 'print("exports " + json.dumps(EXPORTED))\n'
 
 
 p = subprocess.Popen(["docker", "exec", "-i", "blender-mcp", "/opt/mcp/bin/blender-mcp"],
                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
 n = 0
-
-
-def validate_glb(src):
-    if src.is_symlink() or not src.is_file() or not 20 <= src.stat().st_size <= 64 * 1024 * 1024:
-        raise SystemExit(f"--pull: invalid file {src.name}")
-    data = src.read_bytes()
-    magic, version, size, length, kind = struct.unpack_from("<4sIII4s", data)
-    if (magic, version, size, kind) != (b"glTF", 2, len(data), b"JSON") or length > size - 20:
-        raise SystemExit(f"--pull: invalid GLB header in {src.name}")
-    doc = json.loads(data[20:20 + length])
-    if any("uri" in item for key in ("buffers", "images") for item in doc.get(key, [])):
-        raise SystemExit(f"--pull: external resource in {src.name}")
 
 
 def send(method, params=None, notify=False):
@@ -123,15 +115,26 @@ print(f"  {time.time() - t0:.1f} s")
 if pull:
     if not names:
         raise SystemExit("--pull: nothing was exported")
+    failures = []
     pull.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=pull) as tmp:
         for name in dict.fromkeys(names):
             src = Path(tmp) / f"{name}.glb"
             dst = pull / src.name
             remote = f"blender-mcp:/home/blender/work/export/{src.name}"
-            subprocess.run(["docker", "cp", remote, str(src)], check=True)
-            validate_glb(src)
-            src.replace(dst)
-            print(f"  pulled {dst}")
-            if name in sidecars:
-                save_parts.save({name: sidecars[name]}, pull)
+            try:
+                subprocess.run(["docker", "cp", remote, str(src)], check=True)
+                if src.is_symlink() or not src.is_file() or not 0 < src.stat().st_size <= 64 * 1024 * 1024:
+                    raise Rejected("invalid file or size")
+                check_glb(src.read_bytes())
+                src.replace(dst)
+            except subprocess.CalledProcessError:
+                failures.append(f"--pull: could not copy {src.name}")
+            except (Rejected, OSError) as exc:
+                failures.append(f"--pull: {src.name}: {exc}")
+            else:
+                print(f"  pulled {dst}")
+                if name in sidecars:
+                    save_parts.save({name: sidecars[name]}, pull)
+    if failures:
+        raise SystemExit("\n".join(failures))

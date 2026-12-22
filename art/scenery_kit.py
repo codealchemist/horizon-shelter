@@ -9,7 +9,7 @@
 # with the material colour, so props sit in the terrain instead of floating on it.
 #
 # Regenerate: python3 -I art/run_in_blender.py art/scenery_kit.py --pull art/out/blender (see art/BLENDER_NOTES.md);
-# --pull public/models only to put it in the game (move the old scenery.glb away first: it is never replaced).
+# --pull public/models only to put it in the game.
 import random
 
 clear_scene()
