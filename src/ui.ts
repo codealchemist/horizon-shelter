@@ -14,6 +14,7 @@ import {
 import { addPerson, buildingAtPlot, clock, flat, fmtClock, GameState, idleWorkers, lowBattery, materialCap, plotOf, snapshot, coverSectors } from './state';
 import { defaultTheme, defaultsDiff, mergeTheme, saveTheme, Theme } from './theme';
 import { esc, fmt, InfoCtx, r0 } from './ui/helpers';
+import { goalChip, victoryHtml } from './ui/goal';
 import { energyHtml } from './ui/panels/energy';
 import { materialsHtml } from './ui/panels/materials';
 import { populationHtml } from './ui/panels/population';
@@ -26,7 +27,7 @@ type Tab = 'build' | 'research' | 'reports' | 'log' | 'graphics' | 'dev';
 /** The Dev tab exists only in the dev build (`npm run dev`). */
 const TABS: Tab[] = import.meta.env.DEV ? ['build', 'research', 'reports', 'log', 'graphics', 'dev'] : ['build', 'research', 'reports', 'log', 'graphics'];
 type InfoKey = 'wave' | 'materials' | 'energy' | 'population' | 'stability';
-type Modal = { kind: 'menu' } | { kind: 'info'; key: InfoKey } | { kind: 'report'; id: number } | null;
+type Modal = { kind: 'menu' } | { kind: 'info'; key: InfoKey } | { kind: 'report'; id: number } | { kind: 'victory' } | null;
 
 export type View = 'overview' | 'map';
 
@@ -132,8 +133,8 @@ export class UI {
     this.setTab('build');
   }
 
-  /** An offered region: its card in the Build tab, with the claim button. */
-  openOffer(id: string) {
+  /** An offered region: its card in the Build tab, with the claim button. With null, the tab with nothing picked. */
+  openOffer(id: string | null) {
     if (this.modal) return;
     this.offer = id;
     this.renderer.selected = null;
@@ -221,6 +222,7 @@ export class UI {
     const keep = prev && prev.dataset.key === this.modalKey() ? prev.scrollTop : 0;
     this.els.modal.innerHTML = iconize(m.kind === 'menu' ? this.menuHtml()
       : m.kind === 'info' ? this.infoHtml(m.key)
+      : m.kind === 'victory' ? victoryHtml(this.getState(), this.modalTab)
       : reportHtml(this.infoCtx(), m.id));
     const card = this.els.modal.querySelector<HTMLElement>('.card');
     if (card) { card.dataset.key = this.modalKey(); card.scrollTop = keep; }
@@ -354,6 +356,8 @@ export class UI {
         break;
       // offered land is not drawn: show where it is on the overview's minimap, where its box glows
       case 'landlook': if (s.frontier.some((r) => r.id === arg)) { this.offer = arg; this.setView('overview'); this.drawer(false); } break;
+      // the climb: its card in the Build tab, or the victory screen once won
+      case 'goal': if (s.victory) this.openModal({ kind: 'victory' }); else this.openOffer(null); break;
       case 'home': this.onHome(); break;
       case 'land': this.openOffer(arg || s.frontier[0]?.id || ''); break;
       case 'reinforce': this.reinforced = !this.reinforced; break;
@@ -536,6 +540,10 @@ export class UI {
       s.pendingReport = null;
       this.openModal({ kind: 'report', id });
     }
+    if (s.pendingVictory && !this.modal && this.gameStarted) {
+      s.pendingVictory = false;
+      this.openModal({ kind: 'victory' });
+    }
     if (this.pointerBusy) return;
     this.renderHud(s);
     this.renderForecast(s);
@@ -587,6 +595,7 @@ export class UI {
       <button class="hblock" data-act="info:population" title="${t('population')}">🤖 <b>${idleWorkers(s)}</b> ${t('idleWorkers')} · ${s.people.length} · 🛏 ${shelter.sheltered}/${shelter.places}${shelter.incoming ? ` +${shelter.incoming}` : ''}${injured ? ` <span class="bad">✚${injured}</span>` : ''}${dead ? ` <span class="bad">🪫${dead}</span>` : low ? ` <span class="warn">🔋${low}</span>` : ''}</button>
       <button class="hblock ${stabCls}" data-act="info:stability" title="${t('stability')}">🛡 <b>${r0(s.resources.stability)}%</b></button>
       ${s.claims > 0 ? `<button class="hblock land-chip" data-act="land:" title="${t('land.claimTitle')}">🧭 <b>${s.claims}</b> ${t(s.claims === 1 ? 'land.chip1' : 'land.chip')}</button>` : ''}
+      ${goalChip(s)}
       <button class="cover-btn ${s.cover ? 'on' : activeEvents(s).length ? 'urgent' : ''}" data-act="cover" title="${t('coverAreas')}: ${[...coverSectors(s)].map((x) => t('s.' + x)).join(', ')}">${s.cover ? `⛏ ${t('backToWorkBtn')}` : `🛡 ${t('takeCover')}`}</button>`);
     const segs = PHASES.map((p) => `<div class="seg ph-${p.id}" style="flex:${p.end - p.start}"></div>`).join('');
     this.set('phasebar', `${segs}<div class="cursor" style="left:${(frac * 100).toFixed(2)}%"></div>`);

@@ -1,9 +1,10 @@
 // New land: the offered regions (claim one after each wave) and what each plot there is like.
 import { REINFORCED, TERRAIN } from '../config';
 import { t } from '../i18n';
-import { FeatureKind, PLOT_TAGS, PlotTag, Region } from '../regions';
+import { FeatureKind, inMountains, PLOT_TAGS, PlotTag, Region } from '../regions';
 import { regionName } from '../sim';
 import { GameState } from '../state';
+import { mountainRule } from './goal';
 import { chip } from './helpers';
 
 const tn = (key: string, n: number | string) => t(key).replace('{n}', String(n));
@@ -44,9 +45,14 @@ export function landPanel(s: GameState, focus: string | null): string {
   const head = s.claims > 0
     ? `<div class="land-head good">🧭 ${tn(s.claims === 1 ? 'land.claims1' : 'land.claims', s.claims)}</div>`
     : `<div class="land-head muted">🧭 ${t('land.nextClaim')}</div>`;
+  // until mountain land is claimed, mark the offers that lead there
+  const climbing = !s.regions.some(inMountains);
+  const climb = (r: Region) => (inMountains(r) ? `<div class="chips">${chip(`⛰ ${t('mtn.area')}`, 'warn')}</div><div class="muted small">${mountainRule()}</div>`
+    : climbing && r.gy < 0 ? `<div class="chips">${chip(`⛰ ${t('mtn.way')}`)}</div>` : '');
   const cards = s.frontier.map((r) => `<div class="land-card ${r.id === focus ? 'on' : ''}">
       <div class="row between"><b>${regionName(r)}</b><button data-act="landlook:${r.id}" title="${t('land.look')}">🗺</button></div>
       <div class="muted small">${t('s.' + r.climate)} · ${tn('land.plots', r.plots.length)}</div>
+      ${climb(r)}
       ${regionSummary(r)}
       <button class="big" data-act="claim:${r.id}" ${s.claims > 0 ? '' : 'disabled'}>🧭 ${t('land.claim')}</button>
     </div>`).join('');
