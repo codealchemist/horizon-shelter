@@ -10,8 +10,7 @@
 # Sidecar robot.parts.json values: hip = hip height, leg_x = sideways offset of each leg.
 #
 # Regenerate: python3 -I art/run_in_blender.py art/robot.py --pull art/out/blender (see art/BLENDER_NOTES.md), which
-# also saves robot.parts.json; --pull public/models only to put it in the game (move the old robot.glb and
-# robot.parts.json away first: they are never replaced).
+# also saves robot.parts.json; --pull public/models only to put it in the game.
 
 clear_scene()
 

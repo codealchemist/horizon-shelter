@@ -118,7 +118,7 @@ except Rejected as e: sys.exit(str(e))' "$GLB_CHECKER" "$tmp" || die "${dst##*/}
     ;;
 
   compare)
-    # Needs art/out/blender/NAME.glb (run_in_blender.py + pull-glb) and art/out/sculta/NAME.glb, and the
+    # Needs art/out/blender/NAME.glb (run_in_blender.py --pull) and art/out/sculta/NAME.glb, and the
     # dev server (`npm run dev`, port 5178) to serve the viewer. Writes art/out/compare_NAME.png.
     name="${2:-}"; [ -n "$name" ] || die "usage: compare NAME"
     root="$(cd "$HERE/../.." && pwd)"

@@ -5,15 +5,14 @@ Read this before writing or changing a model script in `art/`. Everything here w
 ## Run
 ```bash
 python3 -I art/run_in_blender.py --check art/my_model.py                   # build + check only: one line, then problems
-python3 -I art/run_in_blender.py art/my_model.py --pull art/out/blender     # export and copy the .glb out (replaced under art/out)
+python3 -I art/run_in_blender.py art/my_model.py --pull art/out/blender     # export and copy the .glb out
 python3 -I art/run_in_blender.py -v art/buildings.py repair_shop            # ARG = "repair_shop"; -v adds a line per part
 python3 -I art/compare_glb.py OLD.glb NEW.glb                               # after a refactor: same nodes, materials, triangles?
 ```
 - `lib_blender.py` goes in front of every script (so no imports needed: `bpy`, `bmesh`, `math`, `Matrix`, `Vector` are there).
 - Output: `OK name: 1,492 tris, 6 parts, 6/6 closed, 106 KB`, then `! part: N open edges, N flat faces` lines. `sculta.sh run` prints the same shape.
 - Errors print once, as `ERR my_model.py:42: NameError: ...` with the script's own line.
-- `export(root, "name")` writes `name.glb` in the container (`/home/blender/work/export`); `--pull DIR` copies it out through
-  pull-glb's checks. Into `public/models` only when the model should go in the game (an existing file is never replaced there).
+- `export(root, "name")` writes `name.glb` in the container (`/home/blender/work/export`); `--pull DIR` copies it out (see README “3D models: two tools”).
 - The game finds parts only through the model's sidecar `name.parts.json` (README "Model parts sidecar"), never glTF extras
   (not exported). `light()`, `spin()`, `beam()`, `value()` and `mark()` record it; `export()` prints it as a `parts name: {…}`
   line, which `--pull` saves beside the .glb (with `blender-job`: pipe the output into `python3 -I art/save_parts.py DIR`).
