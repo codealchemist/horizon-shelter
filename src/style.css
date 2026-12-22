@@ -622,11 +622,12 @@ button.toggled { border-color: var(--accent); background: rgba(78, 225, 193, 0.1
 .goal-step b { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .dash-title h2.good { color: var(--good); }
 .victory { max-width: 620px; text-align: center; }
-.victory-scene { position: relative; height: 210px; margin-bottom: 14px; border-radius: 12px; overflow: hidden; color: #1a2130;
+.victory-scene { position: relative; height: 210px; margin-bottom: 14px; border-radius: 12px; overflow: hidden;
   background: linear-gradient(180deg, #22365c 0%, #b8607a 55%, #f2b46b 100%); }
-.victory-peak .ic { position: absolute; left: 50%; bottom: -70px; width: 320px; height: 320px; transform: translateX(-50%); fill: #1a2130; }
-.victory-robot .ic { position: absolute; left: 50%; top: 4px; width: 34px; height: 34px; transform: translateX(-50%); color: #fff; }
-.victory-kpis { grid-template-columns: repeat(4, 1fr); }
+.victory-peak { position: absolute; inset: 62px 0 0; background: #1a2130;
+  clip-path: polygon(0 78%, 12% 58%, 21% 66%, 34% 34%, 40% 40%, 48% 0, 52% 0, 59% 30%, 66% 24%, 79% 60%, 88% 50%, 100% 72%, 100% 100%, 0 100%); }
+.victory-robot .ic { position: absolute; left: 50%; top: 31px; width: 34px; height: 34px; transform: translateX(-50%); color: #fff; }
+.victory-kpis { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 
 /* Overview minimap: the whole land, low-res (one canvas pixel per CSS pixel, scaled pixelated) */
 #minimap { position: absolute; right: 10px; bottom: 10px; z-index: 4; width: 210px; height: 150px; padding: 4px;

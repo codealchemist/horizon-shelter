@@ -55,7 +55,7 @@ export function victoryHtml(s: GameState, tab: string): string {
   const title = region ? regionName(region) : t('mtn.area');
   if (tab !== 'report') {
     return `<div class="card victory">
-      <div class="victory-scene"><span class="victory-peak">⛰</span><span class="victory-robot">🤖</span></div>
+      <div class="victory-scene"><div class="victory-peak"></div><span class="victory-robot">🤖</span></div>
       <h1>${t('goal.won')}</h1>
       <p>${fill('goal.scene', { r: title })}</p>
       <button class="big resume" data-act="mtab:report">${t('goal.report')}</button>
