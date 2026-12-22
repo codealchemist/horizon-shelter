@@ -1,0 +1,36 @@
+{
+  "format": 1,
+  "model": "generator",
+  "root": "building_generator",
+  "values": {
+    "height": 92.0
+  },
+  "parts": [
+    {
+      "node": "light_1",
+      "light": "#7ff3ff"
+    },
+    {
+      "node": "light_2",
+      "light": "#ff4a3d"
+    },
+    {
+      "node": "light_3",
+      "light": "#ff4a3d"
+    },
+    {
+      "node": "rotor_a",
+      "spin": {
+        "axis": "z",
+        "speed": 2.4
+      }
+    },
+    {
+      "node": "rotor_b",
+      "spin": {
+        "axis": "z",
+        "speed": 2.7
+      }
+    }
+  ]
+}

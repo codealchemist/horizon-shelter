@@ -2,10 +2,10 @@
 #
 # Same footprint, facing and size as the code-built model in src/three/models.ts (`mainShelter`): ~90 units wide,
 # door facing the camera (Blender -Y, which glTF turns into +Z), roof hatch at ~48, mast to ~84.
-# The game finds parts by their custom properties (glTF extras → three.js userData):
-#   root `building_main_shelter`  height = roof height, for smoke, scaffolding and badges
-#   role = "light", color = "#rrggbb"   glows (the game swaps its material)
-#   role = "spin", axis = "x"|"y"|"z" (three.js axes), speed = radians/s   turns while staffed
+# The game finds parts by name through the sidecar main_shelter.parts.json (recorded by lib light()/spin()/new_root(), printed by export()):
+#   values.height = roof height, for smoke, scaffolding and badges
+#   light = "#rrggbb"   glows (the game swaps its material)
+#   spin = {axis: "x"|"y"|"z" (three.js axes), speed: radians/s}   turns while staffed
 # Everything else is one mesh, `shelter_body`, with toon colours per material and ambient occlusion computed here by
 # ray casting and stored per face corner in its colour attribute (the game multiplies it into the material colour).
 #
@@ -170,13 +170,13 @@ body.add(cube, "white", box(6, 6, 7, MX, MY, 66), bevel=0.4)
 body.build(root)
 
 # ── Lights (the game swaps their material) ──────────────────────────────────
-light(root, WARM, cube, box(20, 1.0, 21, 0, FY - 9.4, 1))
-light(root, WARM, cyl(10.5, 10.5, 0.8, 12), T((0, 0, top + 2.4)))
-light(root, RED_LIGHT, cube, box(3, 3, 3, MX, MY, 84))
+light(root, WARM, cube, box(20, 1.0, 21, 0, FY - 9.4, 1), name="light_door")
+light(root, WARM, cyl(10.5, 10.5, 0.8, 12), T((0, 0, top + 2.4)), name="light_hatch")
+light(root, RED_LIGHT, cube, box(3, 3, 3, MX, MY, 84), name="light_beacon")
 for x in (-15.5, 15.5):
-    light(root, WARM, cube, box(3.2, 1.6, 2.2, x, FY - 11, 28.4))
+    light(root, WARM, cube, box(3.2, 1.6, 2.2, x, FY - 11, 28.4), name=f"light_lamp_{'l' if x < 0 else 'r'}")
 for x in (-28, 28):
-    light(root, CYAN, cube, box(4, 0.6, 1.2, x, FY - 4.7, 7.5))
+    light(root, CYAN, cube, box(4, 0.6, 1.2, x, FY - 4.7, 7.5), name=f"light_cab_{'l' if x < 0 else 'r'}")
 
 # ── Radar: turns while the shelter is staffed (around three.js Y = Blender Z) ─
 radar, kw = spin("radar", root, V3(MX, 74, -MY), "y", 1.6)

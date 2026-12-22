@@ -1,0 +1,46 @@
+{
+  "format": 1,
+  "model": "charging_bay",
+  "root": "building_charging_bay",
+  "values": {
+    "height": 24.0
+  },
+  "parts": [
+    {
+      "node": "light_1",
+      "light": "#7cf29b"
+    },
+    {
+      "node": "light_2",
+      "light": "#7cf29b"
+    },
+    {
+      "node": "light_3",
+      "light": "#7cf29b"
+    },
+    {
+      "node": "light_4",
+      "light": "#7cf29b"
+    },
+    {
+      "node": "light_5",
+      "light": "#7cf29b"
+    },
+    {
+      "node": "light_6",
+      "light": "#7cf29b"
+    },
+    {
+      "node": "light_7",
+      "light": "#7cf29b"
+    },
+    {
+      "node": "light_8",
+      "light": "#7cf29b"
+    },
+    {
+      "node": "light_9",
+      "light": "#ffd36b"
+    }
+  ]
+}

@@ -7,10 +7,11 @@
 #   robot_leg    one piston leg + foot, hanging from the hip at its origin; drawn twice and swung while walking
 #   robot_head   visor head (white = chassis paint, picked per robot)
 #   robot_light  beacon and light bar (white = team colour, drawn unlit so it glows)
-# Root `robot` extras: hip = hip height, leg_x = sideways offset of each leg.
+# Sidecar robot.parts.json values: hip = hip height, leg_x = sideways offset of each leg.
 #
-# Regenerate: python3 -I art/run_in_blender.py art/robot.py --pull art/out/blender (see art/BLENDER_NOTES.md);
-# --pull public/models only to put it in the game (move the old robot.glb away first: it is never replaced).
+# Regenerate: python3 -I art/run_in_blender.py art/robot.py --pull art/out/blender (see art/BLENDER_NOTES.md), which
+# also saves robot.parts.json; --pull public/models only to put it in the game (move the old robot.glb and
+# robot.parts.json away first: they are never replaced).
 
 clear_scene()
 
@@ -50,7 +51,9 @@ def box(w, d, h, x=0, y=0, z=0):
     return B(w, h, d, x, z, -y)
 
 
-root = empty("robot", None, V3(0, 0, 0), hip=HIP, leg_x=LEG_X)
+root = empty("robot", None, V3(0, 0, 0))
+value("hip", HIP)
+value("leg_x", LEG_X)
 
 # ── Body: a stocky boxy chassis (white = status colour), arms, battery pack on the back ─────────────
 body = Part("robot_body")

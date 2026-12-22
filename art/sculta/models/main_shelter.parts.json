@@ -1,0 +1,36 @@
+{
+  "format": 1,
+  "model": "main_shelter",
+  "values": {
+    "height": 48
+  },
+  "parts": [
+    {
+      "node": "light_beacon",
+      "light": "#ff4a3d"
+    },
+    {
+      "node": "light_cabinets",
+      "light": "#7ff3ff"
+    },
+    {
+      "node": "light_door",
+      "light": "#ffd36b"
+    },
+    {
+      "node": "light_hatch",
+      "light": "#ffd36b"
+    },
+    {
+      "node": "light_lamps",
+      "light": "#ffd36b"
+    },
+    {
+      "node": "radar",
+      "spin": {
+        "axis": "y",
+        "speed": 1.6
+      }
+    }
+  ]
+}

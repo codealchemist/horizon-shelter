@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "model": "cargo",
+  "values": {},
+  "parts": [
+    {
+      "node": "light_lamp",
+      "light": "#ffb347"
+    }
+  ]
+}

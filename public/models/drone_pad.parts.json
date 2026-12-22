@@ -1,0 +1,69 @@
+{
+  "format": 1,
+  "model": "drone_pad",
+  "root": "building_drone_pad",
+  "values": {
+    "height": 26.0
+  },
+  "parts": [
+    {
+      "node": "light_1",
+      "light": "#ffffff"
+    },
+    {
+      "node": "light_10",
+      "light": "#ffffff"
+    },
+    {
+      "node": "light_11",
+      "light": "#7cf29b"
+    },
+    {
+      "node": "light_12",
+      "light": "#7cf29b"
+    },
+    {
+      "node": "light_13",
+      "light": "#7ff3ff"
+    },
+    {
+      "node": "light_2",
+      "light": "#7cf29b"
+    },
+    {
+      "node": "light_3",
+      "light": "#7cf29b"
+    },
+    {
+      "node": "light_4",
+      "light": "#ffffff"
+    },
+    {
+      "node": "light_5",
+      "light": "#7cf29b"
+    },
+    {
+      "node": "light_6",
+      "light": "#7cf29b"
+    },
+    {
+      "node": "light_7",
+      "light": "#ffffff"
+    },
+    {
+      "node": "light_8",
+      "light": "#7cf29b"
+    },
+    {
+      "node": "light_9",
+      "light": "#7cf29b"
+    },
+    {
+      "node": "radar",
+      "spin": {
+        "axis": "y",
+        "speed": 1.2
+      }
+    }
+  ]
+}

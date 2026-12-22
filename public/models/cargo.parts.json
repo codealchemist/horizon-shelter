@@ -1,0 +1,60 @@
+{
+  "format": 1,
+  "model": "cargo",
+  "root": "building_cargo",
+  "values": {
+    "height": 10.0
+  },
+  "parts": [
+    {
+      "node": "light_1",
+      "light": "#ffffff"
+    },
+    {
+      "node": "light_2",
+      "light": "#ffb347"
+    },
+    {
+      "node": "rotor_0",
+      "spin": {
+        "axis": "y",
+        "speed": -34.0
+      }
+    },
+    {
+      "node": "rotor_1",
+      "spin": {
+        "axis": "y",
+        "speed": 34.0
+      }
+    },
+    {
+      "node": "rotor_2",
+      "spin": {
+        "axis": "y",
+        "speed": -34.0
+      }
+    },
+    {
+      "node": "rotor_3",
+      "spin": {
+        "axis": "y",
+        "speed": 34.0
+      }
+    },
+    {
+      "node": "rotor_4",
+      "spin": {
+        "axis": "y",
+        "speed": -34.0
+      }
+    },
+    {
+      "node": "rotor_5",
+      "spin": {
+        "axis": "y",
+        "speed": 34.0
+      }
+    }
+  ]
+}

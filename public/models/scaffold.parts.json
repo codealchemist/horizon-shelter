@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "model": "scaffold",
+  "root": "building_scaffold",
+  "values": {
+    "height": 0.0,
+    "tier": 14.0
+  },
+  "parts": []
+}

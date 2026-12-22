@@ -1,10 +1,9 @@
 // Robots in the 3D world, drawn as instanced batches. With the Blender walking utility robot (public/models/robot.glb,
 // made by art/robot.py) each robot is a body, two legs that swing while walking, a visor head and a beacon light; until
-// it loads, or if it fails, each robot is a simple capsule. The chassis shell always shows the robot's status colour.
+// it loads (with its sidecar robot.parts.json: hip height, leg offset), or if it fails, each robot is a simple capsule. The chassis shell always shows the robot's status colour.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-
-export const ROBOT_URL = `${import.meta.env.BASE_URL}models/robot.glb`;
+import { loadModelWithParts } from './modelParts';
 
 /** Head paint, picked per robot by id; the beacon shows the team colour. */
 const PAINT = ['#e0b13a', '#e8e4dc', '#d9743a', '#8d949d', '#c9a227'].map((c) => new THREE.Color(c));
@@ -65,12 +64,11 @@ export class Crowd {
     this.group.name = 'people';
   }
 
-  /** Loads the Blender robot; on failure the capsules stay. */
-  load(url = ROBOT_URL) {
-    new GLTFLoader().loadAsync(url).then((gltf) => {
-      const root = gltf.scene.getObjectByName('robot');
+  /** Loads the Blender robot and its sidecar; on failure the capsules stay. */
+  load() {
+    loadModelWithParts(new GLTFLoader(), 'robot', ['hip', 'leg_x']).then(({ root, parts }) => {
       const part = (name: string) => {
-        const o = root?.getObjectByName(name) as THREE.Mesh | undefined;
+        const o = root.getObjectByName(name) as THREE.Mesh | undefined;
         if (!o?.isMesh) throw new Error(`no ${name} in the file`);
         return o.geometry;
       };
@@ -82,14 +80,14 @@ export class Crowd {
         legs: batch(part('robot_leg'), mat, this.max * 2),
         head: batch(part('robot_head'), mat, this.max),
         light: batch(part('robot_light'), lamp, this.max),
-        hip: Number(root!.userData.hip) || 5.6,
-        legX: Number(root!.userData.leg_x) || 1.7,
+        hip: parts.values.hip!,
+        legX: parts.values.leg_x!,
       };
       fig.light.castShadow = false;
       this.group.remove(this.capsule);
       this.group.add(fig.body, fig.legs, fig.head, fig.light);
       this.fig = fig;
-    }).catch((e) => console.warn('Robot model not loaded; robots stay capsules.', e));
+    }).catch((e) => console.warn(`Robot model not loaded; robots stay capsules.\n${e instanceof Error ? e.message : e}`));
   }
 
   begin() { this.n = 0; this.cargoN = 0; }

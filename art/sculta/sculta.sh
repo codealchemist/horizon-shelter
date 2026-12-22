@@ -9,6 +9,7 @@
 # lib.sculta (shared helpers) and the palette (palette.py, from art/lib_blender.py) go in front of every model.
 # With no OUT, `run` only checks the script. It prints `OK name: tris, parts, closed, time` (the same shape as
 # run_in_blender.py) and any problems; -v adds a line per part. Errors name the model's own line.
+# A .glb OUT gets the model's parts sidecar (MODEL.parts.json, beside the script) copied next to it.
 # OUT files: .glb .obj .stl (mesh), .png (preview render), .svg (blueprint). ARGS go to `sculta eval`
 # (default: --scene). Example:
 #   art/sculta/sculta.sh run art/sculta/models/cargo.sculta art/out/sculta/cargo.glb art/out/sculta/cargo.png
@@ -76,6 +77,17 @@ case "${1:-}" in
     python3 -I "$HERE/report.py" "$script" "$lib_lines" "$pal_lines" $verbose < "$stage/report.json" || true
     [ $status -eq 0 ] || { echo "sculta.sh: sculta exited with $status; nothing copied" >&2; exit $status; }
 
+    # A model goes with its parts sidecar (MODEL.parts.json beside the script). Staged and checked before anything is
+    # written: a symlink is copied as a link (-RP), so it is refused instead of followed.
+    side="${script%.sculta}.parts.json"; sidecar=""
+    if [ -e "$side" ] || [ -L "$side" ]; then
+      sidecar="$stage/sidecar.json"
+      cp -RP "$side" "$sidecar"
+      { [ -f "$sidecar" ] && [ ! -L "$sidecar" ]; } || die "${side##*/}: not a regular file"
+      python3 -I -c 'import json, sys; sys.exit(not isinstance(json.load(open(sys.argv[1], encoding="utf-8")), dict))' \
+        "$sidecar" 2>/dev/null || die "${side##*/}: not a JSON object"
+    fi
+
     for i in "${!outs[@]}"; do
       src="${inner[$i]}"; dst="${outs[$i]}"; tmp="$stage/out$i"
       docker cp -q "$cid:$src" "$tmp" 2>/dev/null || die "sculta did not write ${dst##*/}"
@@ -93,6 +105,15 @@ except Rejected as e: sys.exit(str(e))' "$GLB_CHECKER" "$tmp" || die "${dst##*/}
       mkdir -p "$(dirname "$dst")"
       mv -f "$tmp" "$dst"
       echo "wrote $dst ($size bytes)"
+      if [ -n "$sidecar" ] && [ "${dst##*.}" = glb ]; then
+        [ "$(basename "$dst" .glb)" = "$(basename "$script" .sculta)" ] \
+          || echo "sculta.sh: ${dst##*/} is not named like ${script##*/}; its sidecar names model $(basename "$script" .sculta)" >&2
+        side_dst="${dst%.glb}.parts.json"
+        [ ! -d "$side_dst" ] || die "${side_dst##*/}: is a folder"
+        cp "$sidecar" "$tmp.parts"
+        mv -f "$tmp.parts" "$side_dst"  # mv replaces a symlink there; cp would write to the file it points to
+        echo "wrote $side_dst"
+      fi
     done
     ;;
 
@@ -113,7 +134,7 @@ except Rejected as e: sys.exit(str(e))' "$GLB_CHECKER" "$tmp" || die "${dst##*/}
     ;;
 
   *)
-    sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac

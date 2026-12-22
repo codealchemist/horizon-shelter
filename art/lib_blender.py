@@ -1,11 +1,13 @@
 # Shared helpers for the building scripts in art/ (run inside Blender; art/run_in_blender.py puts this file in front
-# of the script it sends, so a script uses these names directly).
+# of the script it sends, so a script uses these names directly). Part roles go in the model's parts sidecar, not in
+# glTF extras: see "Part roles" below.
 #
 # Coordinates: the helpers take three.js-style positions as the game's code-built models use them
 # (x right, y up, z toward the camera), so models port one to one. Blender is Z up with the front at -Y:
 # three (x, y, z) = Blender (x, -z, y). glTF export turns it back.
 import contextlib
 import io
+import json
 import math
 import os
 
@@ -36,6 +38,7 @@ def turn(a):
 
 
 def clear_scene():
+    reset_parts()
     for ob in list(bpy.data.objects):
         bpy.data.objects.remove(ob)
     for me in list(bpy.data.meshes):
@@ -230,7 +233,7 @@ class Part:
         bpy.data.meshes.remove(me)
         return self
 
-    def build(self, parent, location=Vector(), **props):
+    def build(self, parent, location=Vector()):
         me = bpy.data.meshes.new(self.name)
         self.bm.normal_update()
         self.bm.to_mesh(me)
@@ -244,43 +247,76 @@ class Part:
         bpy.context.scene.collection.objects.link(ob)
         ob.parent = parent
         ob.location = location
-        for k, v in props.items():
-            ob[k] = v
         return ob
+
+
+# ── Part roles: the sidecar <model>.parts.json (see README "Model parts sidecar") ─
+# The game reads part roles and model values only from the sidecar, never from glTF extras. Scripts record them
+# here (light, spin, beam, value); export() prints the sidecar as a `parts <model>: {json}` line in its report,
+# which art/save_parts.py writes next to the .glb.
+PARTS = {"values": {}, "parts": {}}
+
+
+def reset_parts():
+    PARTS["values"] = {}
+    PARTS["parts"] = {}
+    _light_n[0] = 0
+
+
+def mark(name, **props):
+    """Give the object `name` roles in the sidecar; a part may have several (light=…, spin=…, beam=True)."""
+    PARTS["parts"].setdefault(name, {}).update(props)
+
+
+def value(key, v):
+    """A number for the whole model in the sidecar: height (roof), tier (scaffold), hip, leg_x (robot)."""
+    PARTS["values"][key] = float(v)
+
+
+def is_light(ob):
+    return "light" in PARTS["parts"].get(ob.name, {})
 
 
 def new_root(type_, height):
     root = bpy.data.objects.new(f"building_{type_}", None)
     bpy.context.scene.collection.objects.link(root)
-    root["height"] = float(height)
+    value("height", height)
     return root
 
 
-def empty(name, parent, location, **props):
+def empty(name, parent, location):
     ob = bpy.data.objects.new(name, None)
     bpy.context.scene.collection.objects.link(ob)
     ob.parent = parent
     ob.location = location
-    for k, v in props.items():
-        ob[k] = v
     return ob
+
+
+def beam(name, parent, location):
+    """Where the scan beam starts: a marker with no mesh."""
+    mark(name, beam=True)
+    return empty(name, parent, location)
 
 
 _light_n = [0]
 
 
-def light(parent, color, make, matrix, location=Vector()):
-    """A part the game lights up (warm windows, screens, beacons): it swaps the material for a glow."""
+def light(parent, color, make, matrix, location=Vector(), name=None):
+    """A part the game lights up (warm windows, screens, beacons): it swaps the material for a glow.
+    Unnamed lights are numbered per model (light_1, light_2 … in the order they are made)."""
     _light_n[0] += 1
-    p = Part(f"light_{_light_n[0]}")
+    name = name or f"light_{_light_n[0]}"
+    p = Part(name)
     p.add(make, ("light_" + color.strip("#"), color), matrix)
-    return p.build(parent, location, role="light", color=color)
+    mark(name, light=color)
+    return p.build(parent, location)
 
 
 def spin(name, parent, location, axis, speed):
     """A part that turns while the building is staffed; build its geometry around its own origin.
     `axis` is the three.js axis (y = up, z = toward the camera)."""
-    return Part(name), dict(parent=parent, location=location, role="spin", axis=axis, speed=float(speed))
+    mark(name, spin={"axis": axis, "speed": float(speed)})
+    return Part(name), dict(parent=parent, location=location)
 
 
 # ── Lattice tower ───────────────────────────────────────────────────────────
@@ -341,7 +377,7 @@ def bake_ao(root, rays=28, max_d=24.0, strength=0.8, ground=True):
         a = i * 2.39996
         dirs.append(Vector((r * math.cos(a), r * math.sin(a), math.sqrt(1 - t))))
     for ob in meshes:
-        if ob.get("role") == "light":
+        if is_light(ob):
             continue
         me = ob.data
         mw = world_matrix(ob)
@@ -389,9 +425,22 @@ def _report(root, type_, kb):
     return "\n".join([head] + lines)
 
 
+def sidecar(type_, root):
+    """The model's parts sidecar (<type_>.parts.json) as one line of JSON; checks that every entry names an object."""
+    names = {ob.name for ob in bpy.context.scene.objects}
+    missing = [n for n in PARTS["parts"] if n not in names]
+    if missing:
+        raise ValueError(f"{type_}: parts with no object of that name: {', '.join(missing)}")
+    doc = {"format": 1, "model": type_, "root": root.name if root else None, "values": PARTS["values"],
+           "parts": [dict(node=n, **p) for n, p in sorted(PARTS["parts"].items())]}
+    return json.dumps(doc, separators=(",", ":"))
+
+
 def export(root, type_):
     """Export the scene as <type_>.glb (CHECK: only check it). Returns the report; print it.
-    root: the model's root object, or None to report every mesh in the scene (a kit of props)."""
+    root: the model's root object, or None to report every mesh in the scene (a kit of props).
+    The report ends with a `parts <type_>: {json}` line, the sidecar; art/save_parts.py saves it."""
+    parts = f"\nparts {type_}: {sidecar(type_, root)}" if root else ""
     if CHECK:
         return _report(root, type_, None)
     out = os.path.join(EXPORT_DIR, f"{type_}.glb")
@@ -400,7 +449,7 @@ def export(root, type_):
         os.remove(out)
     with contextlib.redirect_stdout(io.StringIO()):  # the exporter logs every primitive
         bpy.ops.export_scene.gltf(
-            filepath=out, export_format="GLB", export_apply=True, export_yup=True, export_extras=True,
+            filepath=out, export_format="GLB", export_apply=True, export_yup=True, export_extras=False,
             export_vertex_color="ACTIVE", export_normals=True, export_materials="EXPORT",
         )
-    return _report(root, type_, os.path.getsize(out) // 1024)
+    return _report(root, type_, os.path.getsize(out) // 1024) + parts

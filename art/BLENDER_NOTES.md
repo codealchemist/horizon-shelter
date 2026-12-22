@@ -14,11 +14,15 @@ python3 -I art/compare_glb.py OLD.glb NEW.glb                               # af
 - Errors print once, as `ERR my_model.py:42: NameError: ...` with the script's own line.
 - `export(root, "name")` writes `name.glb` in the container (`/home/blender/work/export`); `--pull DIR` copies it out through
   pull-glb's checks. Into `public/models` only when the model should go in the game (an existing file is never replaced there).
+- The game finds parts only through the model's sidecar `name.parts.json` (README "Model parts sidecar"), never glTF extras
+  (not exported). `light()`, `spin()`, `beam()`, `value()` and `mark()` record it; `export()` prints it as a `parts name: {…}`
+  line, which `--pull` saves beside the .glb (with `blender-job`: pipe the output into `python3 -I art/save_parts.py DIR`).
+  Entries name objects, so give every object a plain, unique name (no `.001`).
 
 ## Script shape
 ```python
 clear_scene()
-root = new_root("water_tower", height=58)          # building_<type>; height = roof height for smoke, badges, scaffolding
+root = new_root("water_tower", height=58)          # building_<type>; sidecar height = roof height for smoke, badges, scaffolding
 body = Part("tower_body")
 body.add(cube, "concrete", B(4, 2, 4, 10, 0, 10), bevel=0.4)       # maker, material, placement
 strut(body, "metal", (12, 0, 12), (7, 36, 7), 1.6)                 # beam between two points
@@ -47,14 +51,15 @@ print(export(root, "water_tower"))       # export(None, name) for a kit of loose
 | Helper | What it does |
 |---|---|
 | `Part(name).add(make, mat, matrix, bevel=0, post=None)` | Adds one piece; pieces are joined (not unioned) into one mesh per part. `post=seams()` insets big faces into panel lines (`seam` material). |
-| `.build(parent, location=Vector(), **props)` | Makes the object; props become glTF extras. |
+| `.build(parent, location=Vector())` | Makes the object. |
 | `cube`, `cyl(rb, rt, h, seg=8)`, `ring(r_out, r_in, h, seg=16)`, `taper_box(bw, bd, tw, td, h)`, `prism(yz_points, length)`, `torus(R, r)`, `sphere_cap(r, fill=False)` | Shape makers. `sphere_cap` is open at the bottom: `fill=True` closes it; a dish seen from behind needs `bmesh.ops.solidify`. `cyl(r, 0, h)` gives a proper pointed cone. |
 | `strut(part, mat, p0, p1, w, h=None, bevel=0)` | Box beam between two game points. |
 | `along(a, b)` | `(matrix, length)` standing a shape built along +Z from Blender point `a` to `b` (for round beams: `cyl(r, r, length)`). |
 | `lattice(part, h, rb, rt, mat, x, y, z, levels=4)` | Four-legged braced tower (frustum). |
-| `light(parent, color, make, matrix)` | A part the game lights up: `role=light`, `color`. Colours: `WARM`, `CYAN`, `RED_LIGHT` or any hex. |
-| `spin(name, parent, location, axis, speed)` | Returns `(part, kw)`: add pieces, then `part.build(**kw)`. `axis` is the game's (`"y"` = vertical). |
-| `empty(name, parent, location, role="beam")` | A marker with props and no mesh (scan beam start). |
+| `light(parent, color, make, matrix, name=None)` | A part the game lights up (sidecar `light`); unnamed lights are `light_1`, `light_2` … per model. Colours: `WARM`, `CYAN`, `RED_LIGHT` or any hex. |
+| `spin(name, parent, location, axis, speed)` | Returns `(part, kw)`: add pieces, then `part.build(**kw)`. `axis` is the game's (`"y"` = vertical). Sidecar `spin`. |
+| `beam(name, parent, location)` | A marker with no mesh where the scan beam starts (sidecar `beam`). `empty(name, parent, location)` is a plain marker. |
+| `value(key, v)`, `mark(name, **roles)` | A model value in the sidecar (`tier`, `hip`, `leg_x`; `new_root` sets `height`); more roles for a part (`mark("beacon", light="#ffb347")` on a spinning part makes it both). |
 | `bake_ao(root, rays=24)` | Ambient occlusion into vertex colours; call once, after building, before `export`. Skipped with `--check`. |
 
 Materials: a key of `C` (`concrete`, `concrete_dark`, `seam`, `metal`, `metal_light`, `dark`, `white`, `yellow`, `red`, `rust`,

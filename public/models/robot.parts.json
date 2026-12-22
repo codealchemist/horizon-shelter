@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "model": "robot",
+  "root": "robot",
+  "values": {
+    "hip": 5.6,
+    "leg_x": 1.7
+  },
+  "parts": []
+}

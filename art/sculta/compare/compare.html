@@ -21,9 +21,10 @@
 </div>
 <script type="module">
 // Same renderer, lights and cameras for both models; neutral (not the game's toon look).
-// Parts named light_* glow in their base colour, as the game would make them.
+// Lights (from each model's parts sidecar, NAME.parts.json beside the .glb) glow in their base colour, as in the game.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { loadModelWithParts, resolveParts } from '/src/three/modelParts.ts';
 
 const W = 640, H = 480;
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -35,7 +36,7 @@ renderer.shadowMap.autoUpdate = false;  // nothing moves: draw each scene's shad
 renderer.setScissorTest(true);
 document.getElementById('grid').prepend(renderer.domElement);
 
-function scene(model) {
+function scene(model, lit) {
   const s = new THREE.Scene();
   s.background = new THREE.Color('#9fb3c4');
   s.add(new THREE.HemisphereLight('#ffffff', '#5b5246', 1.4));
@@ -53,10 +54,7 @@ function scene(model) {
   model.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = o.receiveShadow = true;
-    // a light as the game sees it (Blender: role extra) or by the Sculta part-name stand-in (issue #14)
-    let lit = false;
-    for (let p = o; p && !lit; p = p.parent) lit = p.userData.role === 'light' || p.name.startsWith('light_');
-    if (lit) {
+    if (lit.has(o)) {
       const m = o.material.clone();
       m.emissive = m.color.clone();
       m.emissiveIntensity = 1.2;
@@ -73,10 +71,11 @@ const top = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1000);
 top.up.set(0, 0, -1);
 const door = new THREE.PerspectiveCamera(30, W / H, 1, 2000);
 
-// ?m=<name> loads art/out/blender/<name>.glb and art/out/sculta/<name>.glb (served by the dev server)
+// ?m=<name> loads art/out/blender/<name>.glb and art/out/sculta/<name>.glb with their sidecars (served by the dev server)
 const name = new URLSearchParams(location.search).get('m') || 'main_shelter';
-const load = (url) => new GLTFLoader().loadAsync(url).then((g) => scene(g.scene));
-const [blender, sculta] = await Promise.all([load(`/art/out/blender/${name}.glb`), load(`/art/out/sculta/${name}.glb`)]);
+const load = (tool) => loadModelWithParts(new GLTFLoader(), name, [], `/art/out/${tool}/`)
+  .then(({ root, parts }) => scene(root, new Set(resolveParts(root, parts).lights.map((l) => l.mesh))));
+const [blender, sculta] = await Promise.all([load('blender'), load('sculta')]);
 // frame every view on both models (offsets tuned on the ~130-unit Main Shelter, scaled by k)
 const box = new THREE.Box3().setFromObject(blender.userData.model).union(new THREE.Box3().setFromObject(sculta.userData.model));
 const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
