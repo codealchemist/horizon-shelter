@@ -23,8 +23,6 @@ export const AREAS: Area[] = [
   { sector: 'north_ridge', wing: 0 }, { sector: 'perimeter', wing: 0 }, { sector: 'center', wing: 0 },
   { sector: 'perimeter', wing: 1 }, { sector: 'lowlands', wing: 0 },
 ];
-/** The starting map's areas, then one per claimed region. */
-export const areaList = (): Area[] => [...AREAS, ...LAND.regions.map((r) => ({ sector: r.climate, wing: -1, region: r.id }))];
 const regionById = (id: string) => LAND.regions.find((r) => r.id === id);
 export const areaRect = (a: Area) => {
   const r = a.region ? regionById(a.region) : undefined;

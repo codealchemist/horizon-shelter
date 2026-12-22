@@ -442,7 +442,11 @@ def drone_pad():
     light(root, CYAN, cube, B(12, 3, 0.6, -30, 7.5, -20.5))
     p, kw = spin("radar", root, V3(-30, 21, -28), "y", 1.2)
     p.add(cyl(1, 1, 1.4, 8), "metal", Matrix())
-    p.add(sphere_cap(5, 0.25, 12, 6), "white", T(V3(0, 1.4, 0)) @ Rx(math.pi / 2.6))
+
+    def small_dish(bm):                                                           # solid, so it shows from behind too
+        sphere_cap(5, 0.25, 12, 6)(bm)
+        bmesh.ops.solidify(bm, geom=list(bm.faces), thickness=0.3)
+    p.add(small_dish, "white", T(V3(0, 1.4, 0)) @ Rx(math.pi / 2.6))
     p.build(**kw)
     return root
 

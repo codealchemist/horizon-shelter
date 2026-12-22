@@ -19,7 +19,7 @@ def cargo():
     root = new_root("cargo", 10)
     b = Part("cargo_body")
     b.add(cube, "white", B(26, 5, 12, 0, 2, 0), bevel=1.2)                      # fuselage
-    b.add(sphere_cap(6, frac=0.3, useg=14, vseg=8), "white", at(0, 5.6, 0) @ S(1.9, 0.9, 0.7))
+    b.add(sphere_cap(6, frac=0.3, useg=14, vseg=8, fill=True), "white", at(0, 5.6, 0) @ S(1.9, 0.9, 0.7))
     b.add(cube, "roof_blue", B(26.4, 1.2, 12.4, 0, 3.4, 0))                    # band
     b.add(cube, "glass", at(12.6, 4.4, 0) @ Rz(0.4) @ B(2, 2.4, 7))             # sensor window at the nose
     b.add(cube, "yellow", B(4, 0.4, 12.6, -8, 4.2, 0))                          # hazard stripe
@@ -59,7 +59,7 @@ def drone():
     root = new_root("drone", 6)
     b = Part("drone_body")
     b.add(cube, TEAM, B(9, 3, 9), bevel=1.0)
-    b.add(sphere_cap(4.2, frac=0.35, useg=12, vseg=8), TEAM, at(0, 1.6, 0) @ S(1, 1, 0.8))
+    b.add(sphere_cap(4.2, frac=0.35, useg=12, vseg=8, fill=True), TEAM, at(0, 1.6, 0) @ S(1, 1, 0.8))
     b.add(cube, "dark", B(6, 1.6, 7, 0, -1.4, 0), bevel=0.4)   # battery
     for (x, z) in ((-9, -9), (9, -9), (-9, 9), (9, 9)):
         strut(b, "dark", (x * 0.25, 1.2, z * 0.25), (x, 2.0, z), 1.4, 1.0)

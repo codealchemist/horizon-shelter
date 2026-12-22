@@ -2,7 +2,7 @@
 #
 # Same footprint, facing and size as the code-built model in src/three/models.ts (`mainShelter`): ~90 units wide,
 # door facing the camera (Blender -Y, which glTF turns into +Z), roof hatch at ~48, mast to ~84.
-# The game finds parts by name through the sidecar main_shelter.parts.json (lib mark()/value(), printed by export()):
+# The game finds parts by name through the sidecar main_shelter.parts.json (recorded by lib light()/spin()/new_root(), printed by export()):
 #   values.height = roof height, for smoke, scaffolding and badges
 #   light = "#rrggbb"   glows (the game swaps its material)
 #   spin = {axis: "x"|"y"|"z" (three.js axes), speed: radians/s}   turns while staffed
@@ -10,124 +10,22 @@
 # ray casting and stored per face corner in its colour attribute (the game multiplies it into the material colour).
 #
 # Regenerate: python3 -I art/run_in_blender.py art/main_shelter.py --pull art/out/blender (see art/BLENDER_NOTES.md)
-# Runs with lib_blender.py in front (bpy, bmesh, math, Matrix, T/S/R*, export, bake_ao); the local Part, cube, cyl,
-# mat and light below are this script's own (Blender axes), predating the lib.
 
 clear_scene()
-
-MATS: dict[str, bpy.types.Material] = {}
-
-
-def mat(name: str, hex_: str):
-    if name not in MATS:
-        m = bpy.data.materials.new(name)
-        m.use_nodes = True
-        h = hex_.lstrip("#")
-        srgb = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
-        lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in srgb]
-        bsdf = m.node_tree.nodes["Principled BSDF"]
-        bsdf.inputs["Base Color"].default_value = (*lin, 1)
-        bsdf.inputs["Roughness"].default_value = 0.85
-        m.diffuse_color = (*lin, 1)
-        MATS[name] = m
-    return MATS[name]
-
-
-CONCRETE = ("concrete", "#a3a6ab")
-CONCRETE_DARK = ("concrete_dark", "#767b82")
-SEAM = ("seam", "#8c9197")
-METAL = ("metal", "#5d646e")
-METAL_LIGHT = ("metal_light", "#8d949d")
-HAZARD = ("hazard", "#e0b13a")
-HAZARD_DARK = ("hazard_dark", "#2f3136")
-WHITE = ("white", "#e8e4dc")
-DOOR_RECESS = ("door_recess", "#3a3d42")
-WARM = "#ffd36b"
-RED = "#ff4a3d"
-
-class Part:
-    """One mesh object built from many pieces, each with its own material."""
-
-    def __init__(self, name: str):
-        self.name = name
-        self.bm = bmesh.new()
-        self.mats: list[tuple[str, str]] = []
-
-    def add(self, make, m, matrix=Matrix(), bevel=0.0, post=None):
-        tmp = bmesh.new()
-        make(tmp)
-        bmesh.ops.transform(tmp, matrix=matrix, verts=tmp.verts)
-        if bevel:
-            bmesh.ops.bevel(tmp, geom=list(tmp.verts) + list(tmp.edges), offset=bevel, segments=1, affect="EDGES", profile=0.5, clamp_overlap=True)
-        if post:
-            post(tmp)
-        if m not in self.mats:
-            self.mats.append(m)
-        mi = self.mats.index(m)
-        for f in tmp.faces:
-            if f.material_index == 0:
-                f.material_index = mi
-            else:  # post() marked these faces with a material of its own (1 = seam)
-                if SEAM not in self.mats:
-                    self.mats.append(SEAM)
-                f.material_index = self.mats.index(SEAM)
-        me = bpy.data.meshes.new("tmp")
-        tmp.to_mesh(me)
-        tmp.free()
-        self.bm.from_mesh(me)
-        bpy.data.meshes.remove(me)
-        return self
-
-    def build(self, parent=None, location=(0, 0, 0)):
-        me = bpy.data.meshes.new(self.name)
-        self.bm.normal_update()
-        self.bm.to_mesh(me)
-        self.bm.free()
-        for m in self.mats:
-            me.materials.append(mat(*m))
-        for p in me.polygons:
-            p.use_smooth = False
-        ob = bpy.data.objects.new(self.name, me)
-        bpy.context.scene.collection.objects.link(ob)
-        ob.location = location
-        if parent:
-            ob.parent = parent
-        return ob
-
-
-def cube(bm):
-    bmesh.ops.create_cube(bm, size=1)
-
-
-def cyl(r1, r2, h, seg=8):
-    def f(bm):
-        bmesh.ops.create_cone(bm, cap_ends=True, segments=seg, radius1=r1, radius2=r2, depth=h)
-        bmesh.ops.translate(bm, vec=(0, 0, h / 2), verts=bm.verts)
-    return f
+root = new_root("main_shelter", height=48)
+panel_seams = seams(0.55, 0.3, 4)
 
 
 def box(w, d, h, x=0, y=0, z=0):
-    """Matrix for a unit cube scaled to w×d×h with its base centre at (x, y, z)."""
-    return T((x, y, z + h / 2)) @ S(w, d, h)
+    """Place a base-centred box using this model's Blender axes."""
+    return B(w, h, d, x, z, -y)
 
-
-def panel_seams(bm):
-    """Inset every face a little: the thin border faces become dark seams between panels."""
-    faces = [f for f in bm.faces if f.calc_area() > 4]
-    res = bmesh.ops.inset_individual(bm, faces=faces, thickness=0.55, depth=-0.3, use_even_offset=True)
-    for f in res["faces"]:
-        f.material_index = 1
-
-
-root = bpy.data.objects.new("building_main_shelter", None)
-bpy.context.scene.collection.objects.link(root)
-value("height", 48)
 
 body = Part("shelter_body")
 
 # ── Foundation and base ring ────────────────────────────────────────────────
-body.add(cyl(62, 60, 2.5, 8), CONCRETE_DARK, Rz(math.pi / 8), bevel=0.6)
-body.add(cyl(57, 53, 12, 8), CONCRETE_DARK, T((0, 0, 1.5)) @ Rz(math.pi / 8), bevel=1.0, post=panel_seams)
+body.add(cyl(62, 60, 2.5, 8), "concrete_dark", Rz(math.pi / 8), bevel=0.6)
+body.add(cyl(57, 53, 12, 8), "concrete_dark", T((0, 0, 1.5)) @ Rz(math.pi / 8), bevel=1.0, post=panel_seams)
 # buttresses at the octagon corners
 for i in range(8):
     a = i / 8 * math.tau
@@ -138,7 +36,7 @@ for i in range(8):
         for v in bm.verts:
             if v.co.z > 0 and v.co.x > 0:
                 v.co.x = -0.2
-    body.add(wedge, CONCRETE, Rz(a) @ T((59, 0, 1.5)) @ S(12, 7, 16) @ T((0, 0, 0.5)), bevel=0.5)
+    body.add(wedge, "concrete", Rz(a) @ T((59, 0, 1.5)) @ S(12, 7, 16) @ T((0, 0, 0.5)), bevel=0.5)
 
 # ── Dome: panelled, with steel ribs ─────────────────────────────────────────
 R, SQ, BASE = 48.0, 0.72, 13.0
@@ -151,7 +49,7 @@ def dome(bm):
     bmesh.ops.rotate(bm, cent=(0, 0, 0), matrix=Matrix.Rotation(math.pi / 16, 3, "Z"), verts=bm.verts)
 
 
-body.add(dome, CONCRETE, T((0, 0, BASE)) @ S(1, 1, SQ), post=panel_seams)
+body.add(dome, "concrete", T((0, 0, BASE)) @ S(1, 1, SQ), post=panel_seams)
 
 
 def dome_point(az: float, pol: float, out=0.0):
@@ -190,61 +88,61 @@ def rib(az, steps=9, span=1.32, out=0.6):
 
 
 for i in range(8):
-    body.add(rib(i / 8 * math.tau + math.pi / 8), METAL_LIGHT)
+    body.add(rib(i / 8 * math.tau + math.pi / 8), "metal_light")
 
 # ── Roof hatch with railing ─────────────────────────────────────────────────
 top = BASE + R * SQ
-body.add(cyl(15, 16, 3, 12), CONCRETE_DARK, T((0, 0, top - 2)), bevel=0.5)
-body.add(cyl(12.5, 12.5, 1.6, 12), METAL, T((0, 0, top + 1)))
+body.add(cyl(15, 16, 3, 12), "concrete_dark", T((0, 0, top - 2)), bevel=0.5)
+body.add(cyl(12.5, 12.5, 1.6, 12), "metal", T((0, 0, top + 1)))
 for i in range(10):
     a = i / 10 * math.tau
-    body.add(cube, METAL_LIGHT, box(0.8, 0.8, 6, 14 * math.cos(a), 14 * math.sin(a), top + 1))
-body.add(ring(14.8, 14.0, 0.8, 12), METAL_LIGHT, T((0, 0, top + 6.2)))  # top rail (closed, 12 sides like the hatch)
+    body.add(cube, "metal_light", box(0.8, 0.8, 6, 14 * math.cos(a), 14 * math.sin(a), top + 1))
+body.add(ring(14.8, 14.0, 0.8, 12), "metal_light", T((0, 0, top + 6.2)))  # top rail (closed, 12 sides like the hatch)
 
 # ── Entrance: blast door portal, canopy, hazard band, lamps, ramp ───────────
 FY = -48.0  # portal centre (front is -Y)
-body.add(cube, CONCRETE, box(36, 18, 33, 0, FY, 0), bevel=1.2)
-body.add(cube, DOOR_RECESS, box(24, 2, 25, 0, FY - 8.6, 0.5))
+body.add(cube, "concrete", box(36, 18, 33, 0, FY, 0), bevel=1.2)
+body.add(cube, "dark", box(24, 2, 25, 0, FY - 8.6, 0.5))
 # hazard stripes framing the door
 for i in range(13):
     x = -12 + i * 2
-    body.add(cube, HAZARD if i % 2 == 0 else HAZARD_DARK, T((x, FY - 9.4, 26.8)) @ Ry(0.6) @ S(1.6, 0.8, 3.4))
-body.add(cube, HAZARD_DARK, box(27, 1.2, 0.8, 0, FY - 9.2, 24.6))
-body.add(cube, HAZARD_DARK, box(27, 1.2, 0.8, 0, FY - 9.2, 28.6))
+    body.add(cube, "yellow" if i % 2 == 0 else "hazard_dark", T((x, FY - 9.4, 26.8)) @ Ry(0.6) @ S(1.6, 0.8, 3.4))
+body.add(cube, "hazard_dark", box(27, 1.2, 0.8, 0, FY - 9.2, 24.6))
+body.add(cube, "hazard_dark", box(27, 1.2, 0.8, 0, FY - 9.2, 28.6))
 # canopy
-body.add(cube, CONCRETE_DARK, box(42, 12, 2.4, 0, FY - 12, 31.5), bevel=0.6)
+body.add(cube, "concrete_dark", box(42, 12, 2.4, 0, FY - 12, 31.5), bevel=0.6)
 for x in (-19, 19):
-    body.add(cube, METAL, T((x, FY - 16, 20)) @ Rx(-0.5) @ S(1.4, 1.4, 16))
+    body.add(cube, "metal", T((x, FY - 16, 20)) @ Rx(-0.5) @ S(1.4, 1.4, 16))
 # blast door: two leaves slid half open, the lit hall shows through the gap
 for side in (-1, 1):
     cx = side * 7.0
-    body.add(cube, METAL_LIGHT, box(10.4, 1.6, 22, cx, FY - 10.2, 0.6), bevel=0.3)
+    body.add(cube, "metal_light", box(10.4, 1.6, 22, cx, FY - 10.2, 0.6), bevel=0.3)
     for k in range(3):  # chevrons
-        body.add(cube, HAZARD if k % 2 == 0 else HAZARD_DARK, T((cx, FY - 11.1, 4 + k * 1.6)) @ Ry(side * 0.5) @ S(9, 0.4, 1.4))
+        body.add(cube, "yellow" if k % 2 == 0 else "hazard_dark", T((cx, FY - 11.1, 4 + k * 1.6)) @ Ry(side * 0.5) @ S(9, 0.4, 1.4))
     for z in (6, 16):
-        body.add(cube, METAL, box(1.4, 0.8, 1.4, cx + side * 3.6, FY - 11.1, z))
+        body.add(cube, "metal", box(1.4, 0.8, 1.4, cx + side * 3.6, FY - 11.1, z))
     # door track
-body.add(cube, METAL, box(30, 1.2, 1.2, 0, FY - 10.4, 22.6))
+body.add(cube, "metal", box(30, 1.2, 1.2, 0, FY - 10.4, 22.6))
 # ramp with side rails
 RAMP_Y, RAMP_SLOPE = FY - 26, 0.1
 ramp_z = lambda y: -1.0 + (y - RAMP_Y) * RAMP_SLOPE  # down and away from the door
-body.add(cube, METAL, T((0, RAMP_Y, -1.0)) @ Rx(RAMP_SLOPE) @ S(24, 30, 2), bevel=0.3)
+body.add(cube, "metal", T((0, RAMP_Y, -1.0)) @ Rx(RAMP_SLOPE) @ S(24, 30, 2), bevel=0.3)
 for x in (-12.5, 12.5):
     for k in range(4):
         y = FY - 13 - k * 8.5
-        body.add(cube, HAZARD, box(0.9, 0.9, 7, x, y, ramp_z(y)))
-    body.add(cube, HAZARD, T((x, RAMP_Y, ramp_z(RAMP_Y) + 7)) @ Rx(RAMP_SLOPE) @ S(0.9, 28, 0.9))
+        body.add(cube, "yellow", box(0.9, 0.9, 7, x, y, ramp_z(y)))
+    body.add(cube, "yellow", T((x, RAMP_Y, ramp_z(RAMP_Y) + 7)) @ Rx(RAMP_SLOPE) @ S(0.9, 28, 0.9))
 # wing walls beside the ramp
 for x in (-21, 21):
-    body.add(cube, CONCRETE_DARK, T((x, FY - 14, 0)) @ S(5, 12, 14) @ T((0, 0, 0.5)), bevel=0.6)
+    body.add(cube, "concrete_dark", T((x, FY - 14, 0)) @ S(5, 12, 14) @ T((0, 0, 0.5)), bevel=0.6)
 
 # ── Vents, pipes, utility boxes ─────────────────────────────────────────────
 for (x, y, rot) in ((46, -12, 0.2), (-47, 16, math.pi + 0.3)):
     m = T((x, y, 0)) @ Rz(rot)
-    body.add(cube, METAL, m @ box(12, 12, 13, 0, 0, 1.5), bevel=0.5)
+    body.add(cube, "metal", m @ box(12, 12, 13, 0, 0, 1.5), bevel=0.5)
     for k in range(4):
-        body.add(cube, HAZARD_DARK, m @ box(1.0, 10, 1.4, 6.3, 0, 4 + k * 2.6))
-    body.add(cube, METAL_LIGHT, m @ box(13, 13, 1.2, 0, 0, 14.5), bevel=0.3)
+        body.add(cube, "hazard_dark", m @ box(1.0, 10, 1.4, 6.3, 0, 4 + k * 2.6))
+    body.add(cube, "metal_light", m @ box(13, 13, 1.2, 0, 0, 14.5), bevel=0.3)
 # pipe running round the base ring
 for i in range(10):
     a0, a1 = (i - 0.2) / 16 * math.tau, (i + 0.8) / 16 * math.tau
@@ -252,50 +150,40 @@ for i in range(10):
     p1 = Vector((57.5 * math.cos(a1), 57.5 * math.sin(a1), 9))
     if p0.y < -38 or p1.y < -38:
         continue
-    d = p1 - p0
-    along = d.to_track_quat("Z", "Y").to_matrix().to_4x4()
-    along.translation = p0
-    body.add(cyl(1.4, 1.4, d.length, 6), METAL_LIGHT, along)
+    pipe, length = along(p0, p1)
+    body.add(cyl(1.4, 1.4, length, 6), "metal_light", pipe)
 # utility cabinets by the door
 for x in (-28, 28):
-    body.add(cube, WHITE, box(7, 5, 10, x, FY - 2, 1.5), bevel=0.4)
-    body.add(cube, METAL, box(7.4, 5.4, 0.8, x, FY - 2, 11.5))
+    body.add(cube, "white", box(7, 5, 10, x, FY - 2, 1.5), bevel=0.4)
+    body.add(cube, "metal", box(7.4, 5.4, 0.8, x, FY - 2, 11.5))
 
 # ── Mast with lattice bracing ───────────────────────────────────────────────
 MX, MY = -22.0, 10.0
 mast_base = BASE + R * SQ * math.sqrt(max(0.0, 1 - (MX * MX + MY * MY) / (R * R))) - 4
-body.add(cyl(2.2, 1.5, 84 - mast_base, 6), METAL, T((MX, MY, mast_base)))
+body.add(cyl(2.2, 1.5, 84 - mast_base, 6), "metal", T((MX, MY, mast_base)))
 for k in range(3):
     z = mast_base + 8 + k * 10
-    body.add(cube, METAL_LIGHT, box(9 - k * 2, 0.8, 0.8, MX, MY, z))
-    body.add(cube, METAL_LIGHT, box(0.8, 9 - k * 2, 0.8, MX, MY, z))
-body.add(cube, WHITE, box(6, 6, 7, MX, MY, 66), bevel=0.4)
+    body.add(cube, "metal_light", box(9 - k * 2, 0.8, 0.8, MX, MY, z))
+    body.add(cube, "metal_light", box(0.8, 9 - k * 2, 0.8, MX, MY, z))
+body.add(cube, "white", box(6, 6, 7, MX, MY, 66), bevel=0.4)
 
 body.build(root)
 
 # ── Lights (the game swaps their material) ──────────────────────────────────
-def light(name, color, make, matrix):
-    p = Part(name)
-    p.add(make, ("light_" + color.strip("#"), color), matrix)
-    mark(name, light=color)
-    return p.build(root)
-
-
-light("light_door", WARM, cube, box(20, 1.0, 21, 0, FY - 9.4, 1))
-light("light_hatch", WARM, cyl(10.5, 10.5, 0.8, 12), T((0, 0, top + 2.4)))
-light("light_beacon", RED, cube, box(3, 3, 3, MX, MY, 84))
+light(root, WARM, cube, box(20, 1.0, 21, 0, FY - 9.4, 1), name="light_door")
+light(root, WARM, cyl(10.5, 10.5, 0.8, 12), T((0, 0, top + 2.4)), name="light_hatch")
+light(root, RED_LIGHT, cube, box(3, 3, 3, MX, MY, 84), name="light_beacon")
 for x in (-15.5, 15.5):
-    light(f"light_lamp_{'l' if x < 0 else 'r'}", WARM, cube, box(3.2, 1.6, 2.2, x, FY - 11, 28.4))
+    light(root, WARM, cube, box(3.2, 1.6, 2.2, x, FY - 11, 28.4), name=f"light_lamp_{'l' if x < 0 else 'r'}")
 for x in (-28, 28):
-    light(f"light_cab_{'l' if x < 0 else 'r'}", "#7ff3ff", cube, box(4, 0.6, 1.2, x, FY - 4.7, 7.5))
+    light(root, CYAN, cube, box(4, 0.6, 1.2, x, FY - 4.7, 7.5), name=f"light_cab_{'l' if x < 0 else 'r'}")
 
 # ── Radar: turns while the shelter is staffed (around three.js Y = Blender Z) ─
-radar = Part("radar")
-radar.add(cyl(1.2, 1.2, 3, 6), METAL, Matrix())
-radar.add(cube, METAL_LIGHT, box(10, 1.2, 1.2, 0, 0, 3))
-radar.add(lambda bm: bmesh.ops.create_cone(bm, cap_ends=True, segments=10, radius1=6.5, radius2=1.5, depth=2.4), WHITE, T((4.5, 0, 4)) @ Ry(math.pi / 2 - 0.35))
-radar.build(root, location=(MX, MY, 74))
-mark("radar", spin={"axis": "y", "speed": 1.6})
+radar, kw = spin("radar", root, V3(MX, 74, -MY), "y", 1.6)
+radar.add(cyl(1.2, 1.2, 3, 6), "metal", Matrix())
+radar.add(cube, "metal_light", box(10, 1.2, 1.2, 0, 0, 3))
+radar.add(lambda bm: bmesh.ops.create_cone(bm, cap_ends=True, segments=10, radius1=6.5, radius2=1.5, depth=2.4), "white", T((4.5, 0, 4)) @ Ry(math.pi / 2 - 0.35))
+radar.build(**kw)
 
 # ── Ambient occlusion per face corner, by ray casting ───────────────────────
 bake_ao(root, rays=40, max_d=28.0)

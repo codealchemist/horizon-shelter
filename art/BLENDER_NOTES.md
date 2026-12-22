@@ -7,9 +7,10 @@ Read this before writing or changing a model script in `art/`. Everything here w
 python3 -I art/run_in_blender.py --check art/my_model.py                   # build + check only: one line, then problems
 python3 -I art/run_in_blender.py art/my_model.py --pull art/out/blender     # export and copy the .glb out (replaced under art/out)
 python3 -I art/run_in_blender.py -v art/buildings.py repair_shop            # ARG = "repair_shop"; -v adds a line per part
+python3 -I art/compare_glb.py OLD.glb NEW.glb                               # after a refactor: same nodes, materials, triangles?
 ```
 - `lib_blender.py` goes in front of every script (so no imports needed: `bpy`, `bmesh`, `math`, `Matrix`, `Vector` are there).
-- Output: `OK name: 1,492 tris, 6 parts, 6/6 closed, 106 KB`, then `! part: N open edges, N flat faces` lines.
+- Output: `OK name: 1,492 tris, 6 parts, 6/6 closed, 106 KB`, then `! part: N open edges, N flat faces` lines. `sculta.sh run` prints the same shape.
 - Errors print once, as `ERR my_model.py:42: NameError: ...` with the script's own line.
 - `export(root, "name")` writes `name.glb` in the container (`/home/blender/work/export`); `--pull DIR` copies it out through
   pull-glb's checks. Into `public/models` only when the model should go in the game (an existing file is never replaced there).
@@ -51,7 +52,7 @@ print(export(root, "water_tower"))       # export(None, name) for a kit of loose
 |---|---|
 | `Part(name).add(make, mat, matrix, bevel=0, post=None)` | Adds one piece; pieces are joined (not unioned) into one mesh per part. `post=seams()` insets big faces into panel lines (`seam` material). |
 | `.build(parent, location=Vector())` | Makes the object. |
-| `cube`, `cyl(rb, rt, h, seg=8)`, `ring(r_out, r_in, h, seg=16)`, `taper_box(bw, bd, tw, td, h)`, `prism(yz_points, length)`, `torus(R, r)`, `sphere_cap(r)` | Shape makers. `cyl(r, 0, h)` gives a proper pointed cone. |
+| `cube`, `cyl(rb, rt, h, seg=8)`, `ring(r_out, r_in, h, seg=16)`, `taper_box(bw, bd, tw, td, h)`, `prism(yz_points, length)`, `torus(R, r)`, `sphere_cap(r, fill=False)` | Shape makers. `sphere_cap` is open at the bottom: `fill=True` closes it; a dish seen from behind needs `bmesh.ops.solidify`. `cyl(r, 0, h)` gives a proper pointed cone. |
 | `strut(part, mat, p0, p1, w, h=None, bevel=0)` | Box beam between two game points. |
 | `along(a, b)` | `(matrix, length)` standing a shape built along +Z from Blender point `a` to `b` (for round beams: `cyl(r, r, length)`). |
 | `lattice(part, h, rb, rt, mat, x, y, z, levels=4)` | Four-legged braced tower (frustum). |
