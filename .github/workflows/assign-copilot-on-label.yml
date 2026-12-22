@@ -33,6 +33,7 @@ jobs:
         run: |
           import json
           import os
+          import time
           from urllib.request import Request, urlopen
 
           token = os.environ['TOKEN']
@@ -61,8 +62,23 @@ jobs:
                       and agents == {'agent:copilot'} and 'status:ready' in labels
                       and not labels.intersection({'status:in-review', 'status:done'}))
 
+          def is_copilot(user):
+              # Assigned as copilot-swe-agent[bot], but GitHub reports the login as Copilot.
+              return user['login'].lower() in {'copilot', 'copilot-swe-agent', bot}
+
           def assigned(issue):
-              return any(user['login'] == bot for user in issue['assignees'])
+              return any(is_copilot(user) for user in issue['assignees'])
+
+          def start_error(since):
+              # Copilot reports startup failures, such as missing credits, in a comment seconds later.
+              # The API's since filter uses the update time, so skip older comments that were edited.
+              for _ in range(6):
+                  time.sleep(5)
+                  for comment in api(f'/comments?since={since}&per_page=100'):
+                      if (comment['created_at'] >= since and is_copilot(comment['user'])
+                              and 'unable to start' in comment['body'].lower()):
+                          return comment['body']
+              return None
 
           # Recheck live state after queued label events. Never replace other assignees.
           issue = api()
@@ -76,9 +92,19 @@ jobs:
               issue = api('/assignees', 'POST', {'assignees': [bot]})
               if not assigned(issue):
                   raise SystemExit('GitHub did not assign Copilot. Check token access and agent availability.')
+              error = start_error(issue['updated_at'])
+              if error:
+                  # Unassign so the next attempt assigns again, which is what starts a session.
+                  issue = api('/assignees', 'DELETE', {'assignees': [bot]})
+                  if assigned(issue):
+                      error += '\nUnassign Copilot from the issue before retrying.'
+                  raise SystemExit(error)
+              issue = api()
 
           # Change only lifecycle labels. A retry can finish an interrupted transition.
           if eligible(issue):
+              if not assigned(issue):
+                  raise SystemExit('Copilot was unassigned while starting. The issue stays ready.')
               api('/labels', 'POST', {'labels': ['status:in-progress']})
               api('/labels/status%3Aready', 'DELETE')
               print(f'Copilot assigned to #{number}.')
