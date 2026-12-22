@@ -86,6 +86,7 @@ const dev = {
     while (state.wave.number < wave && guard++ < 200000) step(0.5);
     while (state.wave.phase !== phase && guard++ < 400000) step(0.5);
     state.pendingReport = null;
+    state.pendingVictory = false;
     ui.closeModal();
     lastWave = state.wave.number;
     ui.update();

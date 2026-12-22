@@ -1,5 +1,5 @@
 import {
-  BATTERY, BUNKER, BUILDINGS, BuildingType, CLOCK, DEFECT_TYPES, DEFECTS, DISASTER_DEFS, DisasterId, FACTORY, IMPACT, INJURY, PEOPLE, PHASES, PRODUCTION,
+  BATTERY, BUNKER, BUILDINGS, BuildingType, CLOCK, DEFECT_TYPES, DEFECTS, DISASTER_DEFS, DisasterId, FACTORY, IMPACT, INJURY, MOUNTAIN, PEOPLE, PHASES, PRODUCTION,
   REGIONS, REINFORCED, SectorId, TECH_EFFECTS, TECHS, TechId, TERRAIN, WARNING, waveDuration,
 } from './config';
 import { t } from './i18n';
@@ -13,7 +13,7 @@ import {
   robotCost, startPopulation, struckSectors, threat, totalPlaces, applyRegions, claimRegion, plotAt, plotBuildCost, refillFrontier, PLOTS,
   type Plot,
 } from './state';
-import type { Region } from './regions';
+import { inMountains, type Region } from './regions';
 
 export { activeEvents };
 
@@ -125,7 +125,7 @@ export function canBuild(s: GameState, type: BuildingType, reinforced = false, p
   const zoneAvailable = plot
     ? canBuildInZone(s, type, plot)
     : !def.perZone || PLOTS.some((p) => canBuildInZone(s, type, p));
-  return def.buildable && zoneAvailable && s.resources.materials >= plotBuildCost(s, type, reinforced);
+  return def.buildable && zoneAvailable && s.resources.materials >= plotBuildCost(s, type, reinforced, plot);
 }
 
 /** Plots by acid geysers take only reinforced buildings. */
@@ -140,7 +140,7 @@ export function build(s: GameState, type: BuildingType, sector: SectorId, slot: 
   if (!plot) return null;
   reinforced ||= needsReinforced(sector, slot);
   if (!canBuild(s, type, reinforced, plot) || buildingAtPlot(s, sector, slot)) return null;
-  s.resources.materials -= plotBuildCost(s, type, reinforced);
+  s.resources.materials -= plotBuildCost(s, type, reinforced, plot);
   const b = newBuilding(`b_${++s.uidSeq}`, type, sector, slot, by);
   if (reinforced) { b.reinforced = true; b.maxHp = Math.round(b.maxHp * REINFORCED.hpMult); b.hp = b.maxHp; }
   s.buildings.push(b);
@@ -226,6 +226,7 @@ export function startWave(s: GameState, n: number) {
     refillFrontier(s);
     applyRegions(s);
     log(s, `🗺 ${t('land.claimEarned')}`, 'good');
+    if (n === MOUNTAIN.waves + 1 && !s.victory) log(s, `⛰ ${t('goal.unlocked')}`, 'good');
   }
 }
 
@@ -261,13 +262,14 @@ const randIn = ([a, b]: [number, number]) => a + Math.random() * (b - a);
  */
 export function updateHazards(s: GameState) {
   for (const r of s.regions) {
+    const gap = CLOCK.hourSec * (inMountains(r) ? MOUNTAIN.hazardGap : 1);
     for (const f of r.features) {
       if (f.kind !== 'geyser' && f.kind !== 'mountain') continue;
       const acid = f.kind === 'geyser';
       const every = acid ? TERRAIN.eruptionH : TERRAIN.rockfallH;
-      if (f.nextAt === null) { f.nextAt = s.time + randIn(every) * CLOCK.hourSec; continue; }
+      if (f.nextAt === null) { f.nextAt = s.time + randIn(every) * gap; continue; }
       if (s.time < f.nextAt) continue;
-      f.nextAt = s.time + randIn(every) * CLOCK.hourSec;
+      f.nextAt = s.time + randIn(every) * gap;
       const reach = acid ? REGIONS.acidReach : REGIONS.rockfallReach;
       let hit = 0;
       for (const b of s.buildings) {
@@ -284,6 +286,68 @@ export function updateHazards(s: GameState) {
       log(s, `${acid ? '☣' : '⛰'} ${t(acid ? 'land.eruption' : 'land.rockfall')}: ${regionName(r)}${hit ? ` · ${hit} ${t('land.hit')}` : ''}`, hit ? 'bad' : 'info');
     }
   }
+}
+
+// ── The climb: hold a mountain region to win ─────────────────────────────────
+
+/** Waves survived so far, up to the number that opens the win. */
+export const wavesSurvived = (s: GameState) => Math.min(MOUNTAIN.waves, s.wave.number - 1);
+/** Seconds a mountain region must be held: part of the current wave's length. */
+export const holdNeeded = (s: GameState) => s.wave.durationSec * MOUNTAIN.holdWaves;
+/** Finished buildings of a region. Sites still going up don't count toward the hold, or against it. */
+const heldBuildings = (s: GameState, r: Region) => s.buildings.filter((b) => isBuilt(b) && plotOf(b).region === r.id);
+const undamaged = (b: Building) => !b.defect && b.hp >= b.maxHp;
+
+export interface Goal {
+  survived: number;
+  /** The claimed mountain region closest to the win, or null when none is claimed. */
+  region: Region | null;
+  held: number;
+  need: number;
+  /** Its finished buildings, and how many of them are damaged or broken down. */
+  buildings: number;
+  damaged: number;
+}
+
+/** Progress toward the win, for the UI. */
+export function goalProgress(s: GameState): Goal {
+  const sec = (r: Region) => s.holds[r.id]?.sec ?? 0;
+  const options = s.regions.filter(inMountains).map((r) => ({ r, bs: heldBuildings(s, r) }));
+  // the longest held; with nothing held yet, one that already has buildings
+  const best = options.sort((a, b) => sec(b.r) - sec(a.r) || b.bs.length - a.bs.length)[0];
+  return {
+    survived: wavesSurvived(s), region: best?.r ?? null, held: best ? sec(best.r) : 0, need: holdNeeded(s),
+    buildings: best?.bs.length ?? 0, damaged: best?.bs.filter((b) => !undamaged(b)).length ?? 0,
+  };
+}
+
+/** Count the time each mountain region has been held; damage to, or the loss of, any of its buildings starts it over. */
+function updateHolds(s: GameState, dt: number) {
+  if (s.victory || wavesSurvived(s) < MOUNTAIN.waves) return;
+  for (const r of s.regions.filter(inMountains)) {
+    const hold = (s.holds[r.id] ??= { sec: 0, uids: [] });
+    const bs = heldBuildings(s, r);
+    const lost = hold.uids.some((uid) => !bs.some((b) => b.uid === uid));
+    hold.uids = bs.map((b) => b.uid);
+    if (lost || !bs.length || !bs.every(undamaged)) {
+      if (hold.sec > 0) log(s, `⛰ ${t('goal.reset')}: ${regionName(r)}`, 'bad');
+      hold.sec = 0;
+      continue;
+    }
+    hold.sec += dt;
+    if (hold.sec >= holdNeeded(s)) { win(s, r); return; }
+  }
+}
+
+function win(s: GameState, r: Region) {
+  const scores = s.reports.map((x) => x.score);
+  s.victory = {
+    wave: s.wave.number, time: s.time, region: r.id, robots: s.people.length, buildings: s.buildings.length,
+    regions: s.regions.length, techs: s.unlockedTechs.length, collapses: s.metrics.collapses, deaths: s.metrics.deaths,
+    score: scores.length ? Math.round(scores.reduce((a, x) => a + x, 0) / scores.length) : null,
+  };
+  s.pendingVictory = true;
+  log(s, `🏆 ${t('goal.won')}: ${regionName(r)}`, 'good');
 }
 
 export function skipPhase(s: GameState) {
@@ -596,6 +660,7 @@ function stepSim(s: GameState, dt: number) {
   economy(s, dt);
 
   if (s.resources.stability <= 0) collapse(s);
+  updateHolds(s, dt);
 }
 
 /** Stability regained per second right now: 0 during a strike, halved below 70% power. */

@@ -3,6 +3,7 @@ import { t } from '../i18n';
 import { chargePlugs, chargersAt, coverException, defenseRadius, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, shelterCounts, workerCap } from '../people';
 import { eventNames } from '../report';
 import { canBuild, canBuildInZone, energy, needsReinforced, regionName, repairCost, techAvailable, underStrike } from '../sim';
+import { goalCard, mountainRule } from './goal';
 import { landPanel, tagLines } from './land';
 import {
   batteryStock, Building, buildingAtPlot, flat, GameState, hasTech, lacksCrew, idleWorkers, isBuilt, lowBattery,
@@ -119,7 +120,7 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
   if (picked) return personPanel(s, picked);
   if (!sel) {
     const en = energy(s);
-    return `${land.offer || s.claims > 0 ? landPanel(s, land.offer) : ''}<p class="muted">${t('selectPlot')}</p>
+    return `${land.offer ? '' : goalCard(s)}${land.offer || s.claims > 0 ? landPanel(s, land.offer) : ''}<p class="muted">${t('selectPlot')}</p>
       <div class="stats">
         <div>${t('energy')}: ${r0(en.generated)} / ${r0(en.consumed)} ${en.ratio < 1 ? `<span class="bad">· ${t('powerLow')} (${Math.round(en.ratio * 100)}%)</span>` : ''}</div>
         <div>${t('population')}: ${s.people.length} (${idleWorkers(s)} ${t('idleWorkers')})</div>
@@ -129,7 +130,7 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
         <div>${t('maxWave')}: ${s.metrics.maxWave} · ${t('collapses')}: ${s.metrics.collapses} · ${t('mitigated')}: ${r0(s.metrics.damageMitigated)}</div>
       </div>
       <p class="muted small">${t('fatigueHint')}</p>
-      ${!land.offer && s.claims === 0 && s.frontier.length ? landPanel(s, null) : ''}`;
+      ${land.offer ? goalCard(s) : ''}${!land.offer && s.claims === 0 && s.frontier.length ? landPanel(s, null) : ''}`;
   }
   const b = buildingAtPlot(s, sel.sector, sel.slot);
   const head = `<div class="row between"><b>${plotTitle(s, sel)}</b><button class="x" data-act="deselect">✕</button></div>`;
@@ -161,10 +162,11 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
       return `<button class="bitem" data-act="build:${ty}" ${canBuild(s, ty, reinf, targetPlot) ? '' : 'disabled'}>
         <span class="dot" style="background:${theme.buildings[ty].color}"></span>
         <span class="name">${t('b.' + ty)} ${bonus}<small>${t('bd.' + ty)}</small>${factoryHint}</span>
-        <span class="meta">🧱${plotBuildCost(s, ty, reinf)} · ⚡${def.energy > 0 ? '+' : ''}${def.energy} · ${def.buildTime}s${def.unique && s.buildings.some((x) => x.type === ty) ? ` · ${t('onlyOne')}` : ''}</span>
+        <span class="meta">🧱${plotBuildCost(s, ty, reinf, targetPlot)} · ⚡${def.energy > 0 ? '+' : ''}${def.energy} · ${def.buildTime}s${def.unique && s.buildings.some((x) => x.type === ty) ? ` · ${t('onlyOne')}` : ''}</span>
       </button>`;
     }).join('');
-    return `${head}${tags.length ? `<div class="tags">${tagLines(tags)}</div>` : ''}<div class="muted">${t('emptyPlot')}</div>${toggle}<div class="blist">${items}</div>`;
+    const mountain = targetPlot?.mountain ? `<div class="tags"><div class="tagline tag-rockfall"><b>⛰ ${t('mtn.area')}</b><span class="muted small">${mountainRule()}</span></div></div>` : '';
+    return `${head}${mountain}${tags.length ? `<div class="tags">${tagLines(tags)}</div>` : ''}<div class="muted">${t('emptyPlot')}</div>${toggle}<div class="blist">${items}</div>`;
   }
   const def = BUILDINGS[b.type];
   const built = isBuilt(b);

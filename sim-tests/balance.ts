@@ -2,6 +2,7 @@
  * Plays whole games with bots and reports collapses per wave, to compare balance between rule changes.
  *   npm run balance                                   1–4 players, 3 games each, 12 waves
  *   npm run balance -- --players 1,3 --runs 5 --waves 18
+ *   npm run balance -- --players 1 --waves 30         long enough for the autopilot to climb the mountains and win
  *   npm run balance -- --trace --players 1           one game, wave-by-wave details (pre-strike city, strike report)
  * Co-op games use the real bot allies (runBots), plus the player's take-cover order (playerCover), which allies never give.
  * Solo has no bot in the game, so one bot does every task every 9 s:
@@ -62,7 +63,7 @@ for (const p of players) {
     }
     if (!trace) {
       console.log(`run ${run}: collapses per wave [${perWave.join(' ')}] total ${s.metrics.collapses}`
-        + ` | wave ${waves} end: pop ${s.people.length}, buildings ${s.buildings.length}, defenses ${count(s, 'defense')}, stability ${r0(s.resources.stability)}, materials ${r0(s.resources.materials)}, techs ${s.unlockedTechs.length}, deaths ${s.metrics.deaths}`);
+        + ` | wave ${waves} end: pop ${s.people.length}, buildings ${s.buildings.length}, defenses ${count(s, 'defense')}, stability ${r0(s.resources.stability)}, materials ${r0(s.resources.materials)}, techs ${s.unlockedTechs.length}, deaths ${s.metrics.deaths}, won ${s.victory ? `in wave ${s.victory.wave}` : 'no'}`);
     }
   }
 }

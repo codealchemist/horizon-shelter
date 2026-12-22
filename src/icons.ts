@@ -71,6 +71,8 @@ import buildingFortress from '@tabler/icons/outline/building-fortress.svg?raw';
 import mapPlus from '@tabler/icons/outline/map-plus.svg?raw';
 import steam from '@tabler/icons/outline/steam.svg?raw';
 import photo from '@tabler/icons/outline/photo.svg?raw';
+import trophy from '@tabler/icons/outline/trophy.svg?raw';
+import circle from '@tabler/icons/outline/circle.svg?raw';
 
 const RAW = {
   'alert-triangle': alertTriangle,
@@ -142,6 +144,8 @@ const RAW = {
   'map-plus': mapPlus,
   'steam': steam,
   'photo': photo,
+  'trophy': trophy,
+  'circle': circle,
 } as const;
 export type IconName = keyof typeof RAW;
 
@@ -199,6 +203,8 @@ export const EMOJI_ICON: Record<string, IconName> = {
   '★': 'star',
   '☣': 'biohazard',
   '⛰': 'mountain',
+  '🏆': 'trophy',
+  '○': 'circle', // a goal step still to do
   '🌊': 'ripple',
   '♨': 'flame',
   '💎': 'diamond',
