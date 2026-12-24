@@ -29,7 +29,15 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   sim.advanceClock(s, 60, false);
   const hitCrew = s.people.filter((p) => p.job === hit.uid);
   sim.triggerManual(s, ['lightning_storm']); // North Ridge and Center
-  sim.setCover(s, true); sim.advanceClock(s, 12, false);
+  // Lightning can injure even off-sector robots. Isolate the cover order from random casualties.
+  const random = Math.random;
+  try {
+    Math.random = () => 0.5;
+    sim.setCover(s, true);
+    sim.advanceClock(s, 12, false);
+  } finally {
+    Math.random = random;
+  }
   ok(`struck North Ridge crew stops (${hit.present} on site), Lowlands keeps working (${safe.present})`, s.buildings.includes(hit) && hit.present === 0 && safe.present === 2);
   ok(`the struck crew shelters (${hitCrew.map((p) => p.dest.kind).join(',')})`, hitCrew.length === 2 && hitCrew.every((p) => p.dest.kind === 'shelter'));
   const counts = ppl.shelterCounts(s);

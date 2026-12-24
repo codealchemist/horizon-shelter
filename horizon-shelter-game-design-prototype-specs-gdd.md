@@ -62,7 +62,7 @@ Buildings marked **self-running** work without staff once built (crews still bui
 | 4 | `warehouse` | **Fortified Warehouse** | Logistics | `60` Mat · `-2` Energy · `18s` | self-running | Adds `+150` Material storage capacity and protects `50%` of stored Materials during disasters. |
 | 5 | `engineering` | **Engineering Hub** | Support & Works | `80` Mat · `-10` Energy · `22s` | `2` | Speeds up construction and repairs by `+35%` per hub plus worker bonuses. |
 | 6 | `defense` | **Modular Defense** | Mitigation | `65` Mat · `-8` Energy · `18s` | self-running | Its **dome** (radius `300`, `+20%` in the Perimeter) cuts damage and injuries for everything under it, and softens the stability hit when it covers a target sector — **except against floods**. `4` places, `80%` protection. The dome works whenever the defense is built, standing and not broken down; it needs no crew. |
-| 7 | `detection` | **Detection Station** | Early Warning | `90` Mat · `-15` Energy · `24s` | `2` | Enables early warning radar/telemetry research to forecast disasters and risk zones. |
+| 7 | `detection` | **Detection Station** | Early Warning | `90` Mat · `-15` Energy · `24s` | `0` | Enables early warning radar/telemetry research to forecast disasters and risk zones. |
 | 8 | `charging_bay` | **Charging Bay** | Batteries | `75` Mat · `-6` Energy · `20s` | self-running (never breaks down) | `4` places, `60%` protection. `3` charging plugs for robots, `20%` faster than the Main Shelter's; adds `1` spare battery (for flat robots) to the city's supply and recharges empty ones. Speeds up stability regen. |
 | 9 | `repair_shop` | **Repair Facility** | Maintenance | `85` Mat · `-6` Energy · `20s` | `0` | Damaged and broken-down robots are repaired here (`3` stations at full HP), and their wear is reset. Runs on its own: no staff. |
 | 10 | `drone_pad` | **Drone Landing Area** | Supplies | `95` Mat · `-6` Energy · `24s` | self-running | Cargo drones land every `8–14` h with what the city needs most. Stores up to 3 crates; idle robots carry them to the Main Shelter. Can be destroyed. Only one. |
@@ -254,8 +254,8 @@ All of these live in the **Dev tab**, which exists only in the dev build (`npm r
 | `pwr_1` / `pwr_2` | `110` / `180` | `70s` / `100s` | Power Plant |
 
 * One research at a time. Speed = co-op multiplier × (`0.7 + 0.1` × station workers, up to 4) × power ratio (min `30%`).
-* Research only progresses while a station of the right kind has workers on site.
-* Early Warning needs a **staffed** Detection Station. Once the sensors reach a level during a wave, that level (and any revealed forecast) holds for the rest of the wave, even if the crew leaves to take cover. Engineering and power techs apply globally once unlocked.
+* Research requires an active station of the right kind. Each working Detection Station contributes the equivalent of two operators, regardless of repair crews.
+* Early Warning needs a working Detection Station and unlocked sensors. A breakdown stops new warnings until repair. Previously revealed forecasts remain visible and retain their damage reduction through impact. Engineering and power techs apply globally once unlocked.
 * **Interpretation:** Level 1 warning reveals the disaster `~95s` **before impact** (the GDD's "final ~95 seconds of the wave" would fall after impact).
 
 ### Disasters
@@ -439,8 +439,8 @@ Each robot has a **battery** (`0–100%`).
 
 ## 16\. Self-running Buildings, Defects & Flood Defense
 
-* **Self-running:** Power Plant, Modular Defense, Fortified Warehouse, Sewer System, Charging Bay and Drone Landing Area work without staff once built. Extractors, Engineering Hubs, Detection Stations, the Repair Facility, the Robot Factory and the Main Shelter's scavenging still need robots.
-* **Defects:** the city gets `1–2` defects per period of `3–6` waves (the period and its count are random; times inside it are random). Each hits a random working Power Plant, Defense, Warehouse or Sewer: it stops working and loses `15%` HP. A normal repair (needs a crew on site) restores it; the crew goes back to idle when done.
+* **Self-running:** Power Plant, Modular Defense, Fortified Warehouse, Sewer System, Detection Station, Charging Bay and Drone Landing Area work without staff once built. Extractors, Engineering Hubs, the Repair Facility, the Robot Factory and the Main Shelter's scavenging still need robots.
+* **Defects:** the city gets `1–2` defects per period of `3–6` waves (the period and its count are random; times inside it are random). Each hits a random working Power Plant, Detection Station, Defense, Warehouse or Sewer: it stops working and loses `15%` HP. A normal repair (needs a crew on site) restores it; the crew goes back to idle when done.
 * **Defense domes vs floods:** domes don't stop water. Floods are countered only by Sewer Systems (`30%` each, max `75%`), early warning and the bunker vault.
 * **Why this changed (first bot test runs):** before, defense crews ran for cover with everyone else, so defenses never worked during a strike, and stability drained by `10–20` per wave until the city collapsed around wave `5`. With self-running domes and sewers, 3-player bot games reached wave `8` with `0–1` collapses (2 before the airport change); 2-player bot games still collapsed `2–3` times in waves `6–8`.
 

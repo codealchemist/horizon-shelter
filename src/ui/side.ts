@@ -309,9 +309,10 @@ export function researchPanel(s: GameState): string {
   // one list, cheapest first; each tech shows its branch
   const ids = (Object.keys(TECHS) as TechId[]).sort((a, b) => TECHS[a].cost - TECHS[b].cost || a.localeCompare(b));
   const active = s.activeResearch;
+  const station = active && TECHS[active.id].station;
   const top = active
     ? `<div class="research-active">${t('researching')}: <b>${t('t.' + active.id)}</b>
-        ${operational(s, TECHS[active.id].station).length === 0 ? `<div class="warn small">⚠ ${t('noCrew')}</div>` : ''}
+        ${station && operational(s, station).length === 0 ? `<div class="warn small">⚠ ${t(station === 'detection' ? 'ins.noSensors' : 'noCrew')}</div>` : ''}
         <div class="bar"><div style="width:${(active.progress * 100).toFixed(1)}%"></div></div></div>`
     : '';
   return top + `

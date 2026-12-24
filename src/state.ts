@@ -164,7 +164,7 @@ export interface GameState {
     /** Wave second the forecast was first revealed (persists even if sensors go offline). */
     revealedAt: number | null;
     riskKnown: boolean;
-    /** Highest early-warning level reached this wave (kept even if the station's crew leaves). */
+    /** Best forecast actually received before impact. */
     warnLevel: number;
   };
   resources: {
