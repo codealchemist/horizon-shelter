@@ -45,6 +45,9 @@ export const sparkline = (vals: number[], color: string) => {
   return `<svg class="spark" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><path d="${d}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>
     <circle cx="${x(vals.length - 1)}" cy="${y(vals[vals.length - 1])}" r="2.5" fill="${color}"/></svg>`;
 };
+/** A changing value that always takes the width of its longest form, so the layout around it never moves. */
+export const steady = (value: string, longest: string) => `<span class="steady" data-longest="${longest}">${value}</span>`;
+export const steadyPct = (fraction: number) => steady(`${Math.round(fraction * 100)}%`, '100%');
 export const chip = (text: string, cls: 'ok' | 'warn' | 'bad' | '' = '') => `<span class="schip ${cls}">${text}</span>`;
 /** Tabs row; the active tab is kept in UI.modalTab. */
 export const tabsRow = (tabs: [string, string][], active: string) =>

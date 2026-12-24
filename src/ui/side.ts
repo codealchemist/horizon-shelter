@@ -10,7 +10,7 @@ import {
   operational, padOf, Person, plotAt, plotBuildCost, protection, regionOf, robotCost, standing, totalPlaces, PLOTS,
 } from '../state';
 import { Theme } from '../theme';
-import { bLabel, chip, energyBar, esc, fmt, hrs, pStatus, r0, STATUS_COLOR, STATUS_ICON } from './helpers';
+import { bLabel, chip, energyBar, esc, fmt, hrs, pStatus, r0, STATUS_COLOR, STATUS_ICON, steady, steadyPct } from './helpers';
 import { trendCharts } from './report';
 import type { Renderer } from '../render';
 type Selection = Renderer['selected'];
@@ -182,12 +182,12 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
 
   // State chips: HP, power, and what is going on with it
   const chips = [
-    chip(`${t('hp')} ${r0(b.hp)}/${b.maxHp}`, hpPct < 0.35 ? 'bad' : hpPct < 0.75 ? 'warn' : 'ok'),
+    chip(`${t('hp')} ${steady(`${r0(b.hp)}/${b.maxHp}`, `${b.maxHp}/${b.maxHp}`)}`, hpPct < 0.35 ? 'bad' : hpPct < 0.75 ? 'warn' : 'ok'),
     chip(`⚡ ${def.energy > 0 ? '+' : ''}${def.energy}`),
-    !built ? chip(`🏗 ${t('underConstruction')} ${Math.round(b.progress * 100)}%`, 'warn') : '',
+    !built ? chip(`🏗 ${t('underConstruction')} ${steadyPct(b.progress)}`, 'warn') : '',
     b.repairing ? chip(b.emergency ? `🚨 ${t('emergencyRepairing')}` : `🔧 ${t('repairing')}`, b.emergency ? 'bad' : 'warn') : '',
     b.defect ? chip(`🔧 ${t('defectNeedsRepair')}`, 'bad') : '',
-    built && b.present > 0 && b.output < b.present - 0.05 ? chip(`🔋 ${t('output')} ${Math.round((b.output / b.present) * 100)}%`, 'warn') : '',
+    built && b.present > 0 && b.output < b.present - 0.05 ? chip(`🔋 ${t('output')} ${steadyPct(b.output / b.present)}`, 'warn') : '',
   ].join('');
 
   // Facts: label left, value right; a value too long for that goes under its label at full width (.bc-facts)
@@ -261,7 +261,7 @@ export function batteryStockLine(s: GameState): string {
 
 /** The factory's next robot: progress, or why it waits. */
 export function factoryLine(s: GameState, b: Building): string {
-  if (b.make >= 0) return `${t('factory.building')} ${Math.round(b.make * 100)}%${b.present === 0 ? ` · <span class="warn">${t('noCrew')}</span>` : ''}`;
+  if (b.make >= 0) return `${t('factory.building')} ${steadyPct(b.make)}${b.present === 0 ? ` · <span class="warn">${t('noCrew')}</span>` : ''}`;
   if (s.people.length >= totalPlaces(s)) return `<span class="warn">${t('factory.full')}</span>`;
   return `<span class="warn">${t('factory.needs').replace('{n}', String(robotCost(s)))}</span>`;
 }

@@ -76,6 +76,16 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   s.people.forEach((p) => { p.at = s.buildings[0].uid; p.inside = 'shelter'; });
   ok(`no reasons are listed when nobody is out`, card(pad).includes('still out: 0</dd>'));
 }
+// 4c. Changing numbers in the building details reserve their longest width, so chips never jump between rows
+{
+  const s = fresh(); s.instantBuild = false;
+  const b = sim.build(s, 'drone_pad', 'center', 0)!;
+  const theme = { buildings: { drone_pad: { color: '#fff' } } } as any;
+  const card = (progress: number) => { b.progress = progress; return side.buildPanel(s, { sector: b.sector, slot: b.slotIndex }, theme); };
+  ok(`construction progress reserves room for 100%`, [0, 0.57, 0.999].every((p) =>
+    card(p).includes(`<span class="steady" data-longest="100%">${Math.round(p * 100)}%</span>`)));
+  ok(`HP reserves room for full HP`, card(0).includes(`data-longest="${b.maxHp}/${b.maxHp}"`));
+}
 // 5. A robot sent to a safe-sector shelter remains inside until the cover order ends
 {
   const s = fresh();
