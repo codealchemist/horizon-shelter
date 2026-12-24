@@ -1,4 +1,4 @@
-import { CLOCK } from '../config';
+import { CLOCK, DEFENSE } from '../config';
 import { t } from '../i18n';
 import { flat, GameState, lowBattery, Person, Report } from '../state';
 import { Theme } from '../theme';
@@ -14,6 +14,12 @@ export const fmt = (sec: number) => {
 export const r0 = (n: number) => Math.round(n);
 /** Game seconds as hours, e.g. "3.5 h". */
 export const hrs = (sec: number) => `${Math.max(0, sec / CLOCK.hourSec).toFixed(sec / CLOCK.hourSec < 10 ? 1 : 0)} ${t('h')}`;
+/** How overlapping defense domes add up, and their limits. */
+export const domeRule = () => {
+  const pct = (n: number) => String(Math.round(n * 100));
+  return t('dome.rule').replace('{each}', pct(DEFENSE.reductionPerDefense)).replace('{cap}', pct(DEFENSE.reductionCap))
+    .replace('{n}', String(DEFENSE.stackedDomes)).replace('{top}', pct(DEFENSE.stackedReductionCap));
+};
 /** Small battery bar (green → amber → red). */
 export const energyBar = (p: Person) => {
   const e = p.battery;
