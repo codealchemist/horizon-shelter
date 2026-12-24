@@ -143,6 +143,8 @@ export const PRODUCTION = {
   stabilityPerInjury: 0.5,
   repairHpPerSec: 4,
   repairCostPerHp: 0.35,
+  emergencyRepairCostPct: 15,
+  emergencyRepairTimePct: 10,
   stabilityRegenPerSec: 0.06,
   bayRegenPerSec: 0.01,           // extra stability regen per working charging bay
   /** In recovery mode, working robots are salvaged from the ruins (one every N sec) up to the starting count. */
