@@ -403,6 +403,8 @@ button.link:hover { border: none; opacity: 1; }
 .schip.ok { background: rgba(123, 211, 137, 0.12); color: var(--good); }
 .schip.warn { background: rgba(255, 217, 61, 0.12); color: var(--warn); }
 .schip.bad { background: rgba(255, 93, 93, 0.14); color: #ff7b6e; }
+.steady { display: inline-grid; justify-items: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.steady::after { content: attr(data-longest); height: 0; overflow: hidden; visibility: hidden; }
 .insight { display: flex; align-items: center; gap: 10px; margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; font-size: 14px; line-height: 1.45; border: 1px solid; }
 .insight > span:nth-child(2) { flex: 1; }
 .insight-icon { font-size: 18px; flex: none; }
@@ -585,9 +587,11 @@ h4 .ic, .schip .ic, .hstat .ic, .legend .ic, .chip .ic { width: 1.05em; height: 
 .bc-hp { margin: 0; }
 .bc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .bcard > p { margin: 0; }
-.bc-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; padding: 8px 10px; background: var(--panel2); border-radius: 10px; font-size: 13px; }
-.bc-facts dt { color: var(--muted); white-space: nowrap; }
-.bc-facts dd { margin: 0; text-align: right; }
+.bc-facts { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 8px 10px; background: var(--panel2); border-radius: 10px; font-size: 13px; }
+/* A value that does not fit beside its label wraps under it and takes the full width. */
+.bc-facts > div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; }
+.bc-facts dt { color: var(--muted); }
+.bc-facts dd { margin: 0; }
 .bc-crew { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 14px; }
 .bc-crew button { width: 30px; height: 30px; padding: 0; }
 .bc-crew b { min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; }

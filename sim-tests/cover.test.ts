@@ -61,6 +61,31 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   sim.setCover(s, false); sim.advanceClock(s, 1, false);
   ok(`robots leave shelter after the order ends`, s.people.every((p) => p.inside !== 'shelter'));
 }
+// 4b. The take-cover summary lists only the reasons that apply, so it stays short in the building details
+{
+  const s = fresh();
+  const pad = sim.build(s, 'drone_pad', 'center', 0)!, factory = sim.build(s, 'robot_factory', 'center', 2)!;
+  sim.advanceClock(s, 30, false);
+  const theme = { buildings: Object.fromEntries(s.buildings.map((b) => [b.type, { color: '#fff' }])) } as any;
+  const card = (b: typeof pad) => side.buildPanel(s, { sector: b.sector, slot: b.slotIndex }, theme);
+  ok(`delivery and production facts have a text label`,
+    card(pad).includes('<dt>✈ Deliveries</dt>') && card(factory).includes('<dt>🤖 Production</dt>'));
+  const outside = () => s.people.forEach((p) => { p.at = null; p.inside = null; p.dest = { kind: 'loiter', uid: null }; });
+  outside(); s.cover = true;
+  ok(`robots with no shelter are the only reason listed`, card(pad).includes('still out: 6 (no shelter available: 6)</dd>'));
+  s.people.forEach((p) => { p.at = s.buildings[0].uid; p.inside = 'shelter'; });
+  ok(`no reasons are listed when nobody is out`, card(pad).includes('still out: 0</dd>'));
+}
+// 4c. Changing numbers in the building details reserve their longest width, so chips never jump between rows
+{
+  const s = fresh(); s.instantBuild = false;
+  const b = sim.build(s, 'drone_pad', 'center', 0)!;
+  const theme = { buildings: { drone_pad: { color: '#fff' } } } as any;
+  const card = (progress: number) => { b.progress = progress; return side.buildPanel(s, { sector: b.sector, slot: b.slotIndex }, theme); };
+  ok(`construction progress reserves room for 100%`, [0, 0.57, 0.999].every((p) =>
+    card(p).includes(`<span class="steady" data-longest="100%">${Math.round(p * 100)}%</span>`)));
+  ok(`HP reserves room for full HP`, card(0).includes(`data-longest="${b.maxHp}/${b.maxHp}"`));
+}
 // 5. A robot sent to a safe-sector shelter remains inside until the cover order ends
 {
   const s = fresh();

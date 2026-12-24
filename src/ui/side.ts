@@ -10,7 +10,7 @@ import {
   operational, padOf, Person, plotAt, plotBuildCost, protection, regionOf, robotCost, standing, totalPlaces, PLOTS,
 } from '../state';
 import { Theme } from '../theme';
-import { bLabel, chip, energyBar, esc, fmt, hrs, pStatus, r0, STATUS_COLOR, STATUS_ICON } from './helpers';
+import { bLabel, chip, energyBar, esc, fmt, hrs, pStatus, r0, STATUS_COLOR, STATUS_ICON, steady, steadyPct } from './helpers';
 import { trendCharts } from './report';
 import type { Renderer } from '../render';
 type Selection = Renderer['selected'];
@@ -19,15 +19,19 @@ const SECTOR_BONUS: Partial<Record<BuildingType, SectorId>> = {
   extractor: 'lowlands', generator: 'north_ridge', detection: 'north_ridge', defense: 'perimeter',
 };
 
+/** Take-cover counts, then why robots are still out (only the reasons that apply, to keep the line short). */
 function coverSummary(s: GameState): string {
   const shelter = shelterCounts(s);
-  return t('cover.summary')
+  const reasons = ([
+    ['cover.notThreatened', shelter.notThreatened],
+    ['cover.emergencyRepair', shelter.emergencyCrews],
+    ['cover.noShelter', shelter.noRoom],
+  ] as const).filter(([, n]) => n > 0).map(([key, n]) => `${t(key)}: ${n}`);
+  const summary = t('cover.summary')
     .replace('{sheltered}', String(shelter.sheltered))
     .replace('{incoming}', String(shelter.incoming))
-    .replace('{out}', String(shelter.out))
-    .replace('{safe}', String(shelter.notThreatened))
-    .replace('{emergency}', String(shelter.emergencyCrews))
-    .replace('{other}', String(shelter.noRoom));
+    .replace('{out}', String(shelter.out));
+  return reasons.length ? `${summary} (${reasons.join('; ')})` : summary;
 }
 
 /** Where a robot is and what it is doing, naming the building. */
@@ -179,15 +183,15 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
 
   // State chips: HP, power, and what is going on with it
   const chips = [
-    chip(`${t('hp')} ${r0(b.hp)}/${b.maxHp}`, hpPct < 0.35 ? 'bad' : hpPct < 0.75 ? 'warn' : 'ok'),
+    chip(`${t('hp')} ${steady(`${r0(b.hp)}/${b.maxHp}`, `${b.maxHp}/${b.maxHp}`)}`, hpPct < 0.35 ? 'bad' : hpPct < 0.75 ? 'warn' : 'ok'),
     chip(`⚡ ${def.energy > 0 ? '+' : ''}${def.energy}`),
-    !built ? chip(`🏗 ${t('underConstruction')} ${Math.round(b.progress * 100)}%`, 'warn') : '',
+    !built ? chip(`🏗 ${t('underConstruction')} ${steadyPct(b.progress)}`, 'warn') : '',
     b.repairing ? chip(b.emergency ? `🚨 ${t('emergencyRepairing')}` : `🔧 ${t('repairing')}`, b.emergency ? 'bad' : 'warn') : '',
     b.defect ? chip(`🔧 ${t('defectNeedsRepair')}`, 'bad') : '',
-    built && b.present > 0 && b.output < b.present - 0.05 ? chip(`🔋 ${t('output')} ${Math.round((b.output / b.present) * 100)}%`, 'warn') : '',
+    built && b.present > 0 && b.output < b.present - 0.05 ? chip(`🔋 ${t('output')} ${steadyPct(b.output / b.present)}`, 'warn') : '',
   ].join('');
 
-  // Facts: one line each, label left, value right
+  // Facts: label left, value right; a value too long for that goes under its label at full width (.bc-facts)
   const facts: [string, string][] = [];
   const shelter = shelterCounts(s, b);
   const pl = shelter.places;
@@ -203,8 +207,8 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
     facts.push([`🔋 ${t('spares')}`, `<b>${b.spares}</b>${b.charging.length ? ` · 🔌 ${b.charging.length} ${t('charging')} (${hrs(Math.min(...b.charging) * 30)})` : ''}`]);
   }
   if (b.type === 'defense') facts.push([`◎ ${t('coverage')}`, String(r0(defenseRadius(b)))]);
-  if (b.type === 'drone_pad' && built) facts.push(['✈', droneLine(s)]);
-  if (b.type === 'robot_factory' && built) facts.push(['🤖', factoryLine(s, b)]);
+  if (b.type === 'drone_pad' && built) facts.push([`✈ ${t('cargo.deliveries')}`, droneLine(s)]);
+  if (b.type === 'robot_factory' && built) facts.push([`🤖 ${t('factory.production')}`, factoryLine(s, b)]);
 
   const crew = cap === 0 && b.workers === 0 ? `<div class="muted small">${t('noStaffNeeded')}</div>`
     : `<div class="bc-crew">
@@ -224,7 +228,7 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
     <div class="sbar thin bc-hp"><div style="width:${Math.max(0, hpPct) * 100}%;background:${hpPct < 0.35 ? 'var(--bad)' : hpPct < 0.75 ? 'var(--warn)' : 'var(--good)'}"></div></div>
     <div class="bc-chips">${chips}</div>
     <p class="muted small">${t('bd.' + b.type)}</p>
-    ${facts.length ? `<dl class="bc-facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>` : ''}
+    ${facts.length ? `<dl class="bc-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}
     ${crew}
     ${lacksCrew(b) ? `<div class="warn small">⚠ ${t('noCrew')}</div>` : ''}
     ${crewList(s, b)}
@@ -258,7 +262,7 @@ export function batteryStockLine(s: GameState): string {
 
 /** The factory's next robot: progress, or why it waits. */
 export function factoryLine(s: GameState, b: Building): string {
-  if (b.make >= 0) return `${t('factory.building')} ${Math.round(b.make * 100)}%${b.present === 0 ? ` · <span class="warn">${t('noCrew')}</span>` : ''}`;
+  if (b.make >= 0) return `${t('factory.building')} ${steadyPct(b.make)}${b.present === 0 ? ` · <span class="warn">${t('noCrew')}</span>` : ''}`;
   if (s.people.length >= totalPlaces(s)) return `<span class="warn">${t('factory.full')}</span>`;
   return `<span class="warn">${t('factory.needs').replace('{n}', String(robotCost(s)))}</span>`;
 }
