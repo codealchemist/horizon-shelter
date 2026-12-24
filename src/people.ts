@@ -608,8 +608,16 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
   }
 }
 
+export const canCancelCharge = (p: Person) => p.chargeOrder || p.dest.kind === 'charge';
+export const canSetUntilFlat = (p: Person) => !p.injured && !flat(p) && p.dest.kind !== 'charge';
+
 /** Send a robot to charge (it waits at the station once full), or cancel the order. */
 export function orderCharge(p: Person, on: boolean) {
+  if (!on && canCancelCharge(p)) {
+    if (p.dest.kind === 'charge') setDest(p, 'loiter', null);
+    p.parked = null;
+    p.untilFlat = lowBattery(p);
+  }
   p.chargeOrder = on && !p.injured;
   if (on) { p.untilFlat = false; p.parked = null; }
 }
