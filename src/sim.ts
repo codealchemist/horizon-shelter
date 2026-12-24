@@ -9,7 +9,7 @@ import {
 import { finalizeReport, startReport } from './report';
 import {
   activeEvents, addPerson, Building, buildCost, canWork, Person, buildingAtPlot, coopSpeed, emergencyRepair, eventsForWave, GameState, hasTech,
-  hpEfficiency, hpFrac, isActive, isBuilt, log, materialCap, newBuilding, sewerGuard, operational, phaseAt, plotOf, protection, sectorAt, sheltered, standing,
+  hpEfficiency, hpFrac, isActive, isBuilt, log, materialCap, newBuilding, sewerGuard, operational, phaseAt, plotOf, protection, regionAt, sectorAt, sheltered, standing,
   robotCost, startPopulation, struckSectors, threat, totalPlaces, applyRegions, claimRegion, plotAt, plotBuildCost, refillFrontier, PLOTS,
   type Plot,
 } from './state';
@@ -402,7 +402,8 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
     const climate = def.climate && hasTech(s, 'pwr_2') ? TECH_EFFECTS.pwr2ClimateReduction : 0;
     const flood = e === 'flood';
     let evRaw = 0, evHit = 0; // this event's potential vs actual building damage (before warning)
-    const guard = flood ? sewerGuard(s) : 0;                       // sewers only help against floods
+    const sewers = flood ? sewerGuard(s) : undefined;
+    const averageGuard = sewers?.average ?? 0;
     const domes = (x: number, y: number) => (flood ? 0 : coverageAt(s, x, y, ratio)); // domes don't stop water
     const factorAt = (sector: SectorId) => {
       if (e === 'flood' && sector === 'center') return 0; // high ground
@@ -420,7 +421,7 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
       const pl = plotOf(b);
       const d0 = def.hpDamage * pulse * th * factor * (0.6 + Math.random() * 0.8);
       const dc = d0 * (1 - climate);
-      const d1 = dc * (1 - guard);
+      const d1 = dc * (1 - (sewers?.local(pl.region) ?? 0));
       const d2 = d1 * (1 - domes(pl.x, pl.y));
       const d3 = d2 * (1 - eng1);
       const d4 = d3 * (1 - hubs);
@@ -444,7 +445,7 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
     // Stability: a fixed shock, plus a part that follows the harm actually done to the city.
     // Whatever kept damage off the buildings (domes, sewers, climate tech, foundations, hubs) also
     // keeps people calm. With nothing to hit, the climate/sewer reductions apply directly.
-    const harm = evRaw > 0 ? evHit / evRaw : (1 - climate) * (1 - guard);
+    const harm = evRaw > 0 ? evHit / evRaw : (1 - climate) * (1 - averageGuard);
     const rawStab = def.stability * pulse * Math.sqrt(th); // morale shock grows slower than physical damage
     const fixed = IMPACT.stabilityFixedShare;
     const stab = rawStab * (fixed + (1 - fixed) * harm) * (1 - warn);
@@ -454,7 +455,7 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
     // Exposed stock (staffed warehouses protect half)
     if (def.materialLoss > 0) {
       const prot = operational(s, 'warehouse').length > 0 ? PRODUCTION.warehouseProtection : 0;
-      const k = def.materialLoss * pulse * Math.min(1.5, th) * (1 - warn) * (1 - guard);
+      const k = def.materialLoss * pulse * Math.min(1.5, th) * (1 - warn) * (1 - averageGuard);
       const vault = Math.min(s.resources.materials, BUNKER.vault); // the bunker's vault is always safe
       const exposed = s.resources.materials - vault;
       const lost = exposed * (1 - prot) * k;
@@ -475,7 +476,8 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
       const emergency = p.inside === 'work' && emergencyRepair(at);
       const exposure = !p.inside || emergency ? 'open' : 'building';
       const base = emergency ? INJURY.emergencyRisk : exposure === 'open' ? INJURY.openRisk : INJURY.buildingRisk;
-      const risk = base * pulse * severity * heavy * Math.sqrt(th) * factor * (1 - shield) * (1 - domes(p.x, p.y)) * (1 - guard);
+      const localGuard = sewers?.local(regionAt(p.x, p.y)?.id) ?? 0;
+      const risk = base * pulse * severity * heavy * Math.sqrt(th) * factor * (1 - shield) * (1 - domes(p.x, p.y)) * (1 - localGuard);
       if (Math.random() < risk) injure(s, p, exposure, severity * heavy, report);
     }
   }
@@ -526,7 +528,7 @@ export function collapse(s: GameState, everywhere = false) {
     const evs = everywhere ? ['earthquake' as DisasterId] : events.filter((e) => DISASTER_DEFS[e].sectors.includes(b.sector));
     const domed = coverageAt(s, pl.x, pl.y, ratio) > 0;
     if (evs.some((e) => e !== 'flood') && !domed) return true;
-    if (evs.includes('flood') && Math.random() >= guard) return true;
+    if (evs.includes('flood') && Math.random() >= guard.local(pl.region)) return true;
     return false;
   };
   const lostB = s.buildings.filter(falls);

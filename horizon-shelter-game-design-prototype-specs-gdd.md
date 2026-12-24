@@ -66,7 +66,7 @@ Buildings marked **self-running** work without staff once built (crews still bui
 | 8 | `charging_bay` | **Charging Bay** | Batteries | `75` Mat · `-6` Energy · `20s` | self-running (never breaks down) | `4` places, `60%` protection. `3` charging plugs for robots, `20%` faster than the Main Shelter's; adds `1` spare battery (for flat robots) to the city's supply and recharges empty ones. Speeds up stability regen. |
 | 9 | `repair_shop` | **Repair Facility** | Maintenance | `85` Mat · `-6` Energy · `20s` | `0` | Damaged and broken-down robots are repaired here (`3` stations at full HP), and their wear is reset. Runs on its own: no staff. |
 | 10 | `drone_pad` | **Drone Landing Area** | Supplies | `95` Mat · `-6` Energy · `24s` | self-running | Cargo drones land every `8–14` h with what the city needs most. Stores up to 3 crates; idle robots carry them to the Main Shelter. Can be destroyed. Only one. |
-| 11 | `sewer` | **Sewer System** | Flood Defense | `70` Mat · `-4` Energy · `20s` | self-running | Each working sewer cuts flood damage, injuries, stability loss and stock loss by `30%` city-wide (up to `75%`). The 3D flood water rises less. |
+| 11 | `sewer` | **Sewer System** | Flood Defense | `70` Mat · `-4` Energy · `20s` | self-running | One working sewer cuts flood damage and robot injury risk in its zone by `75%`, two or more by `90%`. Starting land is one zone, each claimed region another. Materials loss and the shared water effect use mean protection across flooded zones, counting each once. |
 | 12 | `robot_factory` | **Robot Factory** | New robots | `110` Mat · `-8` Energy · `26s` | `1` | Builds a robot every `16` h of work for `80` Materials each, while the city has a free place. One per zone: the starting land and each claimed region. |
 
 ## 5\. Adverse Disasters, Progression, and Combined Events
@@ -110,7 +110,7 @@ At the start of a run, players receive **no advance warning** of which disaster 
 
 When Stability reaches `0%` or all non-shelter structures are lost, **only the districts the current disaster is striking fall**:
 
-* In a struck district, every building outside a working defense dome is lost. Domes save the buildings under them, except from floods, where each building survives only with the sewer flood-guard chance (`30%` per sewer, max `75%`).
+* In a struck district, every building outside a working defense dome is lost. Domes save the buildings under them, except from floods, where each building survives only with the sewer flood-guard chance (local `75%` with one working sewer, `90%` with two or more).
 * Other districts are untouched. The Main Shelter never falls.
 * `25%` of each lost building's cost is salvaged as Materials. Stored Materials, unlocked techs and research in progress are kept.
 * Robots outside a building's places (not sheltering) in a struck district survive with a `40%` chance; everyone else is safe.
@@ -441,7 +441,7 @@ Each robot has a **battery** (`0–100%`).
 
 * **Self-running:** Power Plant, Modular Defense, Fortified Warehouse, Sewer System, Detection Station, Charging Bay and Drone Landing Area work without staff once built. Extractors, Engineering Hubs, the Repair Facility, the Robot Factory and the Main Shelter's scavenging still need robots.
 * **Defects:** the city gets `1–2` defects per period of `3–6` waves (the period and its count are random; times inside it are random). Each hits a random working Power Plant, Detection Station, Defense, Warehouse or Sewer: it stops working and loses `15%` HP. A normal repair (needs a crew on site) restores it; the crew goes back to idle when done.
-* **Defense domes vs floods:** domes don't stop water. Floods are countered only by Sewer Systems (`30%` each, max `75%`), early warning and the bunker vault.
+* **Defense domes vs floods:** domes don't stop water. Floods are countered only by Sewer Systems (`75%` with one, `90%` with two or more in the zone), early warning and the bunker vault.
 * **Why this changed (first bot test runs):** before, defense crews ran for cover with everyone else, so defenses never worked during a strike, and stability drained by `10–20` per wave until the city collapsed around wave `5`. With self-running domes and sewers, 3-player bot games reached wave `8` with `0–1` collapses (2 before the airport change); 2-player bot games still collapsed `2–3` times in waves `6–8`.
 
 ## 17\. Local Collapses & Balance (bot test runs, 12 waves)

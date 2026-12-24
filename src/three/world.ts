@@ -579,7 +579,7 @@ export class World3D {
     this.updateSteam(s, dt);
 
     const foreshadow = fc.revealed && !s.wave.impactTriggered ? s.wave.events : [];
-    this.fx.floodGuard = sewerGuard(s);
+    this.fx.floodGuard = sewerGuard(s).average;
     this.fx.update(dt, time, events, this.fxLevel, foreshadow);
     this.applyMood(s, events);
 

@@ -126,8 +126,8 @@ export const DEFECTS = {
 /** The Main Shelter is a nuclear bunker: no disaster damage, and its vault keeps this much Materials safe. */
 export const BUNKER = { vault: 100 };
 
-/** Sewer system: each working sewer cuts flood effects (building and robot damage, stability, stock loss) city-wide. */
-export const SEWER = { reductionPerSewer: 0.3, reductionCap: 0.75 };
+/** Sewer system: flood reduction by working sewer count within a zone. */
+export const SEWER = { one: 0.75, twoOrMore: 0.9 };
 
 export const PRODUCTION = {
   extractorPerWorker: 0.5,    // materials/sec per assigned worker at full power (robots are scarce: each one counts)
