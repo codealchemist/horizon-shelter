@@ -404,8 +404,10 @@ export const BATTERY = {
   /** Hours to recharge a swapped-out battery (at full power; slower when power is short). */
   rechargeH: 6,
   swapSec: 3,
-  /** Hours for a plugged-in robot to charge from empty to full (at full power; slower when power is short). */
+  /** Hours for a robot plugged in at the Main Shelter to charge from empty to full (at full power; slower when power is short). */
   chargeH: 3,
+  /** A Charging bay charges robots at this much higher a rate (3 h / 1.2 = 2.5 h). Spares recharge at the same speed everywhere. */
+  bayChargeBonus: 0.2,
   /** Charging plugs: in the Main Shelter, and per Charging bay. */
   plugsMain: 4,
   plugsPerBay: 3,
