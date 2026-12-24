@@ -3,7 +3,7 @@ import { ok } from './setup.ts';
 const st = await import('../src/state.ts');
 const sim = await import('../src/sim.ts');
 const ppl = await import('../src/people.ts');
-const { buildPanel, crewList } = await import('../src/ui/side.ts');
+const { buildPanel, crewList, personPanel } = await import('../src/ui/side.ts');
 const { defaultTheme } = await import('../src/theme.ts');
 const regions = await import('../src/regions.ts');
 const save = await import('../src/save.ts');
@@ -87,8 +87,42 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   sim.build(s, 'charging_bay', 'center', 2);
   sim.advanceClock(s, 60, true); // the build crew walks over, then it is built at once
   ok(`two bays add two spares (${total()})`, total() === BATTERY.spareMain + 2 * BATTERY.sparePerBay);
+  const p = s.people[0];
+  const { x, y } = st.plotOf(bay);
+  p.x = x; p.y = y; p.battery = BATTERY.lowAt - 0.05;
+  ppl.updatePeople(s, 0.01, null);
+  ok("automatic Charging Bay trip can be cancelled", p.dest.uid === bay.uid && ppl.canCancelCharge(p));
+  ppl.orderCharge(p, false);
+  ok("cancelling frees the bay plug", p.untilFlat && !ppl.chargersAt(s, bay.uid));
   ok(`a bay has 4 places (${st.places(s, bay)})`, st.places(s, bay) === 4);
   ok(`a bay has ${BATTERY.plugsPerBay} charging plugs (${ppl.chargePlugs(bay)})`, ppl.chargePlugs(bay) === BATTERY.plugsPerBay);
+}
+// 3b. A Charging Bay charges robots faster than the Main Shelter; robots still pick the nearest plug, and spares recharge at one speed
+{
+  const s = fresh();
+  const bay = sim.build(s, 'charging_bay', 'center', 0)!;
+  sim.advanceClock(s, 60, true);
+  const [a, b, c, d] = s.people;
+  for (const [p, at] of [[a, main(s)], [b, bay]] as const) { p.inside = 'charge'; p.at = at.uid; p.battery = 0; }
+  for (const x of [main(s), bay]) { x.spares = 0; x.charging = [BATTERY.rechargeH]; }
+  ppl.rechargeBatteries(s, 2.49 * H, 1);
+  ok(`nearly full at the bay after 2.49 h (${b.battery.toFixed(3)})`, b.battery > 0.99 && b.battery < 1);
+  a.battery = b.battery = 0;
+  ok('the robot panel says full in 3.0 h at the shelter, 2.5 h at the bay', personPanel(s, a).includes('full in 3.0 h') && personPanel(s, b).includes('full in 2.5 h'));
+  ppl.rechargeBatteries(s, 2.501 * H, 1);
+  ok(`full at the bay after 2.5 h, not yet at the shelter (${b.battery}, ${a.battery.toFixed(2)})`, b.battery === 1 && Math.abs(a.battery - 2.5 / 3) < 0.01);
+  ppl.rechargeBatteries(s, 0.5 * H, 1);
+  ok(`full at the shelter after 3 h (${a.battery})`, a.battery === 1);
+  ppl.rechargeBatteries(s, 0.5 * H, 1); // 5.99 h so far
+  ok('spares are not ready before 6 h, at the bay or the shelter', main(s).spares === 0 && bay.spares === 0);
+  ppl.rechargeBatteries(s, 0.02 * H, 1);
+  ok('...and both are ready after 6 h', main(s).spares === 1 && bay.spares === 1);
+  for (const [p, x] of [[c, main(s)], [d, bay]] as const) {
+    const pl = st.plotOf(x);
+    p.x = pl.x; p.y = pl.y; p.battery = BATTERY.lowAt - 0.01;
+    sim.advanceClock(s, 1, true);
+    ok(`a low robot next to the ${x.type} charges there (${p.dest.kind})`, p.dest.kind === 'charge' && p.dest.uid === x.uid);
+  }
 }
 // 4. Wear: no breakdowns while young, then ever more likely; the Repair Facility fixes them and resets wear
 {
@@ -283,4 +317,36 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   ok(`the damaged robot gets a station (${victim.dest.kind}), stations still ${held} ≤ ${ppl.repairStations(shop)}`,
     victim.dest.kind === 'repair' && held <= ppl.repairStations(shop));
   ok(`a robot in maintenance is never sent on a rescue`, s.people.every((q) => !(q.service && q.rescue !== null)));
+}
+
+// Automatic and ordered trips can be cancelled before and after plugging in.
+for (const ordered of [false, true]) {
+  const s = fresh();
+  const e = sim.build(s, 'extractor', 'center', 0)!;
+  sim.advanceClock(s, H, true);
+  const crew = s.people.filter((p) => p.job === e.uid);
+  const p = crew[0];
+  const { t } = await import('../src/i18n.ts');
+  const cancelShown = () => {
+    const html = personPanel(s, p);
+    return html.includes(t('ps.chargeCancel')) && !html.includes('data-act="pflat:');
+  };
+  for (const worker of crew) {
+    worker.battery = ordered ? 0.6 : BATTERY.lowAt - 0.02;
+    if (ordered) ppl.orderCharge(worker, true);
+  }
+  ppl.updatePeople(s, 0.01, null);
+  ok('cancel replaces charging controls on the way', !p.inside && cancelShown());
+  ok('charging crew has no redundant orders', !/data-act="b(charge|flat):/.test(crewList(s, e)));
+  ppl.orderCharge(p, false);
+  ppl.updatePeople(s, 0.01, null);
+  ok('cancel turns the robot around and restores work controls', p.dest.kind === 'job' && p.untilFlat === !ordered && personPanel(s, p).includes('data-act="pflat:'));
+  if (ordered) ppl.orderCharge(p, true);
+  else ppl.setUntilFlat(p, false);
+  sim.advanceClock(s, H, true);
+  ok('cancel available while plugged in', p.inside === 'charge' && cancelShown());
+  ppl.orderCharge(p, false);
+  ok('cancel releases the plug immediately', !p.inside && !ppl.canCancelCharge(p) && !p.untilFlat);
+  sim.advanceClock(s, H, true);
+  ok('returns to work after unplugging', p.inside === 'work');
 }

@@ -59,12 +59,7 @@ export function energy(s: GameState): EnergyInfo {
 
 export function warningLevel(s: GameState): number {
   if (s.forcedWarning !== null) return s.forcedWarning;
-  return Math.max(s.wave.warnLevel, sensorLevel(s));
-}
-
-/** What staffed sensors can read right now. */
-function sensorLevel(s: GameState): number {
-  if (operational(s, 'detection').length === 0) return 0; // needs a staffed station
+  if (operational(s, 'detection').length === 0) return 0;
   if (hasTech(s, 'det_3')) return 3;
   if (hasTech(s, 'det_2')) return 2;
   if (hasTech(s, 'det_1')) return 1;
@@ -84,7 +79,7 @@ function sensorForecast(s: GameState) {
   if (lvl >= 3) { revealed = true; risk = true; }
   else if (lvl === 2 && remainingFrac <= WARNING.level2RemainingFraction) { revealed = true; risk = true; }
   if (lvl >= 1 && secondsToImpact <= WARNING.level1SecondsBeforeImpact) revealed = true;
-  return { revealed, risk, secondsToImpact };
+  return { revealed, risk, secondsToImpact, lvl };
 }
 
 export function forecast(s: GameState): Forecast {
@@ -148,8 +143,14 @@ export function build(s: GameState, type: BuildingType, sector: SectorId, slot: 
   return b;
 }
 
-export function repairCost(b: Building): number {
-  return Math.ceil((b.maxHp - b.hp) * PRODUCTION.repairCostPerHp);
+export function repairRate(b: Building, speed: number): number {
+  const rate = PRODUCTION.repairHpPerSec * speed * crewFactor(b.output);
+  return b.emergency ? rate / (1 + PRODUCTION.emergencyRepairTimePct / 100) : rate;
+}
+
+export function repairCost(b: Building, emergency: boolean): number {
+  const cost = (b.maxHp - b.hp) * PRODUCTION.repairCostPerHp;
+  return Math.ceil(emergency ? cost * (1 + PRODUCTION.emergencyRepairCostPct / 100) : cost);
 }
 
 /** Repairing this building now would be an emergency repair: a strike is hitting its area. */
@@ -161,11 +162,12 @@ export const underStrike = (s: GameState, b: Building) => struckSectors(activeEv
  */
 export function repair(s: GameState, b: Building): boolean {
   if (b.repairing || b.hp >= b.maxHp || !isBuilt(b)) return false;
-  const c = repairCost(b);
+  const emergency = underStrike(s, b);
+  const c = repairCost(b, emergency);
   if (s.resources.materials < c) return false;
   s.resources.materials -= c;
   b.repairing = true;
-  b.emergency = underStrike(s, b);
+  b.emergency = emergency;
   if (b.workers === 0) assignJob(s, b); // repairs always need a crew
   if (b.emergency) log(s, `🚨 ${t('emergencyRepairLog')}: ${t('b.' + b.type)} (${t('s.' + b.sector)})`, 'bad');
   return true;
@@ -366,7 +368,7 @@ export function triggerManual(s: GameState, events: DisasterId[]) {
 
 /** The strike begins. Nobody runs for shelter on their own: taking cover is the player's order. */
 function beginImpact(s: GameState, events: DisasterId[], manual: boolean) {
-  if (!s.activeReport) s.activeReport = startReport(s, events, manual, warningLevel(s));
+  if (!s.activeReport) s.activeReport = startReport(s, events, manual, manual ? warningLevel(s) : s.wave.warnLevel);
   log(s, `${t('impactStart')}: ${events.map((e) => t('d.' + e)).join(' + ')}`, 'bad');
 }
 
@@ -389,8 +391,7 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
   const report = s.activeReport;
   const th = threat(s);
   const ratio = energy(s).ratio;
-  const warnKnown = s.manualImpact ? true : s.wave.revealedAt !== null;
-  const warn = warnKnown ? WARNING.mitigation[warningLevel(s)] : 0;
+  const warn = WARNING.mitigation[report?.warningLevel ?? 0];
   const eng1 = hasTech(s, 'eng_1') ? TECH_EFFECTS.eng1DamageReduction : 0;
   const hubs = Math.min(0.2, operational(s, 'engineering').length * IMPACT.engineeringReductionPerHub);
   const pulse = share * (events.length > 1 ? IMPACT.combinedEventFactor : 1);
@@ -613,11 +614,13 @@ function stepSim(s: GameState, dt: number) {
   w.phase = phaseAt(w.elapsedSec / w.durationSec);
 
   // Forecast reveal persists once the sensors have seen it.
-  w.warnLevel = Math.max(w.warnLevel, sensorLevel(s));
   const raw = sensorForecast(s);
-  if (raw.revealed && w.revealedAt === null && !w.impactTriggered) {
-    w.revealedAt = w.elapsedSec;
-    log(s, `${t('forecast')}: ${w.events.map((e) => t('d.' + e)).join(' + ')}`, 'info');
+  if (raw.revealed && !w.impactTriggered) {
+    w.warnLevel = Math.max(w.warnLevel, raw.lvl);
+    if (w.revealedAt === null) {
+      w.revealedAt = w.elapsedSec;
+      log(s, `${t('forecast')}: ${w.events.map((e) => t('d.' + e)).join(' + ')}`, 'info');
+    }
   }
   if (raw.risk) w.riskKnown = true;
 
@@ -726,7 +729,7 @@ function economy(s: GameState, dt: number) {
         trimCrew(s, b);
       }
     } else if (b.repairing && b.present > 0) {
-      const rate = instant ? b.maxHp : PRODUCTION.repairHpPerSec * speed * crewFactor(b.output);
+      const rate = instant ? b.maxHp : repairRate(b, speed);
       b.hp = Math.min(b.maxHp, b.hp + rate * dt);
       if (b.hp >= b.maxHp) {
         b.repairing = false;
@@ -737,13 +740,13 @@ function economy(s: GameState, dt: number) {
     }
   }
 
-  // Research needs a staffed station of the right kind.
+  // Research needs a working station of the right kind.
   if (s.activeResearch) {
     const def = TECHS[s.activeResearch.id];
     const stations = operational(s, def.station);
     if (stations.length > 0) {
       const time = instant ? 1 : def.time;
-      const staff = stations.reduce((a, st) => a + st.output, 0);
+      const staff = def.station === 'detection' ? stations.length * WARNING.researchOutput : stations.reduce((a, st) => a + st.output, 0);
       const rs = coopSpeed(s) * (0.7 + 0.1 * Math.min(4, staff)) * Math.max(0.3, ratio);
       s.activeResearch.progress += (dt / time) * rs;
       if (s.activeResearch.progress >= 1) {

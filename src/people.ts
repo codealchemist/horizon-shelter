@@ -168,13 +168,19 @@ function findCharger(s: GameState, p: Person): Building | null {
   return best;
 }
 
+/** Hours from empty to full at full power where this robot is plugged in: a Charging bay is faster than the Main Shelter. */
+export function chargeHours(s: GameState, p: Person): number {
+  const atBay = s.buildings.some((b) => b.uid === p.at && b.type === 'charging_bay');
+  return BATTERY.chargeH / (atBay ? 1 + BATTERY.bayChargeBonus : 1);
+}
+
 /**
  * Plugged-in robots charge, and empty batteries recharge in their building (both slower when power is short).
  * Called by the sim with the power ratio.
  */
 export function rechargeBatteries(s: GameState, dt: number, powerRatio: number) {
   const hrs = (dt / CLOCK.hourSec) * powerRatio;
-  for (const p of s.people) if (p.inside === 'charge') p.battery = Math.min(1, p.battery + hrs / BATTERY.chargeH);
+  for (const p of s.people) if (p.inside === 'charge') p.battery = Math.min(1, p.battery + hrs / chargeHours(s, p));
   for (const b of s.buildings) {
     if (!b.charging.length || b.hp <= 0) continue;
     b.charging = b.charging.map((h) => h - hrs);
@@ -602,8 +608,16 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
   }
 }
 
+export const canCancelCharge = (p: Person) => p.chargeOrder || p.dest.kind === 'charge';
+export const canSetUntilFlat = (p: Person) => !p.injured && !flat(p) && p.dest.kind !== 'charge';
+
 /** Send a robot to charge (it waits at the station once full), or cancel the order. */
 export function orderCharge(p: Person, on: boolean) {
+  if (!on && canCancelCharge(p)) {
+    if (p.dest.kind === 'charge') setDest(p, 'loiter', null);
+    p.parked = null;
+    p.untilFlat = lowBattery(p);
+  }
   p.chargeOrder = on && !p.injured;
   if (on) { p.untilFlat = false; p.parked = null; }
 }

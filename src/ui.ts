@@ -2,7 +2,7 @@ import { BuildingType, DISASTER_DEFS, DisasterId, PHASES, SECTOR_RECTS, SectorId
 import { getLang, Lang, setLang, t } from './i18n';
 import { ic, iconize } from './icons';
 import { Install } from './install';
-import { assignJob, backToWork, orderCharge, releasePerson, sendForService, serviceWorn, setUntilFlat, shelterCounts, unassignJob } from './people';
+import { assignJob, backToWork, canCancelCharge, canSetUntilFlat, orderCharge, releasePerson, sendForService, serviceWorn, setUntilFlat, shelterCounts, unassignJob } from './people';
 import { Area, areaKey, AREAS, areaRect, inRect, Renderer } from './render';
 import { regionRect } from './regions';
 import { shareReport } from './report';
@@ -361,7 +361,7 @@ export class UI {
       case 'home': this.onHome(); break;
       case 'land': this.openOffer(arg || s.frontier[0]?.id || ''); break;
       case 'reinforce': this.reinforced = !this.reinforced; break;
-      case 'quality': this.theme.view.quality = arg as 'high' | 'low'; saveTheme(this.theme); this.onQuality(this.theme.view.quality); this.graphicsDirty = true; break;
+      case 'quality': this.theme.view.quality = this.theme.view.quality === 'high' ? 'low' : 'high'; saveTheme(this.theme); this.onQuality(this.theme.view.quality); this.graphicsDirty = true; break;
       case 'autooverview': this.theme.view.autoOverview = !this.theme.view.autoOverview; saveTheme(this.theme); this.graphicsDirty = true; break;
       case 'cover': setCover(s, !s.cover); break;
       case 'build': if (sel) build(s, arg as BuildingType, sel.sector, sel.slot, 0, this.reinforced); break;
@@ -388,12 +388,12 @@ export class UI {
         break;
       }
       case 'prelease': { const p = s.people.find((q) => q.id === +arg); if (p) releasePerson(s, p); break; }
-      case 'pcharge': { const p = s.people.find((q) => q.id === +arg); if (p) orderCharge(p, !p.chargeOrder); break; }
-      case 'pflat': { const p = s.people.find((q) => q.id === +arg); if (p) setUntilFlat(p, !p.untilFlat); break; }
+      case 'pcharge': { const p = s.people.find((q) => q.id === +arg); if (p) orderCharge(p, !canCancelCharge(p)); break; }
+      case 'pflat': { const p = s.people.find((q) => q.id === +arg); if (p && canSetUntilFlat(p)) setUntilFlat(p, !p.untilFlat); break; }
       case 'pback': { const p = s.people.find((q) => q.id === +arg); if (p) backToWork(p); break; }
-      case 'bcharge': for (const p of s.people) if (p.job === arg && !p.parked) orderCharge(p, true); break;
+      case 'bcharge': for (const p of s.people) if (p.job === arg && canSetUntilFlat(p) && !p.parked && !p.chargeOrder) orderCharge(p, true); break;
       case 'bflat': {
-        const crew = s.people.filter((p) => p.job === arg && !p.injured);
+        const crew = s.people.filter((p) => p.job === arg && canSetUntilFlat(p));
         const on = !crew.every((p) => p.untilFlat);
         for (const p of crew) setUntilFlat(p, on);
         break;
@@ -556,7 +556,13 @@ export class UI {
     this.set('tabs', TABS
       .map((tb) => `<button class="tab ${tb === this.tab ? 'on' : ''}" data-act="tab:${tb}">${t('tab.' + tb)}</button>`).join(''));
     if (this.tab === 'graphics') {
-      if (this.graphicsDirty) { this.graphicsDirty = false; this.last.panel = ''; this.set('panel', graphicsPanel(this.theme)); }
+      if (this.graphicsDirty) {
+        this.graphicsDirty = false; this.last.panel = '';
+        // Redrawing replaces the switches: keep keyboard focus on the one just used.
+        const act = this.els.panel.querySelector<HTMLElement>('[data-act]:focus')?.dataset.act;
+        this.set('panel', graphicsPanel(this.theme));
+        if (act) this.els.panel.querySelector<HTMLElement>(`[data-act="${act}"]`)?.focus();
+      }
       return;
     }
     if (this.tab === 'dev' && import.meta.env.DEV) {
