@@ -10,7 +10,7 @@ import {
   operational, padOf, Person, plotAt, plotBuildCost, protection, regionOf, robotCost, standing, totalPlaces, PLOTS,
 } from '../state';
 import { Theme } from '../theme';
-import { bLabel, chip, energyBar, esc, fmt, hrs, pStatus, r0, STATUS_COLOR, STATUS_ICON } from './helpers';
+import { bLabel, chip, energyBar, esc, fmt, hrs, meter, pStatus, r0, STATUS_COLOR, STATUS_ICON } from './helpers';
 import { trendCharts } from './report';
 import type { Renderer } from '../render';
 type Selection = Renderer['selected'];
@@ -60,16 +60,19 @@ export function personStatus(s: GameState, p: Person): string {
   return reason ? `${status} · ${t(`cover.${reason}`)}` : status;
 }
 
-/** Battery and wear in words, for a robot's panel. */
+/** Battery bar and hours left, for a robot's panel. */
 function batteryLine(p: Person): string {
   const pct = Math.round(p.battery * 100);
   const state = flat(p) ? `<span class="bad">🪫 ${t('ps.flat')}</span>` : lowBattery(p) ? `<span class="warn">🔋 ${t('ps.low')}</span>` : `<span class="good">🔋 ${pct}%</span>`;
   const left = flat(p) ? '' : ` · ${t('ps.batteryLeft').replace('{h}', (p.battery * BATTERY.capacityH).toFixed(1))}`;
   return `${energyBar(p)} ${state}${left}`;
 }
+/** Hours of work since the last repair, as a bar that is full (and yellow) once breakdowns can start. */
 function wearLine(p: Person): string {
-  const over = p.wear >= WEAR.safeH;
-  return `⚙ ${t('ps.wear').replace('{h}', p.wear.toFixed(0))} · ${over ? `<span class="warn">${t('ps.worn')}</span>` : `<span class="muted">${t('ps.wearSafe').replace('{h}', (WEAR.safeH - p.wear).toFixed(0))}</span>`}`;
+  const worn = p.wear >= WEAR.safeH;
+  const h = Math.floor(p.wear); // rounded down, so the bar is never full before the robot is worn
+  const state = worn ? `<span class="warn">${t('ps.worn')}</span>` : `<span class="muted">${t('ps.wearSafe').replace('{h}', String(WEAR.safeH - h))}</span>`;
+  return meter(`⚙ ${t('ps.wear').replace('{h}', String(h))} · ${state}`, h, WEAR.safeH, '#4ea8de', worn ? 'warn' : '');
 }
 
 /** One selected robot: what it is doing, its battery, wear and job, and taking it off its job. */

@@ -3,7 +3,8 @@ import { ok } from './setup.ts';
 const st = await import('../src/state.ts');
 const sim = await import('../src/sim.ts');
 const ppl = await import('../src/people.ts');
-const { buildPanel, crewList } = await import('../src/ui/side.ts');
+const { buildPanel, crewList, personPanel } = await import('../src/ui/side.ts');
+const { t } = await import('../src/i18n.ts');
 const { defaultTheme } = await import('../src/theme.ts');
 const regions = await import('../src/regions.ts');
 const save = await import('../src/save.ts');
@@ -283,4 +284,22 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   ok(`the damaged robot gets a station (${victim.dest.kind}), stations still ${held} ≤ ${ppl.repairStations(shop)}`,
     victim.dest.kind === 'repair' && held <= ppl.repairStations(shop));
   ok(`a robot in maintenance is never sent on a rescue`, s.people.every((q) => !(q.service && q.rescue !== null)));
+}
+// 10. The robot panel shows wear as a bar: full once breakdowns can start, and yellow from then on
+{
+  const s = fresh();
+  const p = s.people[0];
+  const wearRow = (wear: number) => {
+    p.wear = wear;
+    const row = personPanel(s, p).match(/<div class="meter">.*?<\/b><\/div>\s*<div class="sbar thin">.*?<\/div>/s)?.[0] ?? '';
+    return { row, width: Number(row.match(/width:([\d.]+)%/)?.[1]), worn: row.includes('var(--warn)') };
+  };
+  const half = wearRow(WEAR.safeH / 2), almost = wearRow(WEAR.safeH - 0.1), full = wearRow(WEAR.safeH), past = wearRow(WEAR.safeH + 30);
+  ok(`the wear bar fills with work (${half.width}%, ${almost.width.toFixed(1)}%), no warning yet`,
+    wearRow(0).width === 0 && half.width === 50 && almost.width > 95 && almost.width < 100 && !half.worn && !almost.worn);
+  ok(`it is full and yellow from ${WEAR.safeH} h on (${full.width}%, ${past.width}%)`, full.width === 100 && past.width === 100 && full.worn && past.worn);
+  ok(`the wear text stays with the bar`, half.row.includes(t('ps.wear').replace('{h}', String(WEAR.safeH / 2)))
+    && half.row.includes(t('ps.wearSafe').replace('{h}', String(WEAR.safeH / 2))) && past.row.includes(t('ps.worn')));
+  p.injured = true;
+  ok(`a damaged robot keeps its red line`, personPanel(s, p).includes(`<div class="bad">✚ ${t('ps.injured')}`));
 }

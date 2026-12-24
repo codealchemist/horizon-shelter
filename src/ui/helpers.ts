@@ -31,10 +31,10 @@ export const stackBar = (parts: Part[]) => {
     `<div style="flex:${p.value};background:${p.color}" title="${p.label}: ${p.value}"></div>`).join('') : ''}</div>
     <div class="legend">${parts.map((p) => `<span class="${p.value ? '' : 'dim'}"><i style="background:${p.color}"></i>${p.label} <b>${p.value}</b></span>`).join('')}</div>`;
 };
-/** A labelled used-of-total meter. */
-export const meter = (label: string, used: number, total: number, color: string, warn = false) =>
-  `<div class="meter"><div class="meter-head"><span>${label}</span><b class="${warn ? 'bad' : ''}">${used} / ${total}</b></div>
-    <div class="sbar thin"><div style="width:${total ? Math.min(100, (used / total) * 100) : 0}%;background:${warn ? 'var(--bad)' : color}"></div></div></div>`;
+/** A labelled used-of-total meter. `status` turns the bar and its number yellow or red. */
+export const meter = (label: string, used: number, total: number, color: string, status: '' | 'warn' | 'bad' = '') =>
+  `<div class="meter"><div class="meter-head"><span>${label}</span><b class="${status}">${used} / ${total}</b></div>
+    <div class="sbar thin"><div style="width:${total ? Math.min(100, (used / total) * 100) : 0}%;background:${status ? `var(--${status})` : color}"></div></div></div>`;
 /** Tiny trend line for a header. */
 export const sparkline = (vals: number[], color: string) => {
   if (vals.length < 2) return '';
