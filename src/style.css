@@ -577,9 +577,11 @@ h4 .ic, .schip .ic, .hstat .ic, .legend .ic, .chip .ic { width: 1.05em; height: 
 .bc-hp { margin: 0; }
 .bc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .bcard > p { margin: 0; }
-.bc-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; padding: 8px 10px; background: var(--panel2); border-radius: 10px; font-size: 13px; }
-.bc-facts dt { color: var(--muted); white-space: nowrap; }
-.bc-facts dd { margin: 0; text-align: right; }
+.bc-facts { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 8px 10px; background: var(--panel2); border-radius: 10px; font-size: 13px; }
+/* A value that does not fit beside its label wraps under it and takes the full width. */
+.bc-facts > div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; }
+.bc-facts dt { color: var(--muted); }
+.bc-facts dd { margin: 0; }
 .bc-crew { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 14px; }
 .bc-crew button { width: 30px; height: 30px; padding: 0; }
 .bc-crew b { min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
