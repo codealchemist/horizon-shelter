@@ -79,7 +79,7 @@ function sensorForecast(s: GameState) {
   if (lvl >= 3) { revealed = true; risk = true; }
   else if (lvl === 2 && remainingFrac <= WARNING.level2RemainingFraction) { revealed = true; risk = true; }
   if (lvl >= 1 && secondsToImpact <= WARNING.level1SecondsBeforeImpact) revealed = true;
-  return { revealed, risk, secondsToImpact };
+  return { revealed, risk, secondsToImpact, lvl };
 }
 
 export function forecast(s: GameState): Forecast {
@@ -210,7 +210,7 @@ export function startWave(s: GameState, n: number) {
   s.wave = {
     number: n, durationSec: waveDuration(n), elapsedSec: 0, phase: 'prep',
     impactTriggered: false, impactEnded: false, events: eventsForWave(n), pulseTimer: 0,
-    revealedAt: null, riskKnown: false,
+    revealedAt: null, riskKnown: false, warnLevel: 0,
   };
   s.coverOrderedAt = s.cover ? 0 : null;
   s.metrics.maxWave = Math.max(s.metrics.maxWave, n);
@@ -361,7 +361,7 @@ export function triggerManual(s: GameState, events: DisasterId[]) {
 
 /** The strike begins. Nobody runs for shelter on their own: taking cover is the player's order. */
 function beginImpact(s: GameState, events: DisasterId[], manual: boolean) {
-  if (!s.activeReport) s.activeReport = startReport(s, events, manual, warningLevel(s));
+  if (!s.activeReport) s.activeReport = startReport(s, events, manual, manual ? warningLevel(s) : s.wave.warnLevel);
   log(s, `${t('impactStart')}: ${events.map((e) => t('d.' + e)).join(' + ')}`, 'bad');
 }
 
@@ -384,8 +384,7 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
   const report = s.activeReport;
   const th = threat(s);
   const ratio = energy(s).ratio;
-  const warnKnown = s.manualImpact ? true : s.wave.revealedAt !== null;
-  const warn = warnKnown ? WARNING.mitigation[warningLevel(s)] : 0;
+  const warn = WARNING.mitigation[report?.warningLevel ?? 0];
   const eng1 = hasTech(s, 'eng_1') ? TECH_EFFECTS.eng1DamageReduction : 0;
   const hubs = Math.min(0.2, operational(s, 'engineering').length * IMPACT.engineeringReductionPerHub);
   const pulse = share * (events.length > 1 ? IMPACT.combinedEventFactor : 1);
@@ -607,9 +606,12 @@ function stepSim(s: GameState, dt: number) {
 
   // Forecast reveal persists once the sensors have seen it.
   const raw = sensorForecast(s);
-  if (raw.revealed && w.revealedAt === null && !w.impactTriggered) {
-    w.revealedAt = w.elapsedSec;
-    log(s, `${t('forecast')}: ${w.events.map((e) => t('d.' + e)).join(' + ')}`, 'info');
+  if (raw.revealed && !w.impactTriggered) {
+    w.warnLevel = Math.max(w.warnLevel, raw.lvl);
+    if (w.revealedAt === null) {
+      w.revealedAt = w.elapsedSec;
+      log(s, `${t('forecast')}: ${w.events.map((e) => t('d.' + e)).join(' + ')}`, 'info');
+    }
   }
   if (raw.risk) w.riskKnown = true;
 
@@ -735,7 +737,7 @@ function economy(s: GameState, dt: number) {
     const stations = operational(s, def.station);
     if (stations.length > 0) {
       const time = instant ? 1 : def.time;
-      const staff = stations.reduce((a, st) => a + st.output, 0);
+      const staff = def.station === 'detection' ? stations.length * WARNING.researchOutput : stations.reduce((a, st) => a + st.output, 0);
       const rs = coopSpeed(s) * (0.7 + 0.1 * Math.min(4, staff)) * Math.max(0.3, ratio);
       s.activeResearch.progress += (dt / time) * rs;
       if (s.activeResearch.progress >= 1) {

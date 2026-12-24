@@ -47,6 +47,8 @@ export function fromSaveFile(data: unknown): GameState {
       p.enterT = 0;
     }
   }
+  // Older saves tracked sensor capacity even before a forecast was revealed.
+  if (merged.wave.revealedAt === null) merged.wave.warnLevel = 0;
   // Older saves staffed completed stations. Keep construction and repair crews.
   for (const b of merged.buildings) {
     if (b.type !== 'detection' || !isBuilt(b) || b.repairing) continue;

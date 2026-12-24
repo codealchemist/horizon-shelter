@@ -164,6 +164,8 @@ export interface GameState {
     /** Wave second the forecast was first revealed (persists even if sensors go offline). */
     revealedAt: number | null;
     riskKnown: boolean;
+    /** Best forecast actually received before impact. */
+    warnLevel: number;
   };
   resources: {
     materials: number;
@@ -283,7 +285,7 @@ export function createState(playersCount: number, botAllies = true): GameState {
     wave: {
       number: 1, durationSec: waveDuration(1), elapsedSec: 0, phase: 'prep',
       impactTriggered: false, impactEnded: false, events: eventsForWave(1), pulseTimer: 0,
-      revealedAt: null, riskKnown: false,
+      revealedAt: null, riskKnown: false, warnLevel: 0,
     },
     resources: {
       materials: START.materials + START.materialsPerExtraPlayer * extra,

@@ -194,6 +194,7 @@ export const TECH_EFFECTS = {
 
 // ── Early warning ───────────────────────────────────────────────────────────
 export const WARNING = {
+  researchOutput: 2, // equivalent to the former two operators per station
   level1SecondsBeforeImpact: 95,  // [GDD] "~95 seconds"
   level2RemainingFraction: 0.55,  // [GDD] from 55% remaining wave time
   /** Damage reduction from knowing what is coming, by level. */

@@ -101,10 +101,12 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
 
   const { fromSaveFile, toSaveFile } = await import('../src/save.ts');
   const save = structuredClone(toSaveFile(s));
+  save.state.wave.warnLevel = 1;
   const old = save.state.buildings.find(x => x.uid === b.uid)!;
   old.workers = old.present = old.output = 1;
   Object.assign(save.state.people[0], { job: b.uid, at: b.uid, inside: 'work', dest: { kind: 'job', uid: b.uid } });
   const loaded = fromSaveFile(save);
+  ok('unrevealed legacy sensor level grants no protection', loaded.wave.warnLevel === 0);
   const robot = loaded.people[0];
   ok('saved station releases its operator', !robot.job && !robot.at && robot.dest.kind === 'loiter' && !old.workers && !old.present && !old.output);
 
@@ -120,4 +122,19 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
   ok('a second working station keeps sensors online', st.isActive(backup) && sim.warningLevel(s) === 3);
   backup.hp = 0;
   ok('losing all sensors preserves only the known forecast', sim.warningLevel(s) === 0 && sim.forecast(s).revealed);
+  s.wave.events = ['lightning_storm'];
+  s.wave.elapsedSec = s.wave.durationSec * 0.67;
+  sim.advanceClock(s, 5, true);
+  ok('known forecast protects after sensors go offline', (s.activeReport?.mitigation.warning ?? 0) > 0);
+}
+
+{
+  const s = fresh();
+  s.defects = { periodEnd: 1e9, queue: [] };
+  sim.build(s, 'detection', 'north_ridge', 0);
+  sim.advanceClock(s, 60, true);
+  sim.startResearch(s, 'det_1');
+  const expected = 0.9 * sim.energy(s).ratio;
+  sim.advanceClock(s, 1, true);
+  ok('automatic detection research retains two operators worth of output', Math.abs((s.activeResearch?.progress ?? 0) - expected) < 1e-6);
 }

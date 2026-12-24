@@ -1,7 +1,7 @@
 import type { Area } from '../src/render';
 import { ok } from './setup.ts';
 import { createServer } from 'vite';
-import { PerspectiveCamera } from 'three';
+import { Object3D, PerspectiveCamera, Scene, ShaderMaterial } from 'three';
 
 // Load the UI's raw SVG imports through Vite. Skip the DOM and WebGL constructors.
 const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
@@ -10,7 +10,7 @@ try {
   const { UI } = await server.ssrLoadModule('/src/ui.ts');
   const { World3D } = await server.ssrLoadModule('/src/three/world.ts');
   const { OX, OZ } = await server.ssrLoadModule('/src/three/terrain.ts');
-  const { createState, applyRegions } = await server.ssrLoadModule('/src/state.ts');
+  const { createState, applyRegions, newBuilding } = await server.ssrLoadModule('/src/state.ts');
   const { generateRegion, regionRect } = await server.ssrLoadModule('/src/regions.ts');
   const state = createState(1);
   const claims = [1, 2].map(n => generateRegion(n, n - 1, -1, n));
@@ -26,6 +26,25 @@ try {
     ...claims.map(r => ({ sector: r.climate, wing: -1, region: r.id }))];
   const holos = areas.map(area => ({ ...area, hover: { visible: false } }));
   const world = Object.assign(Object.create(World3D.prototype), { camera, canvas, holos });
+  // Exercise the real beam scene updates without a WebGL renderer.
+  const station = newBuilding('sensor', 'detection', 'north_ridge', 0, 0);
+  station.progress = 1;
+  Object.assign(world, {
+    scene: new Scene(), beams: new Map(), beamMat: new ShaderMaterial({ uniforms: { opacity: { value: 0 } } }),
+    entries: new Map([[station.uid, { model: { beamFrom: new Object3D() } }]]),
+  });
+  const beamVisible = () => {
+    world.syncBeams({ buildings: [station] }, 0, false);
+    return world.scene.children.length === 1;
+  };
+  ok('unattended station projects its beam', beamVisible());
+  station.defect = true;
+  station.present = 1;
+  ok('repair crew cannot activate a broken beam', !beamVisible());
+  station.defect = false;
+  station.present = 0;
+  ok('beam returns after repair', beamVisible());
+
   world.bindInput();
   const outlined = () => holos.filter(h => h.hover.visible);
   for (const [i, claim] of claims.entries()) {

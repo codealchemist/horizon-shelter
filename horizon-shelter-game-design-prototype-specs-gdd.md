@@ -254,8 +254,8 @@ All of these live in the **Dev tab**, which exists only in the dev build (`npm r
 | `pwr_1` / `pwr_2` | `110` / `180` | `70s` / `100s` | Power Plant |
 
 * One research at a time. Speed = co-op multiplier × (`0.7 + 0.1` × station workers, up to 4) × power ratio (min `30%`).
-* Research only progresses while a station of the right kind has workers on site.
-* Early Warning needs a working Detection Station and unlocked sensors. A breakdown stops new warnings until repair. Previously revealed forecasts remain visible for the wave. Engineering and power techs apply globally once unlocked.
+* Research requires an active station of the right kind. Each working Detection Station contributes the equivalent of two operators, regardless of repair crews.
+* Early Warning needs a working Detection Station and unlocked sensors. A breakdown stops new warnings until repair. Previously revealed forecasts remain visible and retain their damage reduction through impact. Engineering and power techs apply globally once unlocked.
 * **Interpretation:** Level 1 warning reveals the disaster `~95s` **before impact** (the GDD's "final ~95 seconds of the wave" would fall after impact).
 
 ### Disasters
