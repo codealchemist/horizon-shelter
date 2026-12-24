@@ -1,6 +1,6 @@
 import { BATTERY, DRONES, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PEOPLE, REPAIR, SectorId, TECHS, TechId, WEAR } from '../config';
 import { t } from '../i18n';
-import { chargePlugs, chargersAt, coverException, defenseRadius, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, shelterCounts, workerCap } from '../people';
+import { canCancelCharge, canSetUntilFlat, chargePlugs, chargersAt, coverException, defenseRadius, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, shelterCounts, workerCap } from '../people';
 import { eventNames } from '../report';
 import { canBuild, canBuildInZone, energy, needsReinforced, regionName, repairCost, techAvailable, underStrike } from '../sim';
 import { goalCard, mountainRule } from './goal';
@@ -81,10 +81,10 @@ export function personPanel(s: GameState, p: Person): string {
     : p.service ? `<button class="toggled" data-act="pservice:${p.id}">🔧 ${t('ps.serviceCancel')}</button>`
     : `<button data-act="pservice:${p.id}" ${shop ? '' : `disabled title="${t('ps.serviceNeeds')}"`}>🔧 ${t('ps.service')}</button>`;
   const charge = p.injured || flat(p) ? ''
+    : canCancelCharge(p) ? `<button class="toggled" data-act="pcharge:${p.id}">🔌 ${t('ps.chargeCancel')}</button>`
     : p.parked ? `<button class="toggled" data-act="pback:${p.id}">▶ ${t('ps.backToWork')}</button>`
-    : p.chargeOrder ? `<button class="toggled" data-act="pcharge:${p.id}">🔌 ${t('ps.chargeCancel')}</button>`
     : `<button data-act="pcharge:${p.id}">🔌 ${t('ps.charge')}</button>`;
-  const untilFlat = p.injured || flat(p) ? ''
+  const untilFlat = !canSetUntilFlat(p) ? ''
     : `<button class="${p.untilFlat ? 'toggled' : ''}" data-act="pflat:${p.id}" title="${t('ps.untilFlatHint')}">⚡ ${t(p.untilFlat ? 'ps.untilFlatOff' : 'ps.untilFlat')}</button>`;
   const acts = charge + untilFlat + service + (job ? `<button class="danger-btn" data-act="prelease:${p.id}">${t('ps.leaveJob')}</button>` : '');
   const left = (1 - p.battery) * BATTERY.chargeH;
@@ -287,9 +287,9 @@ export function crewList(s: GameState, b: Building): string {
     </button>${p.job === b.uid ? `<button class="rr-release" data-act="prelease:${p.id}" title="${t('ps.leaveJob')}" aria-label="${t('ps.leaveJob')}">✕</button>` : ''}</div>`;
   }).join('');
   // Orders for the crew (and for robots waiting here, at a charging station)
-  const crew = here.filter((p) => p.job === b.uid && !p.injured && !flat(p));
+  const crew = here.filter((p) => p.job === b.uid && canSetUntilFlat(p));
   const waiting = here.filter((p) => p.parked && (p.job === b.uid || p.parked === b.uid));
-  const allFlat = crew.length > 0 && crew.every((p) => p.untilFlat);
+  const allFlat = crew.every((p) => p.untilFlat);
   const orders = [
     crew.some((p) => !p.chargeOrder && !p.parked) ? `<button data-act="bcharge:${b.uid}">🔌 ${t('bc.chargeAll')}</button>` : '',
     crew.length ? `<button class="${allFlat ? 'toggled' : ''}" data-act="bflat:${b.uid}" title="${t('ps.untilFlatHint')}">⚡ ${t(allFlat ? 'bc.flatAllOff' : 'bc.flatAll')}</button>` : '',
