@@ -359,14 +359,18 @@ export function devLive(s: GameState): string {
 
 /** Graphics settings for players: overview quality, layers, effect strength. */
 export function graphicsPanel(th: Theme): string {
-  const chip = (act: string, label: string, on = false) => `<button class="chip ${on ? 'on' : ''}" data-act="${act}">${label}</button>`;
+  const toggle = (act: string, label: string, on: boolean) =>
+    `<button class="switch" role="switch" aria-checked="${on}" data-act="${act}"><span>${label}</span><i></i></button>`;
   return `
     <h4>${t('view.section')}</h4>
-    <div class="row wrap">${t('view.quality')}: ${chip('quality:high', t('view.high'), th.view.quality === 'high')}${chip('quality:low', t('view.low'), th.view.quality === 'low')}</div>
-    <div class="row wrap">${chip('autooverview', t('view.auto'), th.view.autoOverview)}</div>
+    ${toggle('quality', t('view.highQuality'), th.view.quality === 'high')}
+    ${toggle('autooverview', t('view.auto'), th.view.autoOverview)}
     <h4>${t('layers')}</h4>
-    <div class="row wrap">${chip('layer:grid', t('grid'), th.layers.grid)}${chip('layer:labels', t('labels'), th.layers.labels)}${chip('layer:workers', t('showWorkers'), th.layers.workers)}${chip('layer:coverage', t('coverage'), th.layers.coverage)}</div>
-    <label class="row">${t('fxIntensity')} <input type="range" min="0" max="2" step="0.1" value="${th.fxIntensity}" data-theme="fx"></label>`;
+    ${toggle('layer:grid', t('grid'), th.layers.grid)}
+    ${toggle('layer:labels', t('labels'), th.layers.labels)}
+    ${toggle('layer:workers', t('showWorkers'), th.layers.workers)}
+    ${toggle('layer:coverage', t('coverage'), th.layers.coverage)}
+    <label class="row between">${t('fxIntensity')} <input type="range" min="0" max="2" step="0.1" value="${th.fxIntensity}" data-theme="fx"></label>`;
 }
 
 /** Overview camera moves, in the Dev tab: [setting, min, max, step]. World units; the city is 1500 × 1050. */
