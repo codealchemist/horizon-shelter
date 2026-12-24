@@ -88,3 +88,36 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
   const s = fresh(); s.resources.materials = 150; strike(s, 'flood', 60);
   ok(`vault keeps ≥100 materials through a flood (${Math.round(s.resources.materials)})`, s.resources.materials >= 100);
 }
+
+// Detection runs without a crew and stops giving new warnings during a breakdown.
+{
+  const s = fresh();
+  s.defects = { periodEnd: 1e9, queue: [] };
+  s.unlockedTechs.push('det_1');
+  const b = sim.build(s, 'detection', 'north_ridge', 0)!;
+  ok('unfinished station gives no warning', sim.warningLevel(s) === 0);
+  sim.advanceClock(s, 60, true);
+  ok('station releases builders and runs automatically', b.workers === 0 && !ppl.assignJob(s, b) && sim.warningLevel(s) === 1);
+
+  const { fromSaveFile, toSaveFile } = await import('../src/save.ts');
+  const save = structuredClone(toSaveFile(s));
+  const old = save.state.buildings.find(x => x.uid === b.uid)!;
+  old.workers = old.present = old.output = 1;
+  Object.assign(save.state.people[0], { job: b.uid, at: b.uid, inside: 'work', dest: { kind: 'job', uid: b.uid } });
+  const loaded = fromSaveFile(save);
+  const robot = loaded.people[0];
+  ok('saved station releases its operator', !robot.job && !robot.at && robot.dest.kind === 'loiter' && !old.workers && !old.present && !old.output);
+
+  ok('breakdown disables live sensors', sim.breakDown(s) === b && sim.warningLevel(s) === 0);
+  s.unlockedTechs.push('det_2', 'det_3');
+  ok('broken station cannot reveal a forecast', !sim.forecast(s).revealed);
+  sim.repair(s, b);
+  sim.advanceClock(s, 60, true);
+  ok('repair restores warning and releases crew', sim.warningLevel(s) === 3 && sim.forecast(s).revealed && b.workers === 0);
+  const backup = sim.build(s, 'detection', 'center', 0)!;
+  sim.advanceClock(s, 60, true);
+  b.defect = true;
+  ok('a second working station keeps sensors online', st.isActive(backup) && sim.warningLevel(s) === 3);
+  backup.hp = 0;
+  ok('losing all sensors preserves only the known forecast', sim.warningLevel(s) === 0 && sim.forecast(s).revealed);
+}

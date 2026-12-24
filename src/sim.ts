@@ -59,12 +59,7 @@ export function energy(s: GameState): EnergyInfo {
 
 export function warningLevel(s: GameState): number {
   if (s.forcedWarning !== null) return s.forcedWarning;
-  return Math.max(s.wave.warnLevel, sensorLevel(s));
-}
-
-/** What staffed sensors can read right now. */
-function sensorLevel(s: GameState): number {
-  if (operational(s, 'detection').length === 0) return 0; // needs a staffed station
+  if (operational(s, 'detection').length === 0) return 0;
   if (hasTech(s, 'det_3')) return 3;
   if (hasTech(s, 'det_2')) return 2;
   if (hasTech(s, 'det_1')) return 1;
@@ -215,7 +210,7 @@ export function startWave(s: GameState, n: number) {
   s.wave = {
     number: n, durationSec: waveDuration(n), elapsedSec: 0, phase: 'prep',
     impactTriggered: false, impactEnded: false, events: eventsForWave(n), pulseTimer: 0,
-    revealedAt: null, riskKnown: false, warnLevel: 0,
+    revealedAt: null, riskKnown: false,
   };
   s.coverOrderedAt = s.cover ? 0 : null;
   s.metrics.maxWave = Math.max(s.metrics.maxWave, n);
@@ -611,7 +606,6 @@ function stepSim(s: GameState, dt: number) {
   w.phase = phaseAt(w.elapsedSec / w.durationSec);
 
   // Forecast reveal persists once the sensors have seen it.
-  w.warnLevel = Math.max(w.warnLevel, sensorLevel(s));
   const raw = sensorForecast(s);
   if (raw.revealed && w.revealedAt === null && !w.impactTriggered) {
     w.revealedAt = w.elapsedSec;
@@ -735,7 +729,7 @@ function economy(s: GameState, dt: number) {
     }
   }
 
-  // Research needs a staffed station of the right kind.
+  // Research needs a working station of the right kind.
   if (s.activeResearch) {
     const def = TECHS[s.activeResearch.id];
     const stations = operational(s, def.station);

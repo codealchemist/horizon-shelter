@@ -197,7 +197,7 @@ export function decide(s: GameState, bot: number, tasks: Task[] = ALL_TASKS): bo
     const urgent = s.buildings.find((b) => (!isBuilt(b) || b.repairing) && b.workers < Math.min(2, workerCap(b)));
     if (urgent && assignJob(s, urgent)) return true;
     const order: BuildingType[] = has('people')
-      ? ['extractor', 'repair_shop', 'robot_factory', 'detection', 'engineering', 'main_shelter']
+      ? ['extractor', 'repair_shop', 'robot_factory', 'engineering', 'main_shelter']
       : ['extractor', 'robot_factory'];
     for (const type of order) {
       const target = s.buildings.find((b) => b.type === type && isBuilt(b) && b.workers < BUILDINGS[type].maxWorkers);
