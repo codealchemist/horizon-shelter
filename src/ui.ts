@@ -361,7 +361,7 @@ export class UI {
       case 'home': this.onHome(); break;
       case 'land': this.openOffer(arg || s.frontier[0]?.id || ''); break;
       case 'reinforce': this.reinforced = !this.reinforced; break;
-      case 'quality': this.theme.view.quality = arg as 'high' | 'low'; saveTheme(this.theme); this.onQuality(this.theme.view.quality); this.graphicsDirty = true; break;
+      case 'quality': this.theme.view.quality = this.theme.view.quality === 'high' ? 'low' : 'high'; saveTheme(this.theme); this.onQuality(this.theme.view.quality); this.graphicsDirty = true; break;
       case 'autooverview': this.theme.view.autoOverview = !this.theme.view.autoOverview; saveTheme(this.theme); this.graphicsDirty = true; break;
       case 'cover': setCover(s, !s.cover); break;
       case 'build': if (sel) build(s, arg as BuildingType, sel.sector, sel.slot, 0, this.reinforced); break;
@@ -556,7 +556,13 @@ export class UI {
     this.set('tabs', TABS
       .map((tb) => `<button class="tab ${tb === this.tab ? 'on' : ''}" data-act="tab:${tb}">${t('tab.' + tb)}</button>`).join(''));
     if (this.tab === 'graphics') {
-      if (this.graphicsDirty) { this.graphicsDirty = false; this.last.panel = ''; this.set('panel', graphicsPanel(this.theme)); }
+      if (this.graphicsDirty) {
+        this.graphicsDirty = false; this.last.panel = '';
+        // Redrawing replaces the switches: keep keyboard focus on the one just used.
+        const act = this.els.panel.querySelector<HTMLElement>('[data-act]:focus')?.dataset.act;
+        this.set('panel', graphicsPanel(this.theme));
+        if (act) this.els.panel.querySelector<HTMLElement>(`[data-act="${act}"]`)?.focus();
+      }
       return;
     }
     if (this.tab === 'dev' && import.meta.env.DEV) {
