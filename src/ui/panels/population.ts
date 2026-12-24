@@ -94,7 +94,8 @@ export function populationHtml(c: InfoCtx): string {
       }).join('')}</div>` : `<p class="muted empty-note">${t('pop.none')}</p>`);
   } else {
     body = ruleCards([1, 2, 3, 4, 5].map((i) => [['🔋', '🔌', '⚙', '🔧', '🤖'][i - 1], t(`rule.pop.${i}.t`), t(`rule.pop.${i}.b`)
-      .replace('{n}', String(BATTERY.capacityH)).replace('{d}', String(WEAR.safeH / 24))]));
+      .replace('{n}', String(BATTERY.capacityH)).replace('{d}', String(WEAR.safeH / 24))
+      .replace('{c}', String(Math.round(BATTERY.bayChargeBonus * 100)))]));
   }
 
   return mxFrame({
