@@ -1,3 +1,5 @@
+import { SEWER } from './config';
+
 export type Lang = 'en' | 'es';
 
 const en = {
@@ -157,11 +159,11 @@ const en = {
   'bd.detection': 'Enables early-warning research.',
   noStaffNeeded: 'Runs on its own. Repairs need a crew.',
   'b.sewer': 'Sewer System',
-  'bd.sewer': 'Drains floods: each one cuts flood damage to buildings and robots, and losses, by 30% city-wide (up to 75%). Runs on its own; can break down.',
+  'bd.sewer': `One working sewer cuts flood damage to buildings and robots in its zone by ${SEWER.one * 100}%, two or more by ${SEWER.twoOrMore * 100}%. Materials loss uses the average protection of flooded zones. Runs on its own and can break down.`,
   defect: 'Breakdown',
   fixed: 'repaired and running',
   defectNeedsRepair: 'Broken down — not working until a crew repairs it',
-  "mit.sewer": "Sewers",
+  "mit.sewer": "Sewers in affected zones",
   "tip.sewer": "The flood hit hard. Defense domes can't stop water — build a Sewer System.",
   's.center': 'Protected Center',
   's.lowlands': 'Lowlands / Basin',
@@ -363,7 +365,7 @@ const en = {
   "stab.doubled": "Doubled in recovery mode.",
   "stab.protection": "Protection",
   "stab.domed": "Buildings under a dome",
-  "stab.floodGuard": "Flood guard",
+  "stab.floodGuard": "Average flood protection",
   "stab.lastStrike": "Last strike",
   "stab.lostPerWave": "Stability lost per wave",
   "rule.st.1.t": "Strikes shake the city",
@@ -847,11 +849,11 @@ const es: Record<StrKey, string> = {
   'bd.detection': 'Habilita la investigación de alerta temprana.',
   noStaffNeeded: 'Funciona solo. Las reparaciones necesitan cuadrilla.',
   'b.sewer': 'Red de Alcantarillado',
-  'bd.sewer': 'Drena las inundaciones: cada una reduce un 30% los daños a edificios y robots y las pérdidas por inundación en toda la ciudad (hasta 75%). Funciona sola; puede averiarse.',
+  'bd.sewer': `Una red activa reduce el daño por inundación a edificios y robots de su zona un ${SEWER.one * 100}%, dos o más un ${SEWER.twoOrMore * 100}%. La pérdida de Materiales se reduce según la protección media de las zonas inundadas. Funciona sola y puede averiarse.`,
   defect: 'Avería',
   fixed: 'reparado y en marcha',
   defectNeedsRepair: 'Averiado — no funciona hasta que una cuadrilla lo repare',
-  "mit.sewer": "Alcantarillado",
+  "mit.sewer": "Alcantarillado en zonas afectadas",
   "tip.sewer": "La inundación golpeó fuerte. Las cúpulas de defensa no frenan el agua — construye una Red de Alcantarillado.",
   's.center': 'Centro Protegido',
   's.lowlands': 'Tierras Bajas / Cuenca',
@@ -1053,7 +1055,7 @@ const es: Record<StrKey, string> = {
   "stab.doubled": "Doble en modo recuperación.",
   "stab.protection": "Protección",
   "stab.domed": "Edificios bajo cúpula",
-  "stab.floodGuard": "Defensa contra inundaciones",
+  "stab.floodGuard": "Protección media ante inundaciones",
   "stab.lastStrike": "Último golpe",
   "stab.lostPerWave": "Estabilidad perdida por oleada",
   "rule.st.1.t": "Los golpes sacuden la ciudad",

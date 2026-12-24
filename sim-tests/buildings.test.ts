@@ -51,7 +51,7 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
   const fl0 = dmg('flood', none), fl1 = dmg('flood', dome), fl2 = dmg('flood', sew);
   ok(`dome cuts earthquake damage (${eq0.toFixed(1)} → ${eq1.toFixed(1)})`, eq1 < eq0 * 0.9);
   ok(`dome does nothing against floods (${fl0.toFixed(1)} vs ${fl1.toFixed(1)})`, Math.abs(fl1 - fl0) < fl0 * 0.25);
-  ok(`2 sewers cut flood damage ~60% (${fl0.toFixed(1)} → ${fl2.toFixed(1)})`, fl2 < fl0 * 0.55);
+  ok(`2 sewers cut flood damage ~90% (${fl0.toFixed(1)} → ${fl2.toFixed(1)})`, fl2 < fl0 * 0.2);
 }
 // 5. Defects: 1–2 per 3–6 waves; broken building stops; repair needs a crew and clears it
 {
@@ -87,4 +87,39 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
 {
   const s = fresh(); s.resources.materials = 150; strike(s, 'flood', 60);
   ok(`vault keeps ≥100 materials through a flood (${Math.round(s.resources.materials)})`, s.resources.materials >= 100);
+}
+
+// Floods count starting land once, even with both Lowlands and Perimeter hit.
+{
+  const { generateRegion, regionSlot } = await import('../src/regions.ts');
+  const s = fresh();
+  const wet = generateRegion(1, 1, 0, 42), dry = generateRegion(2, -1, 0, 43);
+  wet.climate = 'lowlands';
+  dry.climate = 'north_ridge';
+  s.regions.push(wet, dry);
+  st.applyRegions(s);
+  const home = sim.build(s, 'sewer', 'center', 0)!;
+  home.progress = 1;
+  const target = sim.build(s, 'warehouse', wet.climate, regionSlot(wet, 0))!;
+  const plot = st.plotOf(target);
+  const guard = st.sewerGuard(s);
+  ok('one sewer protects starting land only', guard.local(undefined) === 0.75 && guard.local(wet.id) === 0);
+  ok('robot position resolves to the claimed zone', st.regionAt(plot.x, plot.y)?.id === wet.id);
+  ok('only flooded zones count equally', guard.average === 0.375);
+  const loss = (broken: boolean) => {
+    home.defect = broken;
+    const copy = structuredClone(s);
+    copy.resources.materials = 200;
+    sim.triggerManual(copy, ['flood']);
+    sim.advanceClock(copy, 2.6, true);
+    const report = copy.activeReport!;
+    ok('home sewer saves no HP in another zone', report.structures.hpDealt > 0 && report.mitigation.sewer === 0);
+    return report.resources.materialsLost;
+  };
+  const full = loss(true), reduced = loss(false);
+  ok('first pulse cuts Materials loss by 37.5%', full > 0 && Math.abs(reduced / full - 0.625) < 1e-8);
+  for (let i = 1; i <= 3; i++) {
+    sim.build(s, 'sewer', wet.climate, regionSlot(wet, i))!.progress = 1;
+    ok('local protection caps at two working sewers', st.sewerGuard(s).local(wet.id) === (i === 1 ? 0.75 : 0.9));
+  }
 }

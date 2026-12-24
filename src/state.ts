@@ -261,11 +261,16 @@ export function plotOf(b: Building): Plot {
   return plotAt(b.sector, b.slotIndex)!;
 }
 
-export function sectorAt(x: number, y: number): SectorId {
+export function regionAt(x: number, y: number) {
   for (const r of LAND.regions) {
     const q = regionRect(r);
-    if (x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h) return r.climate;
+    if (x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h) return r;
   }
+}
+
+export function sectorAt(x: number, y: number): SectorId {
+  const region = regionAt(x, y);
+  if (region) return region.climate;
   for (const s of SECTORS) {
     for (const r of SECTOR_RECTS[s]) if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return s;
   }
@@ -442,9 +447,20 @@ export const isActive = (b: Building) =>
   isBuilt(b) && b.hp > 0 && !b.defect && (BUILDINGS[b.type].maxWorkers === 0 || b.present > 0);
 /** Runs without staff once built (crews still build and repair it). */
 export const selfRunning = (b: Building) => BUILDINGS[b.type].maxWorkers === 0;
-/** Flood reduction from working sewers (0..SEWER.reductionCap). */
-export const sewerGuard = (s: GameState) =>
-  Math.min(SEWER.reductionCap, s.buildings.filter((b) => b.type === 'sewer' && isActive(b)).length * SEWER.reductionPerSewer);
+/** Snapshot before damage so every target in a pulse gets the same local protection. */
+export function sewerGuard(s: GameState) {
+  const zones = new Map<Plot['region'], number>();
+  for (const b of s.buildings) {
+    if (b.type !== 'sewer' || !isActive(b)) continue;
+    const zone = plotOf(b).region;
+    zones.set(zone, zones.has(zone) ? SEWER.twoOrMore : SEWER.one);
+  }
+  const local = (zone: Plot['region']) => zones.get(zone) ?? 0;
+  // Starting land includes both flood sectors but counts only once.
+  const hit = s.regions.filter(r => DISASTER_DEFS.flood.sectors.includes(r.climate));
+  const average = hit.reduce((sum, r) => sum + local(r.id), local(undefined)) / (1 + hit.length);
+  return { local, average };
+}
 /** A building that should have workers on site and has none. */
 export const lacksCrew = (b: Building) =>
   b.type !== 'main_shelter' && b.present === 0 && (!isBuilt(b) || b.repairing || BUILDINGS[b.type].maxWorkers > 0);

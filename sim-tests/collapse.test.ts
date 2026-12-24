@@ -39,9 +39,16 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
     const s = fresh();
     sim.build(s, 'sewer', 'center', 0); sim.build(s, 'sewer', 'center', 2); const x = sim.build(s, 'warehouse', 'lowlands', 1)!;
     sim.advanceClock(s, 90, true); sim.triggerManual(s, ['flood']); sim.advanceClock(s, 1, true);
-    sim.collapse(s); if (s.buildings.includes(x)) saved++;
+    const random = Math.random;
+    try {
+      Math.random = () => (i + 0.5) / 20;
+      sim.collapse(s);
+    } finally {
+      Math.random = random;
+    }
+    if (s.buildings.includes(x)) saved++;
   }
-  ok(`2 sewers save ~60% in a flood collapse (${saved}/20)`, saved >= 7 && saved <= 18);
+  ok(`2 sewers save 90% in a flood collapse (${saved}/20)`, saved === 18);
 }
 // 3. Stability loss follows harm: domes over the target sectors cut it
 {
