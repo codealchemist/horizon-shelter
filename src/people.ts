@@ -50,6 +50,15 @@ export function shelterCounts(s: GameState, building?: Building) {
   };
 }
 
+/**
+ * Robots working in a finished building out of the most it can take right now (`max` 0: it takes no workers).
+ * Sheltering robots are never in it (see `shelterCounts`). A repair raises the limit, like the crew's (`workerCap`).
+ */
+export function workingCounts(b: Building) {
+  const staffed = isBuilt(b) && b.hp > 0 && BUILDINGS[b.type].maxWorkers > 0;
+  return staffed ? { working: b.present, max: workerCap(b) } : { working: 0, max: 0 };
+}
+
 // ── Jobs ────────────────────────────────────────────────────────────────────
 
 function dist(ax: number, ay: number, bx: number, by: number) { return Math.hypot(ax - bx, ay - by); }

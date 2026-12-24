@@ -5,7 +5,7 @@ const ppl = await import('../src/people.ts');
 const side = await import('../src/ui/side.ts');
 const sim = await import('../src/sim.ts');
 const bots = await import('../src/bots.ts');
-const { PHASES } = await import('../src/config.ts');
+const { IMPACT, PHASES } = await import('../src/config.ts');
 
 const fresh = () => { const s = st.createState(1); s.resources.materials = 2000; s.instantBuild = true; s.wave.durationSec = 1e9; return s; };
 
@@ -125,4 +125,57 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
     crew += workers.filter((p) => p.injured || !s.people.includes(p)).length / Math.max(1, workers.length);
   }
   ok(`emergency crews get hurt (${(crew / 30).toFixed(2)} of each crew per 20 s test strike)`, crew > 0);
+}
+// 9. Working and sheltered robots are separate counts, shown only on finished buildings
+{
+  const s = fresh();
+  const theme = { buildings: new Proxy({}, { get: () => ({ color: '#fff' }) }) } as any;
+  const card = (b: { sector: any; slotIndex: number }) => side.buildPanel(s, { sector: b.sector, slot: b.slotIndex }, theme);
+  const working = (html: string) => html.match(/⛏ Working<\/dt><dd><b>(\d+\/\d+)/)?.[1];
+  const shelteredIn = (html: string) => html.match(/🛏 Sheltered<\/dt><dd><b>(\d+\/\d+)/)?.[1];
+
+  const ex = sim.build(s, 'extractor', 'lowlands', 0)!;
+  s.instantBuild = false; ex.progress = 0.01;
+  sim.advanceClock(s, 1, false);
+  const site = card(ex);
+  ok(`no working or sheltered count under construction`, ppl.workingCounts(ex).max === 0 && !working(site) && !shelteredIn(site));
+  ok(`the construction crew line stays`, site.includes('class="bc-crew"') && site.includes(`${ex.present} on site`));
+
+  s.instantBuild = true; sim.advanceClock(s, 60, false);
+  const busy = ppl.workingCounts(ex);
+  ok(`working crew is counted as working only (${busy.working}/${busy.max}, ${st.occupants(s, ex)} sheltered)`,
+    busy.working === 2 && busy.max === 2 && ppl.shelterCounts(s, ex).sheltered === 0);
+  ok(`card shows both counts (${working(card(ex))}, ${shelteredIn(card(ex))})`, working(card(ex)) === '2/2' && shelteredIn(card(ex)) === '0/2');
+
+  for (const p of s.people.filter((q) => q.job === ex.uid)) { p.inside = 'shelter'; p.dest = { kind: 'shelter', uid: ex.uid }; }
+  ppl.syncBuildings(s);
+  ok(`the same robots sheltering are counted as sheltered only (${working(card(ex))}, ${shelteredIn(card(ex))})`,
+    working(card(ex)) === '0/2' && shelteredIn(card(ex)) === '2/2');
+
+  const store = sim.build(s, 'warehouse', 'lowlands', 1)!; store.progress = 1;
+  ok(`a building without workers shows only the sheltered count`, !working(card(store)) && shelteredIn(card(store)) === '0/2');
+
+  ex.hp = 50; ex.repairing = true; ex.present = 4;
+  ok(`a repair crew never exceeds the working limit (${working(card(ex))})`, working(card(ex)) === '4/4');
+}
+// 10. A working robot gets no protection from its building, even in the bunker; a sheltering one does
+{
+  const oneStep = (strike: boolean) => {
+    const s = fresh();
+    const home = s.buildings.find((b) => b.type === 'main_shelter')!;
+    const at = st.plotOf(home);
+    const [worker, guest] = s.people;
+    for (const p of [worker, guest]) Object.assign(p, { at: home.uid, x: at.x, y: at.y, inside: 'shelter' });
+    worker.inside = 'work'; worker.job = home.uid;
+    if (strike) {
+      sim.triggerManual(s, ['earthquake']);
+      s.manualImpact!.remaining -= IMPACT.pulseIntervalSec - 0.1; // the next step lands a pulse, before anyone moves
+    }
+    const random = Math.random;
+    Math.random = () => 0; // any risk above zero hits
+    try { sim.advanceClock(s, 0.2, false); } finally { Math.random = random; }
+    return [worker, guest].map((p) => p.injured || !s.people.includes(p));
+  };
+  const calm = oneStep(false), struck = oneStep(true);
+  ok(`strike hits the working robot, not the sheltered one (${struck}; no strike: ${calm})`, struck[0] && !struck[1] && !calm[0] && !calm[1]);
 }

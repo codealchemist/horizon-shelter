@@ -9,7 +9,7 @@ import { DisasterId, DRONES, HOME, inRect, PLOT_SIZE, SECTOR_RECTS, SECTORS, Sec
 import { PlotTag, regionRect } from './regions';
 import { t } from './i18n';
 import { activeEvents, energy, forecast } from './sim';
-import { defenseRadius, insideAt, repairStations, shelterCounts } from './people';
+import { defenseRadius, insideAt, repairStations, shelterCounts, workingCounts } from './people';
 import {
   Building, buildingAtPlot, emergencyRepair, flat, GameState, isActive, isBuilt, LAND, lacksCrew, lowBattery, Plot, plotAt, PLOTS, protection,
   sectorRects,
@@ -494,8 +494,9 @@ export class Renderer {
   }
 
   /**
-   * One places badge per building (beds and shelter are the same places): people inside now out of its places,
-   * "+n" on the way; its colour shows how well it protects. Clinic beds, and warnings on buildings nobody is working.
+   * Finished buildings show robots sheltering out of the building's places ("+n" on the way; the colour shows how well
+   * it protects) and, where robots work, robots working out of its most workers. Clinic beds,
+   * and warnings on buildings nobody is working.
    */
   private drawBadges(s: GameState) {
     for (const b of s.buildings) {
@@ -514,6 +515,11 @@ export class Renderer {
         const pr = protection(b);
         const bg = inside >= cap ? '#ffd93d' : pr >= 0.75 ? '#4ee1c1' : pr >= 0.45 ? '#9fe6d6' : '#d8e1ea';
         this.pill(p.x, y, 'home-shield', `${inside}/${cap}${coming > 0 ? ` +${coming}` : ''}`, bg);
+        y += 24;
+      }
+      const work = workingCounts(b);
+      if (work.max > 0) {
+        this.pill(p.x, y, 'pick', `${work.working}/${work.max}`, '#8fcdf0');
         y += 24;
       }
       if (b.type === 'repair_shop' && isBuilt(b)) this.pill(p.x, y, 'tool', `${insideAt(s, b.uid, 'repair')}/${repairStations(b)}`, '#f4f4f4');
