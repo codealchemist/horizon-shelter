@@ -327,7 +327,7 @@ Every robot is an individual on the map, not just a number. (This section still 
 
 ### Emergency Repairs
 
-* During a strike, a damaged building in a struck district can get an **emergency repair** (same cost as a repair). Its crew ignores the take-cover order and works through the strike.
+* During a strike, a damaged building in a struck district can get an **emergency repair** that costs 15% more Materials (round up once) and takes 10% longer during the strike. Repairs already underway keep their original cost and speed. The emergency crew ignores the take-cover order and works through the strike.
 * Emergency crews are the most exposed people in the city: base risk `0.9` over a full impact, and injuries count as in the open.
 * The building shows a red ⚠ badge on the map. When the strike ends, the repair carries on as a normal one.
 

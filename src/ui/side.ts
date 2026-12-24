@@ -1,4 +1,4 @@
-import { BATTERY, DRONES, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PEOPLE, REPAIR, SectorId, TECHS, TechId, WEAR } from '../config';
+import { BATTERY, DRONES, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PEOPLE, PRODUCTION, REPAIR, SectorId, TECHS, TechId, WEAR } from '../config';
 import { t } from '../i18n';
 import { chargeHours, chargePlugs, chargersAt, coverException, defenseRadius, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, shelterCounts, workerCap } from '../people';
 import { eventNames } from '../report';
@@ -170,10 +170,11 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
   }
   const def = BUILDINGS[b.type];
   const built = isBuilt(b);
-  const rc = repairCost(b);
   const cap = workerCap(b);
   const crewMode = !built || b.repairing;
   const strike = built && underStrike(s, b);
+  const rc = repairCost(b, strike);
+  const canRepair = built && b.hp < b.maxHp && !b.repairing;
   const hpPct = b.hp / b.maxHp;
 
   // State chips: HP, power, and what is going on with it
@@ -228,9 +229,9 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
     ${lacksCrew(b) ? `<div class="warn small">⚠ ${t('noCrew')}</div>` : ''}
     ${crewList(s, b)}
     ${b.emergency && b.repairing ? `<div class="bad small">🚨 ${t('emergencyRisk')}</div>` : ''}
-    ${built && b.hp < b.maxHp && !b.repairing && strike ? `<div class="warn small">🚨 ${t('emergencyHint')}</div>` : ''}
+    ${canRepair && strike ? `<div class="warn small">🚨 ${t('emergencyHint').replace('{cost}', String(PRODUCTION.emergencyRepairCostPct)).replace('{time}', String(PRODUCTION.emergencyRepairTimePct))}</div>` : ''}
     <div class="bc-actions">
-      ${built && b.hp < b.maxHp && !b.repairing ? `<button data-act="repair" ${strike ? 'class="danger-btn"' : ''} ${s.resources.materials < rc ? 'disabled' : ''}>${strike ? `🚨 ${t('emergencyRepair')}` : `🔧 ${t('repair')}`} (🧱${rc})</button>` : ''}
+      ${canRepair ? `<button data-act="repair" ${strike ? 'class="danger-btn"' : ''} ${s.resources.materials < rc ? 'disabled' : ''}>${strike ? `🚨 ${t('emergencyRepair')}` : `🔧 ${t('repair')}`} (🧱${rc})</button>` : ''}
       ${b.type !== 'main_shelter' ? `<button class="danger-btn" data-act="demolish">${t('demolish')}</button>` : ''}
     </div>
   </div>`;

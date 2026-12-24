@@ -148,8 +148,14 @@ export function build(s: GameState, type: BuildingType, sector: SectorId, slot: 
   return b;
 }
 
-export function repairCost(b: Building): number {
-  return Math.ceil((b.maxHp - b.hp) * PRODUCTION.repairCostPerHp);
+export function repairRate(b: Building, speed: number): number {
+  const rate = PRODUCTION.repairHpPerSec * speed * crewFactor(b.output);
+  return b.emergency ? rate / (1 + PRODUCTION.emergencyRepairTimePct / 100) : rate;
+}
+
+export function repairCost(b: Building, emergency: boolean): number {
+  const cost = (b.maxHp - b.hp) * PRODUCTION.repairCostPerHp;
+  return Math.ceil(emergency ? cost * (1 + PRODUCTION.emergencyRepairCostPct / 100) : cost);
 }
 
 /** Repairing this building now would be an emergency repair: a strike is hitting its area. */
@@ -161,11 +167,12 @@ export const underStrike = (s: GameState, b: Building) => struckSectors(activeEv
  */
 export function repair(s: GameState, b: Building): boolean {
   if (b.repairing || b.hp >= b.maxHp || !isBuilt(b)) return false;
-  const c = repairCost(b);
+  const emergency = underStrike(s, b);
+  const c = repairCost(b, emergency);
   if (s.resources.materials < c) return false;
   s.resources.materials -= c;
   b.repairing = true;
-  b.emergency = underStrike(s, b);
+  b.emergency = emergency;
   if (b.workers === 0) assignJob(s, b); // repairs always need a crew
   if (b.emergency) log(s, `🚨 ${t('emergencyRepairLog')}: ${t('b.' + b.type)} (${t('s.' + b.sector)})`, 'bad');
   return true;
@@ -724,7 +731,7 @@ function economy(s: GameState, dt: number) {
         trimCrew(s, b);
       }
     } else if (b.repairing && b.present > 0) {
-      const rate = instant ? b.maxHp : PRODUCTION.repairHpPerSec * speed * crewFactor(b.output);
+      const rate = instant ? b.maxHp : repairRate(b, speed);
       b.hp = Math.min(b.maxHp, b.hp + rate * dt);
       if (b.hp >= b.maxHp) {
         b.repairing = false;

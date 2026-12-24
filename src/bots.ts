@@ -1,7 +1,7 @@
 import { BATTERY, BUILDINGS, BuildingType, COOP, FACTORY, MOUNTAIN, SectorId, TECHS, TechId, WEAR } from './config';
 import { t } from './i18n';
 import { assignJob, chargePlugs, coverageAt, defenseRadius, freeStations, sendForService, serviceCandidates, unassignJob, workerCap } from './people';
-import { build, canBuildInZone, claimLand, energy, forecast, repair, repairCost, setCover, startResearch, techAvailable, wavesSurvived } from './sim';
+import { build, canBuildInZone, claimLand, energy, forecast, repair, repairCost, setCover, startResearch, techAvailable, underStrike, wavesSurvived } from './sim';
 import {
   activeEvents, buildingAtPlot, GameState, idleWorkers, isBuilt, log, materialCap, Plot, plotBuildCost, plotOf, PLOTS,
   standing, totalPlaces,
@@ -172,7 +172,7 @@ export function decide(s: GameState, bot: number, tasks: Task[] = ALL_TASKS): bo
     const damaged = s.buildings
       .filter((b) => isBuilt(b) && !b.repairing && (b.defect || b.hp < b.maxHp * (climbing && plotOf(b).mountain ? 1 : 0.7)) && mine(b.type))
       .sort((a, b) => Number(b.defect) - Number(a.defect) || a.hp / a.maxHp - b.hp / b.maxHp)[0];
-    if (damaged && s.resources.materials >= repairCost(damaged) + 10 && repair(s, damaged)) {
+    if (damaged && s.resources.materials >= repairCost(damaged, underStrike(s, damaged)) + 10 && repair(s, damaged)) {
       const p = plotOf(damaged);
       mark(p.x, p.y);
       log(s, `${who}${t('repair')} ${t('b.' + damaged.type)}`, 'bot');
