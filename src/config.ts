@@ -239,6 +239,9 @@ export const DISASTER_DEFS: Record<DisasterId, DisasterDef> = {
   blizzard:        { sectors: ['perimeter', 'north_ridge'], hpDamage: 54, offSectorFactor: 0.1, stability: 46, materialLoss: 0, vulnerable: ['extractor', 'defense'], climate: true, powerPenalty: 0.1 },
 };
 
+/** Lightning storms: `lossChance` per order, for a robot standing in a struck area, that it loses signal and ignores orders for `lossSec`. */
+export const SIGNAL = { lossChance: 0.1, lossSec: 10 };
+
 export const IMPACT = {
   pulseIntervalSec: 2.5,      // damage is resolved in pulses through the impact phase
   engineeringReductionPerHub: 0.05,

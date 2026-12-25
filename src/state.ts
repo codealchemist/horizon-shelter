@@ -99,6 +99,8 @@ export interface Person {
   parked: string | null;
   /** Told to keep working until its battery runs out: skips the trip to charge at 20% (cleared once recharged). */
   untilFlat: boolean;
+  /** Lost signal in a lightning storm (see SIGNAL): deaf to orders until this game time, following the `cover` order it last heard. */
+  noSignal: { until: number; cover: boolean } | null;
 }
 
 /** What a cargo drone brings: the city's most needed supply. */
@@ -431,7 +433,7 @@ export function addPerson(s: GameState, at?: { x: number; y: number }): Person {
     x: at ? at.x + (Math.random() - 0.5) * 30 : home.x + (Math.random() - 0.5) * 60,
     y: at ? at.y + 30 : home.y + 50 + Math.random() * 20,
     enterT: 0, damage: 0, toughness: rollToughness(), injured: false, injuredFor: 0, bleedChecked: false, heal: 0,
-    battery: 1, wear: 0, rescue: null, carrying: null, cargo: null, service: false, chargeOrder: false, parked: null, untilFlat: false,
+    battery: 1, wear: 0, rescue: null, carrying: null, cargo: null, service: false, chargeOrder: false, parked: null, untilFlat: false, noSignal: null,
   };
   s.people.push(p);
   return p;

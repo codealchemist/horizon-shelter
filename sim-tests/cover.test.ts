@@ -204,7 +204,7 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   sim.setCover(s, false);
   ppl.updatePeople(s, 1, null);
   ok('stays protected through all clear', st.sheltered(p) && p.at === b.uid && p.battery === battery);
-  ppl.restartWorker(p);
+  ppl.restartWorker(s, p);
   ppl.updatePeople(s, 2.9, null);
   ok('still sheltered during restart', st.sheltered(p) && p.battery === battery);
   ppl.updatePeople(s, 0.1, null);
@@ -229,8 +229,8 @@ for (const coverFirst of [true, false]) {
   ppl.shelterHere(s, b);
   sim.triggerManual(s, ['heatwave']);
   if (coverFirst) sim.setCover(s, true);
-  ppl.restartWorker(p);
-  ppl.restartWorker(q);
+  ppl.restartWorker(s, p);
+  ppl.restartWorker(s, q);
   ppl.updatePeople(s, 1, null);
   sim.setCover(s, true);
   for (let i = 0; i < 5; i++) ppl.updatePeople(s, 1, null);
@@ -253,7 +253,7 @@ for (const coverFirst of [true, false]) {
   const p = s.people.find((r) => r.job === b.uid)!;
   const panel = side.personPanel(s, p);
   ok('local shelter hides charge and service orders', !panel.includes('pcharge:') && !panel.includes('pservice:') && !side.crewList(s, b).includes('bcharge:'));
-  ppl.restartWorker(p);
+  ppl.restartWorker(s, p);
   ppl.updatePeople(s, 1, null);
   sim.setCover(s, true);
   ppl.updatePeople(s, 4, null);
@@ -281,7 +281,7 @@ for (const coverFirst of [true, false]) {
   ppl.updatePeople(s, 1, null);
   ok('ordinary crew resumes', p.dest.kind === 'job');
   p.battery = 0.15;
-  ppl.orderCharge(p, true);
+  ppl.orderCharge(s, p, true);
   ppl.updatePeople(s, 1, null);
   ok('ordinary crew can charge', p.dest.kind === 'charge');
 }
@@ -423,9 +423,9 @@ for (const cover of [false, true]) {
   const p = s.people.find((r) => r.job === b.uid)!;
   const q = s.people.find((r) => r !== p)!;
   p.battery = q.battery = 0.75;
-  ppl.setUntilFlat(p, true);
-  ppl.orderCharge(p, true);
-  ppl.orderCharge(q, true);
+  ppl.setUntilFlat(s, p, true);
+  ppl.orderCharge(s, p, true);
+  ppl.orderCharge(s, q, true);
   ok('× cancels charging and restores the previous order',
     ppl.cancelRobotOrder(s, p, 100) && p.job === b.uid && !p.chargeOrder && p.untilFlat);
   ok('× cooldown is per robot',
@@ -453,7 +453,7 @@ for (const cover of [false, true]) {
   const p = s.people.find((r) => r.job === b.uid)!;
   p.battery = 0.7;
   ppl.sendForService(s, p, true);
-  ppl.orderCharge(p, true);
+  ppl.orderCharge(s, p, true);
   ppl.orderSpare(s, p);
   ok('spare cancellation restores charging before maintenance',
     ppl.cancelRobotOrder(s, p, 0) && !p.swapOrder && p.chargeOrder && p.service);
@@ -497,9 +497,9 @@ for (const selectRobot of [false, true]) {
 {
   const s = fresh();
   const p = s.people[0];
-  ppl.setUntilFlat(p, true);
+  ppl.setUntilFlat(s, p, true);
   ppl.orderSpare(s, p);
-  ppl.setUntilFlat(p, false);
+  ppl.setUntilFlat(s, p, false);
   ok('cancelling spare battery leaves an explicitly cleared battery setting off',
     ppl.cancelRobotOrder(s, p, 0) && !p.swapOrder && !p.untilFlat);
 }

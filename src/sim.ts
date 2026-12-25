@@ -4,7 +4,7 @@ import {
 } from './config';
 import { t } from './i18n';
 import {
-  assignJob, finishRepair, joinRepair, repairCandidates, coverageAt, evacuate, rechargeBatteries, strikeRobot, syncBuildings, trimCrew, updateDrones, updatePeople,
+  assignJob, finishRepair, hasSignal, inCoverArea, joinRepair, orderArrives, repairCandidates, coverageAt, evacuate, rechargeBatteries, strikeRobot, syncBuildings, trimCrew, updateDrones, updatePeople,
 } from './people';
 import { finalizeReport, startReport } from './report';
 import {
@@ -233,9 +233,11 @@ export function regroup(s: GameState): boolean {
 
 export function setCover(s: GameState, on: boolean, who = '') {
   if (s.cover === on) return;
+  // each robot it concerns may miss it: rolled first, so one that does keeps to the order it heard before
+  for (const p of s.people) if (inCoverArea(s, p)) orderArrives(s, p);
   s.cover = on;
   if (!on) for (const p of s.people) {
-    if (p.repairReturn) p.repairReturn.overrideCover = false;
+    if (p.repairReturn && hasSignal(s, p)) p.repairReturn.overrideCover = false; // the others: see updatePeople
   }
   s.coverOrderedAt = on ? s.wave.elapsedSec : null;
   log(s, `${who}${on ? t('coverOrdered') : t('backToWork')}`, on ? 'info' : 'good');

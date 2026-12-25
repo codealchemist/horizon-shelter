@@ -650,3 +650,18 @@ button.toggled { border-color: var(--accent); background: rgba(78, 225, 193, 0.1
 .map-wrap.view-map #minimap { display: none; }
 @media (max-width: 860px) { #minimap { width: 150px; height: 108px; } }
 .map-wrap.view-overview #view-hint { left: 10px; transform: none; max-width: calc(100% - 250px); }
+
+/* Robots without signal: shown where #ticker is hidden (the overview, and phones in either view) */
+#signal-note { position: absolute; left: 10px; bottom: 46px; z-index: 5; max-width: calc(100% - 250px); pointer-events: none; font-size: 13px; color: var(--bad); }
+#signal-note > div { background: rgba(12, 15, 20, 0.88); border: 1px solid var(--bad); padding: 5px 10px; border-radius: 8px; }
+.map-wrap.view-map #signal-note { display: none; }
+@media (max-width: 860px) {
+  #signal-note { bottom: 82px; max-width: calc(100% - 180px); font-size: 12px; }
+  .map-wrap.view-map #signal-note { display: block; bottom: 56px; max-width: calc(100% - 70px); }
+  #banner:not([hidden]) ~ #signal-note { bottom: 144px; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  #signal-note { bottom: 36px; font-size: 12px; }
+  .map-wrap.view-map #signal-note { display: block; bottom: 44px; max-width: calc(100% - 20px); }
+  #banner:not([hidden]) ~ #signal-note { bottom: 96px; }
+}

@@ -21,7 +21,7 @@ import { populationHtml } from './ui/panels/population';
 import { stabilityHtml } from './ui/panels/stability';
 import { waveHtml } from './ui/panels/wave';
 import { reportHtml } from './ui/report';
-import { buildPanel, camLabel, devLive, devPanel, graphicsPanel, logPanel, reportsPanel, researchPanel } from './ui/side';
+import { buildPanel, camLabel, devLive, devPanel, graphicsPanel, logPanel, reportsPanel, researchPanel, signalNote } from './ui/side';
 
 type Tab = 'build' | 'research' | 'reports' | 'log' | 'graphics' | 'dev';
 /** The Dev tab exists only in the dev build (`npm run dev`). */
@@ -82,7 +82,7 @@ export class UI {
     private onLoadState: (s: GameState) => void,
     private install: Install,
   ) {
-    for (const id of ['hud', 'phasebar', 'forecast', 'banner', 'ticker', 'tabs', 'panel', 'modal', 'viewbar', 'view-hint', 'pip-btn']) {
+    for (const id of ['hud', 'phasebar', 'forecast', 'banner', 'ticker', 'signal-note', 'tabs', 'panel', 'modal', 'viewbar', 'view-hint', 'pip-btn']) {
       this.els[id] = document.getElementById(id)!;
     }
     document.addEventListener('click', (e) => this.onClick(e));
@@ -397,22 +397,22 @@ export class UI {
       case 'bshelter': if (selB && selB.uid === arg) shelterHere(s, selB); break;
       case 'prestart':
       case 'brestart':
-        for (const p of s.people) if (p.localShelter && (act === 'prestart' ? p.id === +arg : p.job === arg)) restartWorker(p);
+        for (const p of s.people) if (p.localShelter && (act === 'prestart' ? p.id === +arg : p.job === arg)) restartWorker(s, p);
         break;
       case 'pcancel': { const p = s.people.find((q) => q.id === +arg); if (p) cancelRobotOrder(s, p); break; }
       case 'prelease': { const p = s.people.find((q) => q.id === +arg); if (p) releasePerson(s, p); break; }
       case 'pspare': { const p = s.people.find((q) => q.id === +arg); if (p) orderSpare(s, p); break; }
-      case 'pcharge': { const p = s.people.find((q) => q.id === +arg); if (p) orderCharge(p, !canCancelCharge(p)); break; }
-      case 'pflat': { const p = s.people.find((q) => q.id === +arg); if (p && canSetUntilFlat(p)) setUntilFlat(p, !p.untilFlat); break; }
-      case 'pback': { const p = s.people.find((q) => q.id === +arg); if (p) backToWork(p); break; }
-      case 'bcharge': for (const p of s.people) if (p.job === arg && canSetUntilFlat(p) && !p.parked && !p.chargeOrder) orderCharge(p, true); break;
+      case 'pcharge': { const p = s.people.find((q) => q.id === +arg); if (p) orderCharge(s, p, !canCancelCharge(p)); break; }
+      case 'pflat': { const p = s.people.find((q) => q.id === +arg); if (p && canSetUntilFlat(p)) setUntilFlat(s, p, !p.untilFlat); break; }
+      case 'pback': { const p = s.people.find((q) => q.id === +arg); if (p) backToWork(s, p); break; }
+      case 'bcharge': for (const p of s.people) if (p.job === arg && canSetUntilFlat(p) && !p.parked && !p.chargeOrder) orderCharge(s, p, true); break;
       case 'bflat': {
         const crew = s.people.filter((p) => p.job === arg && canSetUntilFlat(p));
         const on = !crew.every((p) => p.untilFlat);
-        for (const p of crew) setUntilFlat(p, on);
+        for (const p of crew) setUntilFlat(s, p, on);
         break;
       }
-      case 'bback': for (const p of s.people) if (p.parked && (p.job === arg || p.parked === arg)) backToWork(p); break;
+      case 'bback': for (const p of s.people) if (p.parked && (p.job === arg || p.parked === arg)) backToWork(s, p); break;
       case 'pservice': { const p = s.people.find((q) => q.id === +arg); if (p) sendForService(s, p, !p.service); break; }
       case 'serviceworn': serviceWorn(s); if (this.modal) this.renderModal(); break;
       case 'research': startResearch(s, arg as TechId); break;
@@ -563,6 +563,7 @@ export class UI {
     this.renderForecast(s);
     this.renderBanner(s);
     this.renderTicker(s);
+    this.set('signal-note', signalNote(s));
     this.set('viewbar', this.viewbar(s));
     if (this.view === 'map') this.renderer.measureInsets();
     this.set('view-hint', t('view.hint'));

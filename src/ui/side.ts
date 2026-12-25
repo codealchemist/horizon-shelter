@@ -1,6 +1,6 @@
 import { BATTERY, DRONES, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PEOPLE, PRODUCTION, REPAIR, SectorId, TECHS, TechId, WEAR } from '../config';
 import { t } from '../i18n';
-import { cancelAction, restartPaused, canShelterHere, canCancelCharge, canSetUntilFlat, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, hasSpare, insideAt, neededCargo, nextDroneIn, repairCandidates, repairStations, shelterCounts, workerCap, workingCounts } from '../people';
+import { cancelAction, restartPaused, canShelterHere, canCancelCharge, canSetUntilFlat, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, hasSpare, insideAt, neededCargo, nextDroneIn, repairCandidates, repairStations, shelterCounts, signalLeft, workerCap, workingCounts } from '../people';
 import { eventNames } from '../report';
 import { canBuild, canBuildInZone, energy, needsReinforced, regionName, repairCost, RESEARCH_BONUS_MAX, researchBonus, researchSpeed, techAvailable, underStrike } from '../sim';
 import { goalCard, mountainRule } from './goal';
@@ -25,6 +25,7 @@ function coverSummary(s: GameState): string {
   const reasons = ([
     ['cover.notThreatened', shelter.notThreatened],
     ['cover.emergencyRepair', shelter.emergencyCrews],
+    ['cover.noSignal', shelter.noSignal],
     ['cover.selectedRepair', shelter.selectedCrews],
     ['cover.noShelter', shelter.noRoom],
   ] as const).filter(([, n]) => n > 0).map(([key, n]) => `${t(key)}: ${n}`);
@@ -64,6 +65,16 @@ export function personStatus(s: GameState, p: Person): string {
   }
   const reason = coverException(s, p);
   return reason ? `${status} · ${t(`cover.${reason}`)}` : status;
+}
+
+/**
+ * Which robots have no signal right now, in one line: shown where the on-screen messages are hidden (the overview, which
+ * opens when a strike begins, and phones). Empty when every robot hears orders.
+ */
+export function signalNote(s: GameState): string {
+  const ids = s.people.filter((p) => signalLeft(s, p) > 0).map((p) => p.id);
+  if (!ids.length) return '';
+  return `<div>📵 ${ids.length === 1 ? t('signalLost').replace('{id}', String(ids[0])) : t('signalLostMany').replace('{ids}', ids.map((id) => `#${id}`).join(', '))}</div>`;
 }
 
 /** Battery bar and hours left, for a robot's panel. */
@@ -108,6 +119,7 @@ export function personPanel(s: GameState, p: Person): string {
   return `<div class="row between"><b>🤖 #${p.id}</b><button class="x" data-act="pdeselect">✕</button></div>
     <h3>${personStatus(s, p)}</h3>
     <div class="stats">
+      ${signalLeft(s, p) > 0 ? `<div class="bad">📵 ${t('ps.noSignal').replace('{n}', String(Math.ceil(signalLeft(s, p))))}</div>` : ''}
       <div>${batteryLine(p)}</div>
       ${damageBar(p)}
       <div>${wearLine(p)}</div>
@@ -302,6 +314,7 @@ export function crewList(s: GameState, b: Building): string {
   const rows = here.sort((a, c) => Number(c.job === b.uid) - Number(a.job === b.uid) || a.id - c.id).map((p) => {
     const st = pStatus(p);
     const badges = [
+      signalLeft(s, p) > 0 ? `<span class="bad" title="${t('cover.noSignal')}">📵</span>` : '',
       p.job === b.uid ? `<span title="${t('ps.job')}">⛏</span>` : '',
       p.wear >= WEAR.safeH ? `<span class="warn" title="${t('ps.worn')}">⚙</span>` : '',
       p.untilFlat ? `<span class="warn" title="${t('ps.untilFlatOn')}">⚡</span>` : '',

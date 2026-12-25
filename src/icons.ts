@@ -9,6 +9,7 @@ import battery2 from '@tabler/icons/outline/battery-2.svg?raw';
 import batteryCharging from '@tabler/icons/outline/battery-charging.svg?raw';
 import batteryOff from '@tabler/icons/outline/battery-off.svg?raw';
 import drone from '@tabler/icons/outline/drone.svg?raw';
+import antennaBarsOff from '@tabler/icons/outline/antenna-bars-off.svg?raw';
 import robotOff from '@tabler/icons/outline/robot-off.svg?raw';
 import settingsExclamation from '@tabler/icons/outline/settings-exclamation.svg?raw';
 import bed from '@tabler/icons/outline/bed.svg?raw';
@@ -82,6 +83,7 @@ const RAW = {
   'battery-charging': batteryCharging,
   'battery-off': batteryOff,
   'drone': drone,
+  'antenna-bars-off': antennaBarsOff,
   'robot-off': robotOff,
   'settings-exclamation': settingsExclamation,
   'bed': bed,
@@ -191,6 +193,7 @@ export const EMOJI_ICON: Record<string, IconName> = {
   '🔬': 'microscope',
   '🔋': 'battery-2',
   '🪫': 'battery-off', // a battery run flat
+  '📵': 'antenna-bars-off', // a robot that lost signal
   '🔌': 'battery-charging',
   '📤': 'share',
   '🏭': 'building-factory',
