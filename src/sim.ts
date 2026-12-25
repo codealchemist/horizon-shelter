@@ -188,12 +188,24 @@ export function techAvailable(s: GameState, id: TechId): boolean {
   return standing(s, 'engineering').length > 0 && standing(s, def.station).length > 0;
 }
 
+/** Summed output of the robots working in Engineering Hubs (one fresh robot = 1). */
+const hubOutput = (s: GameState) => operational(s, 'engineering').reduce((a, h) => a + h.output, 0);
+
+/** The most that extra robots can add to research speed (0.4 = +40%). */
+export const RESEARCH_BONUS_MAX = RESEARCH.extraWorkerBonus / (1 - RESEARCH.extraWorkerFalloff);
+
+/** Research speed added by the robots in Engineering Hubs beyond the first (0.2 = +20%): each adds less than the one before. */
+export function researchBonus(s: GameState): number {
+  const extra = Math.max(0, hubOutput(s) - 1);
+  return RESEARCH_BONUS_MAX * (1 - RESEARCH.extraWorkerFalloff ** extra);
+}
+
 /** Research speed (1 = the listed time). 0 while no robot works in an Engineering Hub. */
 export function researchSpeed(s: GameState): number {
-  const hubs = operational(s, 'engineering');
-  if (!hubs.length) return 0;
-  const staff = Math.min(RESEARCH.maxWorkers, hubs.reduce((a, h) => a + h.output, 0));
-  return coopSpeed(s) * (RESEARCH.base + RESEARCH.perWorker * staff) * Math.max(RESEARCH.minPower, energy(s).ratio);
+  const output = hubOutput(s);
+  if (output <= 0) return 0;
+  const first = RESEARCH.base + RESEARCH.firstWorker * Math.min(1, output);
+  return coopSpeed(s) * first * (1 + researchBonus(s)) * Math.max(RESEARCH.minPower, energy(s).ratio);
 }
 
 export function startResearch(s: GameState, id: TechId): boolean {

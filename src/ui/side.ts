@@ -2,7 +2,7 @@ import { BATTERY, DRONES, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, D
 import { t } from '../i18n';
 import { canCancelCharge, canSetUntilFlat, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, shelterCounts, workerCap } from '../people';
 import { eventNames } from '../report';
-import { canBuild, canBuildInZone, energy, needsReinforced, regionName, repairCost, researchSpeed, techAvailable, underStrike } from '../sim';
+import { canBuild, canBuildInZone, energy, needsReinforced, regionName, repairCost, RESEARCH_BONUS_MAX, researchBonus, researchSpeed, techAvailable, underStrike } from '../sim';
 import { goalCard, mountainRule } from './goal';
 import { landPanel, tagLines } from './land';
 import {
@@ -317,13 +317,15 @@ export function researchPanel(s: GameState): string {
   // one list, cheapest first; each tech shows its branch
   const ids = (Object.keys(TECHS) as TechId[]).sort((a, b) => TECHS[a].cost - TECHS[b].cost || a.localeCompare(b));
   const active = s.activeResearch;
-  const warning = s.unlockedTechs.length < ids.length && researchSpeed(s) === 0
-    ? `<div class="warn small">⚠ ${t('researchNeedsHub')}</div>` : '';
+  const status = s.unlockedTechs.length >= ids.length ? ''
+    : researchSpeed(s) === 0 ? `<div class="warn small">⚠ ${t('researchNeedsHub')}</div>`
+    : `<div class="research-bonus small">${t('researchBonus').replace('{n}', String(r0(researchBonus(s) * 100)))}
+        <div class="muted">${t('researchBonusHint').replace('{max}', String(r0(RESEARCH_BONUS_MAX * 100)))}</div></div>`;
   const top = active
     ? `<div class="research-active">${t('researching')}: <b>${t('t.' + active.id)}</b>
         <div class="bar"><div style="width:${(active.progress * 100).toFixed(1)}%"></div></div></div>`
     : '';
-  return warning + top + `
+  return status + top + `
     ${ids.map((id) => {
       const def = TECHS[id];
       const done = hasTech(s, id);

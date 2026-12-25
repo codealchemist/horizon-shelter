@@ -186,11 +186,12 @@ export const TECHS: Record<TechId, TechDef> = {
   pwr_2: { cost: 180, time: 100, requires: 'pwr_1', station: 'generator' },
 };
 
-/** Research speed in the Engineering Hub: `base + perWorker × robots working there`, slowed by low power. */
+/** Research speed in the Engineering Hubs: `base + firstWorker` with one robot, plus a bonus for each extra one; slowed by low power. */
 export const RESEARCH = {
   base: 0.7,
-  perWorker: 0.1,
-  maxWorkers: 4, // robots that count, over all hubs
+  firstWorker: 0.1,
+  extraWorkerBonus: 0.2,   // speed added by the 2nd robot, over all hubs
+  extraWorkerFalloff: 0.5, // each further robot adds this share of the one before: the total stays under bonus / (1 − falloff) = 40%
   minPower: 0.3,
 };
 

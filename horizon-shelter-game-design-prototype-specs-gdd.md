@@ -253,7 +253,8 @@ All of these live in the **Dev tab**, which exists only in the dev build (`npm r
 | `eng_1` / `eng_2` / `eng_3` | `100` / `170` / `240` | `70s` / `100s` / `140s` | — |
 | `pwr_1` / `pwr_2` | `110` / `180` | `70s` / `100s` | Power Plant |
 
-* One research at a time. Speed = co-op multiplier × (`0.7 + 0.1` × robots working in Engineering Hubs, up to 4) × power ratio (min `30%`).
+* One research at a time. Speed = co-op multiplier × `0.8` (one robot working in an Engineering Hub) × (1 + extra-robot bonus) × power ratio (min `30%`).
+* **Extra robots:** counted across all hubs, each adds half of the one before: the 2nd `+20%`, the 3rd `+10%`, the 4th `+5%`… (`×1.2`, `×1.3`, `×1.35`), always under `+40%` in total. A robot with a low battery counts as `70%` of one. The Research panel shows the current bonus.
 * **All research happens in the Engineering Hub** and progresses only while at least one robot works in one. Starting a tech needs a standing hub plus the building in the table, which needs no robots; once started, progress depends only on the hub. The Research panel warns while no robot works in a hub.
 * Early Warning needs a working Detection Station and unlocked sensors. A breakdown stops new warnings until repair. Previously revealed forecasts remain visible and retain their damage reduction through impact. Engineering and power techs apply globally once unlocked.
 * **Interpretation:** Level 1 warning reveals the disaster `~95s` **before impact** (the GDD's "final ~95 seconds of the wave" would fall after impact).

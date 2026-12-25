@@ -219,6 +219,54 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
   ok('a finished tech works at once', s.unlockedTechs.includes('det_1') && sim.warningLevel(s) === 1);
 }
 
+// Extra robots across all hubs speed up research, each adding half of the one before.
+{
+  const { researchPanel } = await import('../src/ui/side.ts');
+  const { t } = await import('../src/i18n.ts');
+  const { BUILDINGS, RESEARCH } = await import('../src/config.ts');
+  const s = fresh();
+  s.defects = { periodEnd: 1e9, queue: [] };
+  const hubs = [0, 2].map((slot) => sim.build(s, 'engineering', 'center', slot)!);
+  sim.advanceClock(s, 60, true);
+  s.instantBuild = false;
+  /** Set the working output of each hub (one fresh robot = 1). */
+  const staff = (...outputs: number[]) => hubs.forEach((h, i) => { h.output = outputs[i] ?? 0; h.present = Math.ceil(h.output); });
+  const speed = (...outputs: number[]) => { staff(...outputs); return sim.researchSpeed(s); };
+  const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+  const one = speed(1);
+  ok(`one robot keeps its speed (${one})`, near(one, 0.8 * sim.energy(s).ratio));
+  for (const [outputs, times] of [[[2], 1.2], [[1, 1], 1.2], [[2, 1], 1.3], [[2, 2], 1.35]] as const) {
+    ok(`${outputs.join(' + ')} robots research ×${times}`, near(speed(...outputs) / one, times));
+    ok('the Research panel shows it', researchPanel(s).includes(t('researchBonus').replace('{n}', String(Math.round((times - 1) * 100)))));
+  }
+  ok('a second robot with a low battery adds part of its bonus', speed(1.7) > one && speed(1.7) < one * 1.2);
+  ok('a lone robot with a low battery is slower, as before', near(speed(0.7) / one, 0.77 / 0.8) && sim.researchBonus(s) === 0);
+  ok('the bonus never exceeds 40%', speed(50, 50) / one <= 1.4 + 1e-9);
+
+  staff(2, 1);
+  const solo = sim.researchSpeed(s);
+  ok('the construction and repair bonus of hubs is unchanged', near(sim.worksSpeed(s), 1 + (2 * 0.35 + 3 * 0.1) * sim.energy(s).ratio));
+  s.playersCount = 3;
+  ok('co-op speed still applies', near(sim.researchSpeed(s) / solo, st.coopSpeed(s)) && st.coopSpeed(s) > 1);
+  s.playersCount = 1;
+  const full = solo / sim.energy(s).ratio;
+  const need = BUILDINGS.engineering.energy;
+  BUILDINGS.engineering.energy = -20;
+  const ratio = sim.energy(s).ratio;
+  ok(`low power still slows research (${ratio.toFixed(2)})`, ratio < 1 && near(sim.researchSpeed(s), full * Math.max(RESEARCH.minPower, ratio)));
+  BUILDINGS.engineering.energy = need;
+
+  // Real robots, through the clock: two in one hub, one in the other.
+  for (const h of hubs) while (ppl.unassignJob(s, h)) { /* empty the hubs */ }
+  ppl.assignJob(s, hubs[0]); ppl.assignJob(s, hubs[0]); ppl.assignJob(s, hubs[1]);
+  for (let i = 0; i < 60 && hubs[0].present + hubs[1].present < 3; i++) sim.advanceClock(s, 0.5, true);
+  s.resources.materials = 200;
+  sim.startResearch(s, 'eng_1');
+  sim.advanceClock(s, 1, true);
+  ok(`three working robots research ×1.3 (${hubs.map((h) => h.present).join(' + ')})`,
+    hubs[0].present + hubs[1].present === 3 && near(s.activeResearch!.progress * 70, 0.8 * 1.3 * sim.energy(s).ratio));
+}
+
 // Bots keep a robot in the hub while something is being researched, borrowing one when nobody is free.
 {
   const bots = await import('../src/bots.ts');
