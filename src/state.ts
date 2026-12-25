@@ -46,12 +46,20 @@ export type Inside = 'work' | 'shelter' | 'repair' | 'charge' | null;
  */
 export type DestKind = 'job' | 'shelter' | 'repair' | 'loiter' | 'charge' | 'fetch' | 'return' | 'deliver' | 'cargo';
 
+export interface RobotOrder {
+  kind: 'shelter' | 'buildingRepair' | 'charge' | 'spare' | 'untilFlat' | 'service';
+  battery?: Pick<Person, 'chargeOrder' | 'parked' | 'untilFlat' | 'swapOrder'>;
+}
+
 /** A robot (the code still calls them people). */
 export interface Person {
+  orders?: RobotOrder[];
+  localShelter?: boolean;
+  restartIn?: number; // seconds remaining inside shelter before returning to the job
   id: number;
   /** Building uid this person works at, or null (idle). */
   job: string | null;
-  repairReturn?: { job: string | null; dest: Person['dest']; delay: number; overrideCover?: boolean };
+  repairReturn?: { job: string | null; dest: Person['dest']; delay: number; overrideCover?: boolean; localShelter?: boolean };
   /** Where they are heading. uid null for 'shelter' means "no free shelter: huddle in place". */
   dest: { kind: DestKind; uid: string | null };
   /** Building uid they are inside, if any. */

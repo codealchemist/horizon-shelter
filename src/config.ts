@@ -351,6 +351,8 @@ export const PEOPLE = {
   /** Taking cover: walking this far is worth going from no protection to full protection. */
   shelterDetour: 600,
   jobEntrySec: 1,
+  shelterRestartSec: 3,
+  cancelOrderCooldownMs: 500,
   shelterRepairSec: 3,
   /** The Main Shelter cannot fall below this HP fraction (it is indestructible). */
   mainShelterMinHp: 0.3,

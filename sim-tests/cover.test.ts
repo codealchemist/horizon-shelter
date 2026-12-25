@@ -28,6 +28,7 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   const hit = sim.build(s, 'extractor', 'north_ridge', 0)!, safe = sim.build(s, 'extractor', 'lowlands', 0)!;
   sim.advanceClock(s, 60, false);
   const hitCrew = s.people.filter((p) => p.job === hit.uid);
+  for (const p of s.people) p.toughness = Infinity;
   sim.triggerManual(s, ['lightning_storm']); // North Ridge and Center
   // Lightning can injure even off-sector robots. Isolate the cover order from random casualties.
   const random = Math.random;
@@ -185,6 +186,87 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   ok(`emergency crews get hurt (${(crew / 30).toFixed(2)} of each crew per 20 s test strike)`, crew > 0);
 }
 
+// A local order shares places with incoming robots and keeps the job.
+{
+  const s = fresh();
+  const b = sim.build(s, 'extractor', 'north_ridge', 0)!;
+  sim.advanceClock(s, 60, false);
+  const [p, other] = s.people.filter((q) => q.job === b.uid);
+  const guest = s.people.find((q) => !q.job)!;
+  guest.dest = { kind: 'shelter', uid: b.uid };
+  const battery = p.battery;
+  ok('workplace shelter actions', side.personPanel(s, p).includes('Shelter here') && side.crewList(s, b).includes('Shelter all here'));
+  ppl.shelterHere(s, b);
+  ok('incoming guest leaves one place', ppl.shelterCounts(s, b).sheltered === 1 && other.inside === 'work' && b.present === 1);
+  ok('full workplace hides both orders', !side.personPanel(s, other).includes('Shelter here') && !side.crewList(s, b).includes('Shelter all here'));
+  sim.setCover(s, true);
+  ppl.updatePeople(s, 1, null);
+  sim.setCover(s, false);
+  ppl.updatePeople(s, 1, null);
+  ok('stays protected through all clear', st.sheltered(p) && p.at === b.uid && p.battery === battery);
+  ppl.restartWorker(p);
+  ppl.updatePeople(s, 2.9, null);
+  ok('still sheltered during restart', st.sheltered(p) && p.battery === battery);
+  ppl.updatePeople(s, 0.1, null);
+  ok('working after three seconds', p.battery === battery && p.inside === 'work' && p.at === b.uid);
+  ppl.shelterHere(s, b, [p]);
+  sim.triggerManual(s, ['heatwave']);
+  sim.setCover(s, true);
+  b.hp = 60;
+  ok('emergency called', sim.repair(s, b, 1, p.id));
+  ppl.updatePeople(s, 2, null);
+  ok('protected before emergency work', st.sheltered(p));
+  ppl.updatePeople(s, 1, null);
+  ok('exposed on emergency duty', p.inside === 'work' && st.emergencyRepair(b));
+}
+
+// Take cover can precede a restart or interrupt its countdown.
+for (const coverFirst of [true, false]) {
+  const s = fresh();
+  const b = sim.build(s, 'extractor', 'lowlands', 0)!;
+  sim.advanceClock(s, 60, false);
+  const [p, q] = s.people.filter((r) => r.job === b.uid);
+  ppl.shelterHere(s, b);
+  sim.triggerManual(s, ['heatwave']);
+  if (coverFirst) sim.setCover(s, true);
+  ppl.restartWorker(p);
+  ppl.restartWorker(q);
+  ppl.updatePeople(s, 1, null);
+  sim.setCover(s, true);
+  for (let i = 0; i < 5; i++) ppl.updatePeople(s, 1, null);
+  const order = coverFirst ? 'before' : 'during';
+  ok(`cover ${order} restart holds both workers in place`, [p, q].every((r) => st.sheltered(r) && r.at === b.uid));
+  b.hp = 60;
+  ok(`emergency after cover ${order} restart`, sim.repair(s, b, 1, p.id));
+  ppl.updatePeople(s, 2.9, null);
+  ok(`full emergency delay with cover ${order} restart`, st.sheltered(p) && p.at === b.uid);
+  ppl.updatePeople(s, 0.1, null);
+  ok(`emergency overrides cover ${order} restart`, p.inside === 'work' && p.at === b.uid);
+  ok(`unselected worker stays sheltered with cover ${order} restart`, st.sheltered(q));
+}
+
+{
+  const s = fresh();
+  const b = sim.build(s, 'extractor', 'lowlands', 0)!;
+  sim.advanceClock(s, 60, false);
+  ppl.shelterHere(s, b);
+  const p = s.people.find((r) => r.job === b.uid)!;
+  const panel = side.personPanel(s, p);
+  ok('local shelter hides charge and service orders', !panel.includes('pcharge:') && !panel.includes('pservice:') && !side.crewList(s, b).includes('bcharge:'));
+  ppl.restartWorker(p);
+  ppl.updatePeople(s, 1, null);
+  sim.setCover(s, true);
+  ppl.updatePeople(s, 4, null);
+  ok('restart visibly paused', side.personPanel(s, p).includes('Waiting for all clear'));
+  ok('crew cancellation explains why it is paused',
+    side.crewList(s, b).includes('title="Waiting for all clear" aria-label="Waiting for all clear" disabled'));
+  sim.setCover(s, false);
+  ppl.updatePeople(s, 1.9, null);
+  ok('remaining restart time preserved', st.sheltered(p));
+  ppl.updatePeople(s, 0.1, null);
+  ok('restart finishes after all clear', p.inside === 'work' && p.at === b.uid);
+}
+
 // Only an assignment made during the current order overrides ordinary cover.
 {
   const s = fresh();
@@ -306,4 +388,118 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   };
   const calm = oneStep(false), struck = oneStep(true);
   ok(`strike hits the working robot, not the sheltered one (${struck}; no strike: ${calm})`, struck[0] && !struck[1] && !calm[0] && !calm[1]);
+}
+
+// Allied repair selection must leave workplace shelter orders intact.
+for (const cover of [false, true]) {
+  const s = fresh();
+  const b = sim.build(s, 'extractor', 'lowlands', 0)!;
+  sim.advanceClock(s, 60, false);
+  const crew = s.people.filter((p) => p.job === b.uid);
+  ppl.shelterHere(s, b);
+  const available = s.people.filter((p) => !crew.includes(p));
+  s.people = crew;
+  sim.setCover(s, cover);
+  b.hp = 50;
+  const materials = s.resources.materials;
+  ok('repair with no eligible crew costs nothing', !sim.repair(s, b, 2) && s.resources.materials === materials);
+  bots.decide(s, 1, ['economy']);
+  ok(`ally does not buy a repair with only local shelter workers (cover ${cover})`,
+    !b.repairing);
+  s.people = [...crew, ...available];
+  bots.decide(s, 1, ['economy']);
+  ok(`ally uses alternate workers (cover ${cover})`, b.repairing && crew.every((p) => !p.repairReturn));
+  sim.advanceClock(s, 10, false);
+  sim.setCover(s, false);
+  sim.advanceClock(s, 100, false);
+  ok(`ally repair completes without disturbing shelter (cover ${cover})`,
+    b.hp === b.maxHp && !b.repairing && crew.every((p) => p.localShelter && st.sheltered(p) && p.at === b.uid));
+}
+
+{
+  const s = fresh();
+  const b = s.buildings[0];
+  sim.advanceClock(s, 10, false);
+  const p = s.people.find((r) => r.job === b.uid)!;
+  const q = s.people.find((r) => r !== p)!;
+  p.battery = q.battery = 0.75;
+  ppl.setUntilFlat(p, true);
+  ppl.orderCharge(p, true);
+  ppl.orderCharge(q, true);
+  ok('× cancels charging and restores the previous order',
+    ppl.cancelRobotOrder(s, p, 100) && p.job === b.uid && !p.chargeOrder && p.untilFlat);
+  ok('× cooldown is per robot',
+    !ppl.cancelRobotOrder(s, p, 599) && ppl.cancelRobotOrder(s, q, 100));
+  ok('× cancels one order at a time',
+    ppl.cancelRobotOrder(s, p, 600) && p.job === b.uid && !p.untilFlat);
+  ppl.shelterHere(s, b, [p]);
+  ppl.orderSpare(s, p);
+  ok('local shelter refuses spare orders and hides the control',
+    !p.swapOrder && !side.personPanel(s, p).includes('pspare:'));
+  ok('crew list puts shelter cancellation on ×',
+    side.crewList(s, b).includes('Cancel shelter order') && !side.crewList(s, b).includes('prestart:'));
+  ok('× starts a protected restart and stays disabled until it ends',
+    ppl.cancelRobotOrder(s, p, 1100) && !ppl.cancelRobotOrder(s, p, 1700) && st.sheltered(p));
+  ppl.updatePeople(s, 3, null);
+  ok('× leaves the job after the shelter order ends',
+    p.inside === 'work' && ppl.cancelRobotOrder(s, p, 4200) && !p.job);
+}
+
+{
+  const s = fresh();
+  const b = s.buildings[0];
+  sim.build(s, 'repair_shop', 'center', 0);
+  sim.advanceClock(s, 10, false);
+  const p = s.people.find((r) => r.job === b.uid)!;
+  p.battery = 0.7;
+  ppl.sendForService(s, p, true);
+  ppl.orderCharge(p, true);
+  ppl.orderSpare(s, p);
+  ok('spare cancellation restores charging before maintenance',
+    ppl.cancelRobotOrder(s, p, 0) && !p.swapOrder && p.chargeOrder && p.service);
+  ok('charge cancellation restores maintenance',
+    ppl.cancelRobotOrder(s, p, 500) && !p.chargeOrder && p.service);
+  ok('maintenance cancellation restores the job',
+    ppl.cancelRobotOrder(s, p, 1000) && !p.service && p.job === b.uid);
+  ppl.shelterHere(s, b, [p]);
+  b.hp -= 40;
+  ok('explicit repair can call a locally sheltered worker', sim.repair(s, b, 1, p.id));
+  ppl.updatePeople(s, 2.9, null);
+  ok('explicit repair keeps protection during the countdown', st.sheltered(p));
+  ppl.updatePeople(s, 0.1, null);
+  ok('leaving a repair crew restores prior shelter when there is room',
+    ppl.cancelRobotOrder(s, p, 4500) && !p.repairReturn && p.localShelter && st.sheltered(p));
+}
+
+for (const selectRobot of [false, true]) {
+  const s = fresh();
+  const b = sim.build(s, 'extractor', 'lowlands', 0)!;
+  sim.advanceClock(s, 60, false);
+  const crew = s.people.filter((p) => p.job === b.uid);
+  ppl.shelterHere(s, b);
+  sim.setCover(s, true);
+  b.hp = 60;
+  s.instantBuild = false;
+  const selection = selectRobot ? crew[0].id : 'player';
+  const label = selectRobot ? 'individual repair' : 'crew repair';
+  ok(`${label} starts during Take cover without a strike`,
+    sim.repair(s, b, selectRobot ? 1 : crew.length, selection) && !b.emergency);
+  const selected = crew.filter((p) => p.repairReturn);
+  ppl.updatePeople(s, 2.9, null);
+  ok(`${label} keeps selected robots protected for the countdown`,
+    selected.length === (selectRobot ? 1 : crew.length) && selected.every(st.sheltered));
+  ppl.updatePeople(s, 0.1, null);
+  sim.advanceClock(s, 1, false);
+  ok(`${label} overrides Take cover after three seconds`,
+    b.hp > 60 && selected.every((p) => p.inside === 'work') && crew.filter((p) => !selected.includes(p)).every(st.sheltered));
+}
+
+{
+  const s = fresh();
+  const p = s.people[0];
+  ppl.setUntilFlat(p, true);
+  ppl.orderSpare(s, p);
+  ppl.setUntilFlat(p, false);
+  ok('cancelling spare battery leaves an explicitly cleared battery setting off',
+    ppl.cancelRobotOrder(s, p, 0) && !p.swapOrder && !p.untilFlat);
 }

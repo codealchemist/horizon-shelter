@@ -163,7 +163,7 @@ export const underStrike = (s: GameState, b: Building) => struckSectors(activeEv
 export function repair(s: GameState, b: Building, count = 1, selection?: number | 'player'): boolean {
   if (!Number.isInteger(count) || count < 1 || count > PEOPLE.buildCrewMax) return false;
   const robotId = selection === 'player' ? undefined : selection;
-  const candidates = repairCandidates(s, b);
+  const candidates = repairCandidates(s, b, selection !== undefined);
   const crew = robotId === undefined ? candidates.slice(0, count)
     : candidates.filter(p => p.id === robotId && p.at === b.uid && p.inside);
   if (!crew.length) return false;
