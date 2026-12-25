@@ -21,7 +21,7 @@ import { populationHtml } from './ui/panels/population';
 import { stabilityHtml } from './ui/panels/stability';
 import { waveHtml } from './ui/panels/wave';
 import { reportHtml } from './ui/report';
-import { buildPanel, camLabel, devLive, devPanel, graphicsPanel, logPanel, reportsPanel, researchPanel } from './ui/side';
+import { buildPanel, camLabel, devLive, devPanel, graphicsPanel, logPanel, reportsPanel, researchPanel, signalNote } from './ui/side';
 
 type Tab = 'build' | 'research' | 'reports' | 'log' | 'graphics' | 'dev';
 /** The Dev tab exists only in the dev build (`npm run dev`). */
@@ -82,7 +82,7 @@ export class UI {
     private onLoadState: (s: GameState) => void,
     private install: Install,
   ) {
-    for (const id of ['hud', 'phasebar', 'forecast', 'banner', 'ticker', 'tabs', 'panel', 'modal', 'viewbar', 'view-hint', 'pip-btn']) {
+    for (const id of ['hud', 'phasebar', 'forecast', 'banner', 'ticker', 'signal-note', 'tabs', 'panel', 'modal', 'viewbar', 'view-hint', 'pip-btn']) {
       this.els[id] = document.getElementById(id)!;
     }
     document.addEventListener('click', (e) => this.onClick(e));
@@ -549,6 +549,7 @@ export class UI {
     this.renderForecast(s);
     this.renderBanner(s);
     this.renderTicker(s);
+    this.set('signal-note', signalNote(s));
     this.set('viewbar', this.viewbar(s));
     if (this.view === 'map') this.renderer.measureInsets();
     this.set('view-hint', t('view.hint'));

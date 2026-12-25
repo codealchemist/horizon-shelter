@@ -5,7 +5,7 @@ const sim = await import('../src/sim.ts');
 const ppl = await import('../src/people.ts');
 const bots = await import('../src/bots.ts');
 const save = await import('../src/save.ts');
-const { crewList, personPanel } = await import('../src/ui/side.ts');
+const { crewList, personPanel, signalNote } = await import('../src/ui/side.ts');
 const { SIGNAL, WEAR } = await import('../src/config.ts');
 
 const random = Math.random;
@@ -65,6 +65,21 @@ function city(events: any[] = ['lightning_storm']) {
   step(s, 1);
   rolled(0.5, () => ppl.releasePerson(s, p));
   ok('it hears orders after 10 s', ppl.hasSignal(s, p) && p.job === null && hit.workers === 1);
+}
+// 3b. The notice for the overview and phones names every robot without signal, for as long as it lasts
+{
+  const { s, hit, crew } = city();
+  const [a, b] = crew(hit);
+  ok('no notice while every robot has signal', signalNote(s) === '');
+  rolled(0, () => ppl.orderArrives(s, a));
+  ok('one robot', signalNote(s).includes(`Robot #${a.id} lost signal`));
+  step(s, 5);
+  rolled(0, () => ppl.orderArrives(s, b));
+  ok('two robots', signalNote(s).includes(`Robots #${a.id}, #${b.id} lost signal`));
+  step(s, 5);
+  ok('the first is back', signalNote(s).includes(`Robot #${b.id} lost signal`));
+  step(s, 5);
+  ok('the notice goes with the last one', signalNote(s) === '');
 }
 // 4. Every order can be lost, and changes nothing when it is
 {

@@ -331,7 +331,7 @@ Every robot is an individual on the map, not just a number. (This section still 
 * Every order counts, from the player or a bot ally: job changes, Leave job, charging, Work until flat, Back to work, maintenance, and Take cover and its end. What robots do on their own is not an order: charging at `20%`, carrying crates, going idle when a building is finished. A robot without signal is not sent on a rescue.
 * A missed order is gone and has to be given again. **Take cover** is the exception, because it is a standing order for the whole city: a robot that missed it follows it once its signal is back.
 * Jobs are given to robots with signal first. If the one picked loses signal, nobody goes until the order is given again.
-* The on-screen messages and the Log say which robot lost signal. It shows a red no-signal icon on the map and in the 3D overview while it lasts, and its panel counts down the seconds. No pop-up.
+* The on-screen messages and the Log say which robot lost signal. Where the message strip is hidden (the overview and phones), a notice names every robot without signal until it is back. It shows a red no-signal icon on the map and in the 3D overview while it lasts, and its panel counts down the seconds. No pop-up.
 
 ### Emergency Repairs
 

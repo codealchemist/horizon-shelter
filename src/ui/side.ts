@@ -65,6 +65,16 @@ export function personStatus(s: GameState, p: Person): string {
   return reason ? `${status} · ${t(`cover.${reason}`)}` : status;
 }
 
+/**
+ * Which robots have no signal right now, in one line: shown where the on-screen messages are hidden (the overview, which
+ * opens when a strike begins, and phones). Empty when every robot hears orders.
+ */
+export function signalNote(s: GameState): string {
+  const ids = s.people.filter((p) => signalLeft(s, p) > 0).map((p) => p.id);
+  if (!ids.length) return '';
+  return `<div>📵 ${ids.length === 1 ? t('signalLost').replace('{id}', String(ids[0])) : t('signalLostMany').replace('{ids}', ids.map((id) => `#${id}`).join(', '))}</div>`;
+}
+
 /** Battery bar and hours left, for a robot's panel. */
 function batteryLine(p: Person): string {
   const pct = Math.round(p.battery * 100);
