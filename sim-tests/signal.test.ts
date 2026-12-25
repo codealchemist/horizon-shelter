@@ -92,6 +92,11 @@ function city(events: any[] = ['lightning_storm']) {
     'back to work': [(s, p) => ppl.backToWork(s, p), (p) => { p.parked = 'b_shelter'; }],
     maintenance: [(s, p) => ppl.sendForService(s, p, true)],
     'send worn robots': [(s) => ppl.serviceWorn(s), (p) => { p.wear = WEAR.safeH + 1; }],
+    'shelter here': [(s, p, b) => ppl.shelterHere(s, b, [p])],
+    'back to work from a workplace shelter': [(s, p) => ppl.restartWorker(s, p), (p) => { p.localShelter = true; p.inside = 'shelter'; p.dest = { kind: 'shelter', uid: p.job }; }],
+    'spare battery': [(s, p) => ppl.orderSpare(s, p)],
+    '× on the job': [(s, p) => ppl.cancelRobotOrder(s, p)],
+    '× on charging': [(s, p) => ppl.cancelRobotOrder(s, p), (p) => { p.chargeOrder = true; }],
     'crew +': [(s, _p, b) => ppl.assignJob(s, b), (p) => { p.job = null; }],
   };
   for (const [name, [order, prepare]] of Object.entries(orders)) {
@@ -101,7 +106,7 @@ function city(events: any[] = ['lightning_storm']) {
     prepare?.(p);
     if (!p.job) { for (const q of s.people) if (q !== p) q.job ??= 'b_shelter'; } // …or the only idle one
     ppl.syncBuildings(s);
-    const task = () => JSON.stringify([p.job, p.chargeOrder, p.untilFlat, p.parked, p.service, p.dest, p.inside]);
+    const task = () => JSON.stringify([p.job, p.chargeOrder, p.untilFlat, p.parked, p.service, p.dest, p.inside, p.localShelter, p.restartIn, p.swapOrder]);
     const before = task();
     rolled(0, () => order(s, p, hit));
     const kept = task() === before && !ppl.hasSignal(s, p);
@@ -109,6 +114,45 @@ function city(events: any[] = ['lightning_storm']) {
     rolled(0.5, () => order(s, p, hit));
     ok(`"${name}" can be lost, and works when it arrives`, kept && task() !== before);
   }
+}
+// 4b. A repair order can be lost too: the repair starts with no crew, and a robot in signal can be sent after
+{
+  const { s, hit, p } = city();
+  hit.hp = hit.maxHp * 0.5;
+  rolled(0, () => sim.repair(s, hit, 1, p.id));
+  ok('a repair order can be lost: nobody joins', hit.repairing && hit.workers === 0 && !p.repairReturn && !ppl.hasSignal(s, p));
+  ok('a robot without signal is not offered for repairs', !ppl.repairCandidates(s, hit, true).includes(p));
+  ok('another robot can be sent', rolled(0.5, () => ppl.assignJob(s, hit, true)) && hit.workers === 1);
+}
+// 4c. A robot repairing during cover that misses the all clear works on, and its exception ends with the signal back
+{
+  const { s, hit, p } = city();
+  s.instantBuild = false; // the repair must outlast the check
+  rolled(0.5, () => { sim.setCover(s, true); hit.hp = hit.maxHp * 0.5; sim.repair(s, hit, 1, p.id); });
+  hit.emergency = false; // an ordinary repair, which only the player's order exempts from cover
+  rolled(0, () => sim.setCover(s, false));
+  step(s, 1);
+  ok('missed the all clear: still repairing', p.repairReturn?.overrideCover === true && p.job === hit.uid && p.dest.kind === 'job');
+  p.noSignal = null;
+  step(s, 0.1);
+  ok('its exception to cover ends once it hears', p.repairReturn?.overrideCover === false);
+}
+// 4d. A workplace shelter countdown follows the cover order the robot last heard
+{
+  const { s, hit, p } = city();
+  rolled(0.5, () => { ppl.shelterHere(s, hit, [p]); sim.setCover(s, true); ppl.restartWorker(s, p); });
+  rolled(0, () => sim.setCover(s, false));
+  step(s, 5);
+  ok('missed the all clear: the countdown stays paused', p.inside === 'shelter' && ppl.restartPaused(s, p));
+  step(s, 9);
+  ok('then it counts down and works again', p.inside === 'work');
+}
+// 4e. Losing the building is no order: a robot without signal is freed from it
+{
+  const { s, hit, p } = city();
+  rolled(0, () => ppl.orderArrives(s, p));
+  rolled(0.5, () => sim.demolish(s, hit));
+  ok('a demolished building frees a robot without signal', p.job === null);
 }
 // 5. Take cover: a robot that misses it works on, then follows it once its signal is back
 {

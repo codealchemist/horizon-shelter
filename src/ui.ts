@@ -2,7 +2,7 @@ import { BuildingType, DISASTER_DEFS, DisasterId, PHASES, SECTOR_RECTS, SectorId
 import { getLang, Lang, setLang, t } from './i18n';
 import { ic, iconize } from './icons';
 import { Install } from './install';
-import { assignJob, backToWork, canCancelCharge, canSetUntilFlat, orderCharge, releasePerson, sendForService, serviceWorn, setUntilFlat, shelterCounts, unassignJob } from './people';
+import { cancelRobotOrder, restartWorker, shelterHere, assignJob, backToWork, canCancelCharge, canSetUntilFlat, orderCharge, orderSpare, releasePerson, sendForService, serviceWorn, setUntilFlat, shelterCounts, unassignJob } from './people';
 import { Area, areaKey, AREAS, areaRect, inRect, Renderer } from './render';
 import { regionRect } from './regions';
 import { shareReport } from './report';
@@ -365,8 +365,9 @@ export class UI {
       case 'autooverview': this.theme.view.autoOverview = !this.theme.view.autoOverview; saveTheme(this.theme); this.graphicsDirty = true; break;
       case 'cover': setCover(s, !s.cover); break;
       case 'build': if (sel) build(s, arg as BuildingType, sel.sector, sel.slot, 0, this.reinforced); break;
-      case 'workers': if (selB) { if (arg === '+') assignJob(s, selB); else unassignJob(s, selB); } break;
-      case 'repair': if (selB) repair(s, selB); break;
+      case 'workers': if (selB) { if (arg === '+') assignJob(s, selB, true); else unassignJob(s, selB); } break;
+      case 'repair': if (selB) repair(s, selB, +arg, 'player'); break;
+      case 'repairRobot': if (selB) repair(s, selB, 1, +arg); break;
       case 'mtab': this.modalTab = arg; this.modalFilter = 'all'; this.renderModal(); break;
       case 'mfilter': this.modalFilter = arg; this.renderModal(); break;
       case 'demolish': if (selB) demolish(s, selB); break;
@@ -387,7 +388,20 @@ export class UI {
         this.renderer.selected = { sector: b.sector, slot: b.slotIndex };
         break;
       }
+      case 'pshelter': {
+        const p = s.people.find((q) => q.id === +arg);
+        const b = s.buildings.find((x) => x.uid === p?.job);
+        if (p && b) shelterHere(s, b, [p]);
+        break;
+      }
+      case 'bshelter': if (selB && selB.uid === arg) shelterHere(s, selB); break;
+      case 'prestart':
+      case 'brestart':
+        for (const p of s.people) if (p.localShelter && (act === 'prestart' ? p.id === +arg : p.job === arg)) restartWorker(s, p);
+        break;
+      case 'pcancel': { const p = s.people.find((q) => q.id === +arg); if (p) cancelRobotOrder(s, p); break; }
       case 'prelease': { const p = s.people.find((q) => q.id === +arg); if (p) releasePerson(s, p); break; }
+      case 'pspare': { const p = s.people.find((q) => q.id === +arg); if (p) orderSpare(s, p); break; }
       case 'pcharge': { const p = s.people.find((q) => q.id === +arg); if (p) orderCharge(s, p, !canCancelCharge(p)); break; }
       case 'pflat': { const p = s.people.find((q) => q.id === +arg); if (p && canSetUntilFlat(p)) setUntilFlat(s, p, !p.untilFlat); break; }
       case 'pback': { const p = s.people.find((q) => q.id === +arg); if (p) backToWork(s, p); break; }

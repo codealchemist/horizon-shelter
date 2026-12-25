@@ -1,0 +1,77 @@
+import { createServer } from 'vite';
+import { ok } from './setup.ts';
+
+// The map's badges stay inside the open area (which clips the canvas), and the selection outline is drawn under them.
+const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+try {
+  (globalThis as any).matchMedia ??= () => ({ matches: false });
+  (globalThis as any).Image = class { complete = false; };
+  (globalThis as any).window = { devicePixelRatio: 1 };
+  (globalThis as any).document.getElementById = () => null;
+  (globalThis as any).ResizeObserver = class { observe() {} };
+  const load = (p: string) => server.ssrLoadModule(p);
+  const { createState, PLOTS, applyRegions } = await load('/src/state.ts');
+  const { generateRegion, regionRect } = await load('/src/regions.ts');
+  const { build } = await load('/src/sim.ts');
+  const { SECTOR_RECTS, inRect } = await load('/src/config.ts');
+  const { defaultTheme } = await load('/src/theme.ts');
+  const { Renderer } = await load('/src/render.ts');
+
+  const pills: { y: number; h: number }[] = [];
+  const calls: string[] = [];
+  const known: Record<string, unknown> = {
+    measureText: () => ({ width: 10 }),
+    roundRect: (_x: number, y: number, _w: number, h: number) => pills.push({ y, h }),
+    fillText: (text: string) => calls.push(text),
+    strokeRect: () => calls.push('outline'),
+  };
+  const ctx = new Proxy(known, { get: (o, k: string) => o[k] ?? (() => {}) });
+  const theme = defaultTheme();
+  const canvas = { width: 400, height: 300, getContext: () => ctx, getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 300 }), addEventListener() {} };
+  const renderer = new Renderer(canvas, theme);
+
+  const s = createState(1);
+  s.regions = [generateRegion(1, 0, 2, 7)];
+  applyRegions(s);
+  s.resources.materials = 1e6; s.resources.baseEnergy = 1e4;
+  const areaOf = (p: any) => (p.region ? regionRect(s.regions[0]) : SECTOR_RECTS[p.sector].find((r: any) => inRect(r, p.x, p.y)));
+
+  const home = s.buildings[0]; // the Main Shelter
+  const free = PLOTS.filter((p: any) => p.sector !== home.sector || p.slotIndex !== home.slotIndex);
+  const reset = () => { s.buildings = [home]; for (const p of s.people) p.job = null; };
+  for (const [type, badges] of [['extractor', 2], ['charging_bay', 2], ['repair_shop', 2], ['drone_pad', 2]] as const) {
+    const bad: string[] = [];
+    for (const p of free) {
+      reset();
+      const b = build(s, type, p.sector, p.slotIndex, 0, true);
+      const dist = (q: any) => Math.hypot(q.x - p.x, q.y - p.y);
+      const near = free.filter((q: any) => q !== p).sort((q: any, r: any) => dist(q) - dist(r))[0];
+      const dome = build(s, 'defense', near.sector, near.slotIndex, 0, true);
+      b.progress = dome.progress = 1;
+      if (type === 'charging_bay') b.spares = 1;
+      renderer.plotOf = (x: any) => (x === b ? p : undefined); // draw this building only; the dome still covers it
+      const area = areaOf(p);
+      for (const coverage of [true, false]) {
+        theme.layers.coverage = coverage;
+        pills.length = 0;
+        renderer.drawBadges(s);
+        const n = pills.filter((q) => q.y >= p.y - 20).length; // without the warnings along the top edge
+        if (n !== badges + (coverage ? 1 : 0)) bad.push(`${p.sector} ${p.slotIndex}: ${n} badges`);
+        if (pills.some((q) => q.y < area.y || q.y + q.h > area.y + area.h)) bad.push(`${p.sector} ${p.slotIndex}: cut off`);
+      }
+    }
+    ok(`${type}: every badge inside the area on all ${free.length} plots, coverage on and off (${bad.join(', ') || 'all in'})`, !bad.length);
+  }
+  delete renderer.plotOf;
+
+  // The selection outline goes under the badges
+  reset();
+  Object.assign(theme.layers, { grid: false, coverage: false, labels: false });
+  renderer.selected = { sector: 'center', slot: home.slotIndex };
+  calls.length = 0;
+  renderer.draw(s, 0.1, 0);
+  const outline = calls.lastIndexOf('outline'), count = calls.indexOf('0/20');
+  ok(`selection outline drawn before the badges (${outline} < ${count})`, outline >= 0 && outline < count);
+} finally {
+  await server.close();
+}

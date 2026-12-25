@@ -119,6 +119,7 @@ aside { width: 360px; display: flex; flex-direction: column; background: var(--p
 .tech.done { opacity: 0.75; }
 .tech button { white-space: nowrap; }
 .research-active { background: var(--panel2); border-radius: 10px; padding: 10px; }
+.research-bonus { margin-bottom: 8px; }
 .bar { height: 8px; background: #0003; border-radius: 4px; margin-top: 6px; overflow: hidden; }
 .bar > div { height: 100%; background: var(--accent); }
 pre#snapshot { font-size: 11px; background: #0b0d11; border-radius: 8px; padding: 8px; max-height: 320px; overflow: auto; }
@@ -599,7 +600,7 @@ h4 .ic, .schip .ic, .hstat .ic, .legend .ic, .chip .ic { width: 1.05em; height: 
 .rlist { display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow-y: auto; }
 .rrow { display: flex; align-items: center; gap: 4px; }
 .rr-select { display: grid; grid-template-columns: 30px 18px minmax(0, 1fr) auto auto 10px; align-items: center; gap: 6px; padding: 6px 8px; text-align: left; min-width: 0; flex: 1; }
-.rr-release { flex: none; width: 32px; height: 32px; padding: 0; }
+.rr-release, .rr-repair { flex: none; width: 32px; height: 32px; padding: 0; }
 .rr-id { font-size: 13px; font-variant-numeric: tabular-nums; }
 .rr-st { text-align: center; }
 .rr-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #c3cad6; }

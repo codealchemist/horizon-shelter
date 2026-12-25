@@ -169,6 +169,51 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   ok(`drones land at a self-running pad (${s.drones.deliveries} deliveries, staff ${pad.present}, last ${s.drones.last})`, s.drones.deliveries >= 1 && pad.present === 0 && s.resources.materials > 10);
 }
 
+// A flood misses Center but blocks both east and west exits.
+{
+  const s = fresh();
+  const pad = sim.build(s, 'drone_pad', 'center', 0)!;
+  pad.progress = 1;
+  s.drones.nextAt = s.time;
+  sim.triggerManual(s, ['flood']);
+  ok('even an unaffected pad waits', !s.drones.unloading && !st.dronePose(s));
+  s.manualImpact = null;
+  ppl.updateDrones(s, true);
+  s.time += DRONES.approachSec / 2;
+  ok('held drone flies in after clearance', st.dronePose(s)!.alt > 0);
+  s.time += DRONES.approachSec / 2;
+  ppl.updateDrones(s, true);
+  s.time += DRONES.unloadSec - 1;
+  sim.triggerManual(s, ['flood']);
+  ppl.updateDrones(s, false);
+  ok('interruption loses exactly one crate', !pad.cargo.length && !s.drones.deliveries &&
+    s.log.filter(e => e.msg === t('cargo.lost')).length === 1);
+  for (let i = 1; i < DRONES.approachSec; i++) {
+    s.time++;
+    const pose = st.dronePose(s)!;
+    ok('drone climbs clear of flood', pose.alt > 0 && !st.struckSectors(['flood']).has(st.sectorAt(pose.x, pose.y)));
+  }
+}
+
+// A strike after unloading diverts the departing drone without taking back the crate.
+{
+  const s = fresh();
+  const pad = sim.build(s, 'drone_pad', 'center', 0)!;
+  pad.progress = 1;
+  s.drones.nextAt = s.time;
+  ppl.updateDrones(s, true);
+  s.time += DRONES.unloadSec;
+  ppl.updateDrones(s, true);
+  s.time++;
+  const before = st.dronePose(s)!;
+  sim.triggerManual(s, ['flood']);
+  const after = st.dronePose(s)!;
+  ok('diversion starts in place and preserves the completed delivery', before.x === after.x &&
+    before.y === after.y && before.alt === after.alt && pad.cargo.length === 1 && s.drones.deliveries === 1);
+  s.time++;
+  ok('outbound drone turns north away from flooded wings', st.dronePose(s)!.y < before.y);
+}
+
 // 5b. Landings queue crates at an unstaffed pad, pause at three, then resume after a crate is removed.
 {
   const s = fresh();
@@ -177,6 +222,11 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   ppl.trimCrew(s, pad); ppl.syncBuildings(s);
   s.resources.materials = 10;
   s.drones.nextAt = s.time;
+  ppl.updateDrones(s, true);
+  s.time += DRONES.unloadSec - 1;
+  ppl.updateDrones(s, true);
+  ok('no crate before unload finishes', !pad.cargo.length && !s.drones.deliveries && st.dronePose(s)?.alt === 0);
+  s.time++;
   ppl.updateDrones(s, true);
   ok(`an unstaffed pad receives a crate without changing stock (${pad.present} present, ${pad.cargo})`, pad.present === 0 && pad.cargo.length === 1 && s.resources.materials === 10);
   pad.cargo = ['materials', 'batteries', 'repairs'];
@@ -188,6 +238,10 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   ppl.updateDrones(s, true);
   ok(`a full pad stops drone landings (${pad.cargo.length} crates)`, s.drones.deliveries === n && pad.cargo.length === DRONES.maxCrates);
   pad.cargo.shift();
+  ppl.updateDrones(s, true);
+  s.time += DRONES.approachSec;
+  ppl.updateDrones(s, true);
+  s.time += DRONES.unloadSec;
   ppl.updateDrones(s, true);
   ok(`delivery schedule resumes when a crate is cleared (${pad.cargo.length} crates)`, s.drones.deliveries === n + 1 && pad.cargo.length === DRONES.maxCrates);
 }
@@ -275,12 +329,12 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   visitor.at = ex.uid;
   const rows = crewList(s, ex);
   ok(`crew rows have separate select and release buttons, visitors only select`,
-    rows.includes(`data-act="person:${a.id}"`) && rows.includes(`data-act="prelease:${a.id}"`) &&
-    rows.includes(`data-act="person:${visitor.id}"`) && !rows.includes(`data-act="prelease:${visitor.id}"`) &&
+    rows.includes(`data-act="person:${a.id}"`) && rows.includes(`data-act="pcancel:${a.id}"`) &&
+    rows.includes(`data-act="person:${visitor.id}"`) && !rows.includes(`data-act="pcancel:${visitor.id}"`) &&
     !/<button\b[^>]*>(?:(?!<\/button>)[\s\S])*<button\b/.test(rows));
   ppl.releasePerson(s, a);
   ok(`one leaves (${a.job}), the other stays (${b.job === ex.uid}), crew count ${ex.workers}`, a.job === null && b.job === ex.uid && ex.workers === 1);
-  ok(`released robot no longer has a release button`, !crewList(s, ex).includes(`data-act="prelease:${a.id}"`));
+  ok(`released robot no longer has a release button`, !crewList(s, ex).includes(`data-act="pcancel:${a.id}"`));
 }
 // 8. Maintenance: a worn robot sent for maintenance goes to the Repair Facility, comes back with wear reset and resumes work
 {
@@ -431,4 +485,56 @@ for (const ordered of [false, true]) {
   ok('cancel releases the plug immediately', !p.inside && !ppl.canCancelCharge(p) && !p.untilFlat);
   sim.advanceClock(s, H, true);
   ok('returns to work after unplugging', p.inside === 'work');
+}
+
+// Ordered swaps use the nearest stock and preserve the old battery's charge.
+{
+  const s = fresh();
+  const bay = sim.build(s, 'charging_bay', 'center', 0)!;
+  sim.advanceClock(s, 60, true);
+  const p = s.people[0];
+  const pl = st.plotOf(bay);
+  p.x = pl.x; p.y = pl.y; p.battery = 0.5;
+  ppl.orderSpare(s, p);
+  for (let i = 0; i < 300 && p.swapOrder; i++) ppl.updatePeople(s, 0.1, null);
+  ok('self swap at nearest bay', p.battery > 0.99 && bay.spares === 0 && bay.charging.length === 1);
+  ok('half-full spare needs about half the recharge time', Math.abs(bay.charging[0] - BATTERY.rechargeH / 2) < 0.1);
+}
+{
+  const s = fresh();
+  const p = s.people[0];
+  p.injured = true; p.battery = 0.5;
+  main(s).spares = 0;
+  const html = personPanel(s, p);
+  ok('damaged robot sees unavailable spare reason', html.includes(t('ps.noSpare')) && html.includes('data-act="pspare:' + p.id + '" disabled'));
+  main(s).spares = 1;
+  ppl.orderSpare(s, p);
+  for (let i = 0; i < 600 && p.swapOrder; i++) ppl.updatePeople(s, 0.1, null);
+  ok('helper carries the old battery before recharge', p.battery === 1 && s.people.some(q => q.returning?.charge === 0.5) && !main(s).charging.length);
+  for (let i = 0; i < 600 && !main(s).charging.length; i++) ppl.updatePeople(s, 0.1, null);
+  ok('returned battery starts proportional recharge', main(s).charging[0] === BATTERY.rechargeH / 2);
+}
+
+{
+  const s = fresh();
+  const target = s.people[0];
+  target.battery = 0;
+  ppl.orderSpare(s, target);
+  ok('pending swap is visible', personPanel(s, target).includes(t('ps.swapOrdered')));
+  const total = () => {
+    const stock = st.batteryStock(s);
+    return stock.charged + stock.charging + s.people.filter(q => q.carrying || q.returning).length;
+  };
+  const initial = total();
+  for (let i = 0; i < 600 && !s.people.some(q => q.returning); i++) ppl.updatePeople(s, 0.1, null);
+  const helper = s.people.find(q => q.returning)!;
+  const { pStatus } = await import('../src/ui/helpers.ts');
+  ok('return trip still counts as rescuing', pStatus(helper) === 'rescuing' && total() === initial);
+  ok('returning helpers cannot join a repair crew', !ppl.repairCandidates(s, main(s)).includes(helper));
+  s.shelter.minSurvivors = s.people.length;
+  ppl.kill(s, helper, null);
+  ok('protected survivor keeps the battery', s.people.includes(helper) && !!helper.returning && total() === initial && !main(s).charging.length);
+  s.shelter.minSurvivors = 1;
+  ppl.kill(s, helper, null);
+  ok('destroyed helper returns battery to recharge without losing stock', !s.people.includes(helper) && total() === initial && main(s).charging[0] === BATTERY.rechargeH);
 }
