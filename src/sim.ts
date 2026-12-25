@@ -1,6 +1,6 @@
 import {
   BATTERY, BUNKER, BUILDINGS, BuildingType, CLOCK, DEFECT_TYPES, DEFECTS, DISASTER_DEFS, DisasterId, FACTORY, IMPACT, INJURY, MOUNTAIN, PEOPLE, PHASES, PRODUCTION,
-  REGIONS, REINFORCED, SectorId, TECH_EFFECTS, TECHS, TechId, TERRAIN, WARNING, waveDuration,
+  REGIONS, REINFORCED, RESEARCH, SectorId, TECH_EFFECTS, TECHS, TechId, TERRAIN, WARNING, waveDuration,
 } from './config';
 import { t } from './i18n';
 import {
@@ -185,7 +185,15 @@ export function techAvailable(s: GameState, id: TechId): boolean {
   const def = TECHS[id];
   if (hasTech(s, id)) return false;
   if (def.requires && !hasTech(s, def.requires)) return false;
-  return standing(s, def.station).length > 0;
+  return standing(s, 'engineering').length > 0 && standing(s, def.station).length > 0;
+}
+
+/** Research speed (1 = the listed time). 0 while no robot works in an Engineering Hub. */
+export function researchSpeed(s: GameState): number {
+  const hubs = operational(s, 'engineering');
+  if (!hubs.length) return 0;
+  const staff = Math.min(RESEARCH.maxWorkers, hubs.reduce((a, h) => a + h.output, 0));
+  return coopSpeed(s) * (RESEARCH.base + RESEARCH.perWorker * staff) * Math.max(RESEARCH.minPower, energy(s).ratio);
 }
 
 export function startResearch(s: GameState, id: TechId): boolean {
@@ -740,20 +748,13 @@ function economy(s: GameState, dt: number) {
     }
   }
 
-  // Research needs a working station of the right kind.
+  // Research needs a robot working in an Engineering Hub.
   if (s.activeResearch) {
-    const def = TECHS[s.activeResearch.id];
-    const stations = operational(s, def.station);
-    if (stations.length > 0) {
-      const time = instant ? 1 : def.time;
-      const staff = def.station === 'detection' ? stations.length * WARNING.researchOutput : stations.reduce((a, st) => a + st.output, 0);
-      const rs = coopSpeed(s) * (0.7 + 0.1 * Math.min(4, staff)) * Math.max(0.3, ratio);
-      s.activeResearch.progress += (dt / time) * rs;
-      if (s.activeResearch.progress >= 1) {
-        s.unlockedTechs.push(s.activeResearch.id);
-        log(s, `${t('techDone')}: ${t('t.' + s.activeResearch.id)}`, 'good');
-        s.activeResearch = null;
-      }
+    s.activeResearch.progress += (dt / (instant ? 1 : TECHS[s.activeResearch.id].time)) * researchSpeed(s);
+    if (s.activeResearch.progress >= 1) {
+      s.unlockedTechs.push(s.activeResearch.id);
+      log(s, `${t('techDone')}: ${t('t.' + s.activeResearch.id)}`, 'good');
+      s.activeResearch = null;
     }
   }
 

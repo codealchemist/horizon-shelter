@@ -172,7 +172,7 @@ export interface TechDef {
   cost: number;
   time: number;
   requires: TechId | null;
-  station: BuildingType; // operational building needed to research & benefit
+  station: BuildingType; // standing building needed to start it (all research then happens in the Engineering Hub)
 }
 
 export const TECHS: Record<TechId, TechDef> = {
@@ -186,6 +186,14 @@ export const TECHS: Record<TechId, TechDef> = {
   pwr_2: { cost: 180, time: 100, requires: 'pwr_1', station: 'generator' },
 };
 
+/** Research speed in the Engineering Hub: `base + perWorker × robots working there`, slowed by low power. */
+export const RESEARCH = {
+  base: 0.7,
+  perWorker: 0.1,
+  maxWorkers: 4, // robots that count, over all hubs
+  minPower: 0.3,
+};
+
 export const TECH_EFFECTS = {
   eng1DamageReduction: 0.25, // [GDD]
   eng2SpeedBonus: 0.4,       // [GDD]
@@ -196,7 +204,6 @@ export const TECH_EFFECTS = {
 
 // ── Early warning ───────────────────────────────────────────────────────────
 export const WARNING = {
-  researchOutput: 2, // equivalent to the former two operators per station
   level1SecondsBeforeImpact: 95,  // [GDD] "~95 seconds"
   level2RemainingFraction: 0.55,  // [GDD] from 55% remaining wave time
   /** Damage reduction from knowing what is coming, by level. */

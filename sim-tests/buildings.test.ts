@@ -166,10 +166,76 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
 {
   const s = fresh();
   s.defects = { periodEnd: 1e9, queue: [] };
-  sim.build(s, 'detection', 'north_ridge', 0);
+  const { researchPanel } = await import('../src/ui/side.ts');
+  const { t } = await import('../src/i18n.ts');
+  const warned = () => researchPanel(s).includes(t('researchNeedsHub'));
+  const det = sim.build(s, 'detection', 'north_ridge', 0)!;
+  const gen = sim.build(s, 'generator', 'north_ridge', 1)!;
   sim.advanceClock(s, 60, true);
+  ok('research cannot start without an Engineering Hub', !sim.startResearch(s, 'det_1') && !sim.startResearch(s, 'pwr_1'));
+  const hub = sim.build(s, 'engineering', 'center', 0)!;
+  sim.advanceClock(s, 60, true);
+  while (ppl.unassignJob(s, hub)) { /* empty the hub */ }
+  sim.advanceClock(s, 20, true);
+  s.instantBuild = false; // listed research times
+
+  // Robots in the Detection Station (a repair crew) make no progress; one robot in the hub does, for every branch.
+  det.hp = 1;
+  sim.repair(s, det);
+  for (let i = 0; i < 60 && !det.present; i++) sim.advanceClock(s, 0.5, true);
+  for (const id of ['det_1', 'eng_1', 'pwr_1'] as const) {
+    s.activeResearch = null;
+    s.resources.materials = 200;
+    ok(`${id} starts with an empty hub`, sim.startResearch(s, id));
+    det.hp = 1; // keep the crew busy
+    sim.advanceClock(s, 1, true);
+    ok(`${id} stalls with robots only in the Detection Station (${det.present} there)`,
+      det.present > 0 && hub.present === 0 && s.activeResearch!.progress === 0 && warned());
+  }
+  ppl.assignJob(s, hub);
+  for (let i = 0; i < 60 && !hub.present; i++) sim.advanceClock(s, 0.5, true);
+  for (const id of ['det_1', 'eng_1', 'pwr_1'] as const) {
+    s.activeResearch = null;
+    s.resources.materials = 200;
+    sim.startResearch(s, id);
+    sim.advanceClock(s, 1, true);
+    ok(`${id} progresses with one robot in the hub`, hub.present === 1 && s.activeResearch!.progress > 0 && !warned());
+  }
+
+  // The branch's building is needed to start, not to go on; the tech works as soon as it is done.
+  s.activeResearch = null;
+  s.resources.materials = 200;
+  det.hp = 0;
+  gen.hp = 0;
+  ok('detection and power techs need their own building to start', !sim.techAvailable(s, 'det_1') && !sim.techAvailable(s, 'pwr_1') && sim.techAvailable(s, 'eng_1'));
+  det.hp = det.maxHp;
   sim.startResearch(s, 'det_1');
-  const expected = 0.9 * sim.energy(s).ratio;
+  det.defect = true;
   sim.advanceClock(s, 1, true);
-  ok('automatic detection research retains two operators worth of output', Math.abs((s.activeResearch?.progress ?? 0) - expected) < 1e-6);
+  ok('started research depends only on the hub', s.activeResearch!.progress > 0);
+  det.defect = false;
+  s.activeResearch!.progress = 0.9999;
+  sim.advanceClock(s, 1, true);
+  ok('a finished tech works at once', s.unlockedTechs.includes('det_1') && sim.warningLevel(s) === 1);
+}
+
+// Bots keep a robot in the hub while something is being researched, borrowing one when nobody is free.
+{
+  const bots = await import('../src/bots.ts');
+  for (const idle of [true, false]) {
+    const s = fresh();
+    s.defects = { periodEnd: 1e9, queue: [] };
+    const ex = sim.build(s, 'extractor', 'lowlands', 0)!;
+    const hub = sim.build(s, 'engineering', 'center', 0)!;
+    sim.advanceClock(s, 60, true);
+    for (const b of [ex, hub]) while (ppl.unassignJob(s, b)) { /* release everyone */ }
+    if (!idle) {
+      s.people.length = 2;
+      while (ppl.assignJob(s, ex)) { /* all of them mine */ }
+    }
+    s.resources.materials = 200;
+    sim.startResearch(s, 'eng_1');
+    bots.decide(s, 1, ['people']);
+    ok(`a bot staffs the hub for research (${idle ? 'idle robots' : 'nobody free'})`, hub.workers === 1);
+  }
 }

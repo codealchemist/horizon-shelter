@@ -2,12 +2,12 @@ import { BATTERY, DRONES, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, D
 import { t } from '../i18n';
 import { canCancelCharge, canSetUntilFlat, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, shelterCounts, workerCap } from '../people';
 import { eventNames } from '../report';
-import { canBuild, canBuildInZone, energy, needsReinforced, regionName, repairCost, techAvailable, underStrike } from '../sim';
+import { canBuild, canBuildInZone, energy, needsReinforced, regionName, repairCost, researchSpeed, techAvailable, underStrike } from '../sim';
 import { goalCard, mountainRule } from './goal';
 import { landPanel, tagLines } from './land';
 import {
   batteryStock, Building, buildingAtPlot, flat, GameState, hasTech, lacksCrew, idleWorkers, isBuilt, lowBattery,
-  operational, padOf, Person, plotAt, plotOf, plotBuildCost, protection, regionOf, robotCost, standing, totalPlaces, PLOTS,
+  padOf, Person, plotAt, plotOf, plotBuildCost, protection, regionOf, robotCost, standing, totalPlaces, PLOTS,
 } from '../state';
 import { Theme } from '../theme';
 import { bLabel, chip, damageBar, domeRule, energyBar, esc, fmt, hrs, pStatus, r0, STATUS_COLOR, STATUS_ICON, steady, steadyPct } from './helpers';
@@ -317,13 +317,13 @@ export function researchPanel(s: GameState): string {
   // one list, cheapest first; each tech shows its branch
   const ids = (Object.keys(TECHS) as TechId[]).sort((a, b) => TECHS[a].cost - TECHS[b].cost || a.localeCompare(b));
   const active = s.activeResearch;
-  const station = active && TECHS[active.id].station;
+  const warning = s.unlockedTechs.length < ids.length && researchSpeed(s) === 0
+    ? `<div class="warn small">⚠ ${t('researchNeedsHub')}</div>` : '';
   const top = active
     ? `<div class="research-active">${t('researching')}: <b>${t('t.' + active.id)}</b>
-        ${station && operational(s, station).length === 0 ? `<div class="warn small">⚠ ${t(station === 'detection' ? 'ins.noSensors' : 'noCrew')}</div>` : ''}
         <div class="bar"><div style="width:${(active.progress * 100).toFixed(1)}%"></div></div></div>`
     : '';
-  return top + `
+  return warning + top + `
     ${ids.map((id) => {
       const def = TECHS[id];
       const done = hasTech(s, id);
@@ -331,7 +331,10 @@ export function researchPanel(s: GameState): string {
       const prereqOk = !def.requires || hasTech(s, def.requires);
       let note = '';
       if (!done && !prereqOk) note = `${t('needs')}: ${t('t.' + def.requires)}`;
-      else if (!done && !avail) note = `${t('needsStation')} ${t('b.' + def.station)}`;
+      else if (!done && !avail) {
+        const missing = [...new Set<BuildingType>(['engineering', def.station])].filter((type) => !standing(s, type).length);
+        note = `${t('needsStation')} ${missing.map((type) => t('b.' + type)).join(' + ')}`;
+      }
       const btn = done ? `<span class="good">✓ ${t('unlocked')}</span>`
         : `<button data-act="research:${id}" ${!avail || !!active || s.resources.materials < def.cost ? 'disabled' : ''}>🧱${def.cost} · ${def.time}s</button>`;
       return `<div class="tech ${done ? 'done' : ''}"><div><b>${t('t.' + id)}</b> <small class="muted">${t('branch.' + id.split('_')[0])}</small>
