@@ -184,7 +184,7 @@ export interface TechDef {
   cost: number;
   time: number;
   requires: TechId | null;
-  station: BuildingType; // operational building needed to research & benefit
+  station: BuildingType; // standing building needed to start it (all research then happens in the Engineering Hub)
 }
 
 export const TECHS: Record<TechId, TechDef> = {
@@ -198,6 +198,15 @@ export const TECHS: Record<TechId, TechDef> = {
   pwr_2: { cost: 180, time: 100, requires: 'pwr_1', station: 'generator' },
 };
 
+/** Research speed in the Engineering Hubs: `base + firstWorker` with one robot, plus a bonus for each extra one; slowed by low power. */
+export const RESEARCH = {
+  base: 0.7,
+  firstWorker: 0.1,
+  extraWorkerBonus: 0.2,   // speed added by the 2nd robot, over all hubs
+  extraWorkerFalloff: 0.5, // each further robot adds this share of the one before: the total stays under bonus / (1 − falloff) = 40%
+  minPower: 0.3,
+};
+
 export const TECH_EFFECTS = {
   eng1DamageReduction: 0.25, // [GDD]
   eng2SpeedBonus: 0.4,       // [GDD]
@@ -208,7 +217,6 @@ export const TECH_EFFECTS = {
 
 // ── Early warning ───────────────────────────────────────────────────────────
 export const WARNING = {
-  researchOutput: 2, // equivalent to the former two operators per station
   level1SecondsBeforeImpact: 95,  // [GDD] "~95 seconds"
   level2RemainingFraction: 0.55,  // [GDD] from 55% remaining wave time
   /** Damage reduction from knowing what is coming, by level. */
@@ -242,6 +250,9 @@ export const DISASTER_DEFS: Record<DisasterId, DisasterDef> = {
   heatwave:        { sectors: ['lowlands', 'north_ridge'], hpDamage: 27, offSectorFactor: 0, stability: 57, materialLoss: 0, vulnerable: ['generator'], climate: true, powerPenalty: 0.15 },
   blizzard:        { sectors: ['perimeter', 'north_ridge'], hpDamage: 54, offSectorFactor: 0.1, stability: 46, materialLoss: 0, vulnerable: ['extractor', 'defense'], climate: true, powerPenalty: 0.1 },
 };
+
+/** Lightning storms: `lossChance` per order, for a robot standing in a struck area, that it loses signal and ignores orders for `lossSec`. */
+export const SIGNAL = { lossChance: 0.1, lossSec: 10 };
 
 export const IMPACT = {
   pulseIntervalSec: 2.5,      // damage is resolved in pulses through the impact phase
@@ -356,6 +367,9 @@ export const PEOPLE = {
   /** Taking cover: walking this far is worth going from no protection to full protection. */
   shelterDetour: 600,
   jobEntrySec: 1,
+  shelterRestartSec: 3,
+  cancelOrderCooldownMs: 500,
+  shelterRepairSec: 3,
   /** The Main Shelter cannot fall below this HP fraction (it is indestructible). */
   mainShelterMinHp: 0.3,
   /** Max crew while a building is under construction or being repaired. */

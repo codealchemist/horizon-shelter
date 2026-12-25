@@ -258,6 +258,9 @@ function defense(): Model {
   return m;
 }
 
+// Both dishes open toward local +Z, tilted upward by half a radian.
+export const DISH_TILT = 0.5;
+
 function detection(): Model {
   const m = base();
   const g = m.group;
@@ -268,7 +271,7 @@ function detection(): Model {
   head.position.y = 74;
   const dishMat = new THREE.MeshToonMaterial({ color: PAL.white, gradientMap: toonGradient(), side: THREE.DoubleSide });
   const dish = new THREE.Mesh(new THREE.SphereGeometry(18, 10, 5, 0, Math.PI * 2, 0, Math.PI / 3), dishMat);
-  dish.rotation.x = -Math.PI / 2 - 0.5;
+  dish.rotation.x = -Math.PI / 2 - DISH_TILT;
   dish.position.set(0, 10, 6);
   dish.castShadow = true;
   head.add(dish);

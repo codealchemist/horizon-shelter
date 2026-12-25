@@ -2,7 +2,7 @@ import { BATTERY, BUILDINGS, BuildingType, CAPS, CLOCK, COOP, DISASTER_DEFS, Dis
 import { setGroundRegions } from './ground';
 import { frontierCells, generateRegion, inMountains, PlotTag, Region, regionRect, regionSlot } from './regions';
 
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 
 export interface Building {
   uid: string;
@@ -17,6 +17,8 @@ export interface Building {
   /** Workers physically on site and able to work (recomputed every step). */
   present: number;
   repairing: boolean;
+  repairPresent: number;
+  repairOutput: number;
   builtBy: number;  // 0 = human player, 1..3 = bot ally
   /** Sum of the workers' performance on site (low batteries lower it). Recomputed every step. */
   output: number;
@@ -44,13 +46,22 @@ export type Inside = 'work' | 'shelter' | 'repair' | 'charge' | null;
  * `pickup`: to a damaged robot (`pickup`) to lift it. `haul`: carrying it to a Repair facility. A damaged robot never
  * walks: it is `carried`, in a facility's `queue`, at a station (`repair`), in a shelter, or lying there (`loiter`).
  */
-export type DestKind = 'job' | 'shelter' | 'repair' | 'loiter' | 'charge' | 'fetch' | 'deliver' | 'cargo' | 'pickup' | 'haul' | 'carried' | 'queue';
+export type DestKind = 'job' | 'shelter' | 'repair' | 'loiter' | 'charge' | 'fetch' | 'return' | 'deliver' | 'cargo' | 'pickup' | 'haul' | 'carried' | 'queue';
+
+export interface RobotOrder {
+  kind: 'shelter' | 'buildingRepair' | 'charge' | 'spare' | 'untilFlat' | 'service';
+  battery?: Pick<Person, 'chargeOrder' | 'parked' | 'untilFlat' | 'swapOrder'>;
+}
 
 /** A robot (the code still calls them people). */
 export interface Person {
+  orders?: RobotOrder[];
+  localShelter?: boolean;
+  restartIn?: number; // seconds remaining inside shelter before returning to the job
   id: number;
   /** Building uid this person works at, or null (idle). */
   job: string | null;
+  repairReturn?: { job: string | null; dest: Person['dest']; delay: number; overrideCover?: boolean; localShelter?: boolean };
   /** Where they are heading. uid null for 'shelter' means "no free shelter: huddle in place". */
   dest: { kind: DestKind; uid: string | null };
   /** Building uid they are inside, if any. */
@@ -78,7 +89,9 @@ export interface Person {
   battery: number;
   /** Hours worked since its last repair (see WEAR). */
   wear: number;
-  /** Id of the robot with an empty battery this one is bringing a spare to, or null. */
+  swapOrder?: boolean;
+  returning?: { from: string; charge: number };
+  /** Id of the robot this one is bringing a spare to, or null. */
   rescue: number | null;
   /** Id of the damaged robot this one was sent to carry to a Repair facility, or null. */
   pickup: number | null;
@@ -96,6 +109,8 @@ export interface Person {
   parked: string | null;
   /** Told to keep working until its battery runs out: skips the trip to charge at 20% (cleared once recharged). */
   untilFlat: boolean;
+  /** Lost signal in a lightning storm (see SIGNAL): deaf to orders until this game time, following the `cover` order it last heard. */
+  noSignal: { until: number; cover: boolean } | null;
 }
 
 /** A depot's solar truck. It never takes damage and needs no battery; it stays in its zone's service if the depot is lost. */
@@ -238,12 +253,13 @@ export interface GameState {
   /** Manually triggered disasters (debug) that run outside the wave clock. */
   manualImpact: { events: DisasterId[]; remaining: number; total: number } | null;
   drones: {
-    /** Cargo drones that have landed so far. */
+    /** Crates successfully unloaded. */
     deliveries: number;
     /** Game time (s.time) of the next landing, or null when none is scheduled. */
     nextAt: number | null;
-    /** Game time of the last landing (for the landing, unloading and take-off animation). */
-    landedAt: number | null;
+    held: boolean;
+    unloading: { since: number; cargo: Cargo } | null;
+    departure: { since: number; x: number; y: number; alt: number; dx: number; dy: number } | null;
     /** What the last drone brought. */
     last: Cargo | null;
   };
@@ -344,7 +360,7 @@ export function createState(playersCount: number, botAllies = true): GameState {
     pendingReport: null,
     incomePerSec: 0,
     time: 0, popTimer: 0, botTimer: 0, uidSeq: 0, personSeq: 0, log: [], manualImpact: null,
-    drones: { deliveries: 0, nextAt: null, landedAt: null, last: null },
+    drones: { deliveries: 0, nextAt: null, held: false, unloading: null, departure: null, last: null },
     defects: { periodEnd: null, queue: [] },
     regions: [], frontier: [], claims: 0, regionSeq: 0, salvaged: [], hazards: [],
     holds: {}, victory: null, pendingVictory: false,
@@ -367,7 +383,7 @@ export function newBuilding(uid: string, type: BuildingType, sector: SectorId, s
   const def = BUILDINGS[type];
   return {
     uid, type, sector, slotIndex: slot, hp: def.maxHp, maxHp: def.maxHp, progress: 0, workers: 0, present: 0,
-    repairing: false, builtBy: by, output: 0, spares: 0, charging: [], make: -1, defect: false, emergency: false, reinforced: false, cargo: [],
+    repairing: false, repairPresent: 0, repairOutput: 0, builtBy: by, output: 0, spares: 0, charging: [], make: -1, defect: false, emergency: false, reinforced: false, cargo: [],
   };
 }
 
@@ -447,7 +463,7 @@ export function addPerson(s: GameState, at?: { x: number; y: number }): Person {
     x: at ? at.x + (Math.random() - 0.5) * 30 : home.x + (Math.random() - 0.5) * 60,
     y: at ? at.y + 30 : home.y + 50 + Math.random() * 20,
     enterT: 0, damage: 0, toughness: rollToughness(), injured: false, injuredFor: 0, shortFor: 0, bleedChecked: false, queuedAt: 0, heal: 0,
-    battery: 1, wear: 0, rescue: null, pickup: null, hauling: false, carrying: null, cargo: null, service: false, chargeOrder: false, parked: null, untilFlat: false,
+    battery: 1, wear: 0, rescue: null, pickup: null, hauling: false, carrying: null, cargo: null, service: false, chargeOrder: false, parked: null, untilFlat: false, noSignal: null,
   };
   s.people.push(p);
   return p;
@@ -505,7 +521,7 @@ export function sewerGuard(s: GameState) {
 }
 /** A building that should have workers on site and has none. */
 export const lacksCrew = (b: Building) =>
-  b.type !== 'main_shelter' && b.present === 0 && (!isBuilt(b) || b.repairing || BUILDINGS[b.type].maxWorkers > 0);
+  b.type !== 'main_shelter' && (b.repairing ? !b.repairPresent : b.present === 0 && (!isBuilt(b) || BUILDINGS[b.type].maxWorkers > 0));
 export const operational = (s: GameState, type: BuildingType) => standing(s, type).filter(isActive);
 export const hasTech = (s: GameState, id: TechId) => s.unlockedTechs.includes(id);
 export const popTotal = (s: GameState) => s.people.length;
@@ -573,9 +589,11 @@ export const emergencyRepair = (b: Building | undefined) => !!b && b.emergency &
 export const flat = (p: Person) => p.battery <= 0;
 /** Able to move and work: not damaged, battery not empty. */
 export const canWork = (p: Person) => !p.injured && !flat(p);
+/** Busy helping another robot: bringing it a battery (or taking the old one back), or carrying it off for repairs. */
+export const rescuing = (p: Person) => p.rescue !== null || !!p.returning || p.pickup !== null;
 
 /** Free to take a job: no job, working order, not helping another robot. */
-export const isIdle = (p: Person) => !p.job && canWork(p) && p.rescue === null && p.pickup === null;
+export const isIdle = (p: Person) => !p.job && canWork(p) && !rescuing(p);
 export function idleWorkers(s: GameState): number {
   return s.people.filter(isIdle).length;
 }
@@ -618,7 +636,7 @@ export const padOpen = (s: GameState) => { const pad = padOf(s); return !!pad &&
 export function personColor(p: Person): string {
   if (p.injured) return '#ff5d5d';
   if (flat(p)) return '#5b616b';
-  if (p.rescue !== null || p.pickup !== null) return '#9b8cff';
+  if (rescuing(p)) return '#9b8cff';
   if (p.dest.kind === 'shelter') return '#4ee1c1';
   if (p.dest.kind === 'charge' || lowBattery(p)) return '#ff8a3d';
   if (p.inside === 'work') return '#ffd36b';
@@ -626,24 +644,45 @@ export function personColor(p: Person): string {
   return '#d9dde3';
 }
 
-/**
- * Where the cargo drone is (world x/y, altitude, heading in radians, 0 = east), or null when none is flying:
- * coming in from the east and settling on the pad, unloading on it, then climbing away to the west.
- */
+/** Pick a clear cardinal exit. If already inside a strike, minimize distance to safety. */
+export function departDrone(s: GameState, from: { x: number; y: number; alt: number }) {
+  const { x, y, alt } = from;
+  const hazards = [...struckSectors(activeEvents(s))].flatMap(sectorRects);
+  let dx = 0, dy = 0, best = Infinity;
+  for (const [u, v] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+    let distance = 0;
+    for (const r of hazards) {
+      // Project each rectangle onto the flight axis, ignoring those behind or beside us.
+      const along = u ? (r.x - x) * u : (r.y - y) * v;
+      const end = along + (u ? r.w * u : r.h * v);
+      const beside = u ? y < r.y || y > r.y + r.h : x < r.x || x > r.x + r.w;
+      if (beside || Math.max(along, end) < 0) continue;
+      if (Math.min(along, end) > 0) { distance = Infinity; break; }
+      distance = Math.max(distance, along, end);
+    }
+    if (distance < best) { best = distance; dx = u; dy = v; }
+  }
+  // With every exit blocked, climb vertically.
+  s.drones.departure = { since: s.time, x, y, alt, dx, dy };
+}
+
+/** World coordinates, altitude and heading in radians (0 = east). */
 export function dronePose(s: GameState): { x: number; y: number; alt: number; heading: number } | null {
+  const T = DRONES.approachSec;
+  const D = s.drones;
+  const d = D.departure;
+  if (d && s.time - d.since < T) {
+    const k = (s.time - d.since) / T;
+    const distance = k * k * 900;
+    return { x: d.x + d.dx * distance, y: d.y + d.dy * distance,
+      alt: d.alt + (260 - d.alt) * Math.min(1, k * 1.6) ** 1.3, heading: Math.atan2(d.dy, d.dx) };
+  }
   const pad = padOf(s);
   if (!pad) return null;
   const pl = plotOf(pad);
-  const T = DRONES.approachSec, U = DRONES.unloadSec;
-  const D = s.drones;
   const rx = pl.x, ry = pl.y + 6;
-  if (D.landedAt !== null && s.time - D.landedAt < U + T) {
-    const since = s.time - D.landedAt;
-    if (since < U) return { x: rx, y: ry, alt: 0, heading: Math.PI };
-    const k = (since - U) / T;
-    return { x: rx - k * k * 900, y: ry - k * 60, alt: Math.min(1, k * 1.6) ** 1.3 * 260, heading: Math.PI };
-  }
-  if (D.nextAt !== null && padOpen(s) && !(s.cover && coverSectors(s).has(pad.sector)) && D.nextAt - s.time <= T && D.nextAt - s.time > 0) {
+  if (D.unloading) return { x: rx, y: ry, alt: 0, heading: Math.PI };
+  if (!D.held && !activeEvents(s).length && D.nextAt !== null && padOpen(s) && !(s.cover && coverSectors(s).has(pad.sector)) && D.nextAt - s.time <= T && D.nextAt - s.time > 0) {
     const k = 1 - (D.nextAt - s.time) / T;
     const far = Math.max(0, 1 - k * 1.25); // over the pad for the last part, then straight down
     return { x: rx + far * far * 900, y: ry - far * 60, alt: 40 + (1 - k) ** 1.2 * 220 - (k > 0.8 ? (k - 0.8) * 200 : 0), heading: Math.PI };

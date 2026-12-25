@@ -1,6 +1,6 @@
 import { CLOCK, DEFENSE } from '../config';
 import { t } from '../i18n';
-import { flat, GameState, lowBattery, Person, Report } from '../state';
+import { flat, GameState, lowBattery, Person, Report, rescuing } from '../state';
 import { Theme } from '../theme';
 
 /** What an info panel needs from the UI: the state, the open tab and filter, and the theme colours. */
@@ -98,7 +98,7 @@ export const pStatus = (p: Person): PStatus =>
   : p.inside === 'shelter' ? 'sheltered'
   : p.injured ? 'injured'
   : flat(p) ? 'flat'
-  : p.rescue !== null || p.pickup !== null ? 'rescuing'
+  : rescuing(p) ? 'rescuing'
   : p.inside === 'charge' || p.dest.kind === 'charge' ? 'charging'
   : p.inside === 'work' ? 'working'
   : !p.job ? 'idle'

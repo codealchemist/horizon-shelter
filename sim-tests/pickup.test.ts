@@ -41,7 +41,7 @@ const FAR = { x: 150, y: 500 }; // the west Perimeter
   const ex = sim.build(s, 'extractor', 'lowlands', 0)!;
   walker.job = ex.uid;
   run(s, 2);
-  ppl.orderCharge(charging, true);
+  ppl.orderCharge(s, charging, true);
   charging.battery = 0.5;
   run(s, 8);
   const three = [walker, idle, charging];
@@ -267,4 +267,50 @@ const FAR = { x: 150, y: 500 }; // the west Perimeter
   const p = back.people[2];
   sim.advanceClock(back, 1, false);
   ok(`a damaged robot walking in an older save stops and needs pickup (${p.shortFor.toFixed(0)} s)`, p.x === FAR.x && ppl.needPickup(back).includes(p) && p.shortFor >= 100);
+}
+// 11. A damaged robot gets a battery only when the player orders one
+{
+  const { s } = fresh();
+  const [victim] = s.people;
+  damage(s, victim, FAR); victim.battery = 0;
+  ppl.orderSpare(s, victim);
+  let sent = false;
+  run(s, 60, () => { if (s.people.some((p) => p.rescue === victim.id)) sent = true; });
+  ok(`an ordered battery is brought to it (${victim.battery})`, sent && victim.battery === 1 && victim.injured && !victim.swapOrder);
+}
+// 12. Finished building repairs and cancelled orders leave a damaged crew member at its repair station
+{
+  const { s, shop } = fresh();
+  const ex = sim.build(s, 'extractor', 'lowlands', 0)!;
+  run(s, 40);
+  const p = s.people.find((q) => q.job === ex.uid && q.inside === 'work')!;
+  s.instantBuild = false;
+  ex.hp = ex.maxHp * 0.5;
+  ppl.sendForService(s, p, true);
+  ok('it joins the building repair', sim.repair(s, ex, 1, p.id) && !!p.repairReturn);
+  damage(s, p);
+  p.dest = { kind: 'queue', uid: shop.uid }; p.queuedAt = s.time;
+  run(s, 0.4);
+  ppl.finishRepair(s, ex);
+  run(s, 0.4);
+  ok(`the finished repair does not move it (${p.inside})`, !p.repairReturn && p.job === ex.uid && p.inside === 'repair' && p.at === shop.uid);
+  ppl.cancelRobotOrder(s, p, 1e9);
+  run(s, 0.4);
+  ok(`nor does cancelling its maintenance (${p.inside})`, !p.service && p.inside === 'repair' && p.at === shop.uid);
+}
+// 13. A robot sheltering at its workplace is not sent; a helper is not taken for a building repair
+{
+  const { s } = fresh();
+  const ex = sim.build(s, 'extractor', 'lowlands', 0)!;
+  run(s, 40);
+  const worker = s.people.find((q) => q.job === ex.uid && q.inside === 'work')!;
+  const [victim, helper] = s.people.filter((q) => !q.job);
+  damage(s, victim, FAR);
+  ppl.shelterHere(s, ex, [worker]);
+  ok('a robot sheltering at work is not sent', !!worker.localShelter && !ppl.sendPickup(s, victim, worker));
+  ppl.sendPickup(s, victim, helper);
+  ex.hp = ex.maxHp * 0.5;
+  ok('a helper is not offered for a building repair', helper.pickup === victim.id && !ppl.repairCandidates(s, ex, true).includes(helper));
+  damage(s, worker);
+  ok('damaged in a workplace shelter without a cover order, it lies outside', !worker.localShelter && !worker.inside && ppl.needPickup(s).includes(worker));
 }

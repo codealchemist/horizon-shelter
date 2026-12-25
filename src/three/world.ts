@@ -2,7 +2,7 @@
 // It reads the game state every frame and never changes it. The only input it
 // handles is a tap on a sector in the overview, which the UI turns into "open the map there";
 // on the map, the 2D canvas on top (render.ts) draws the information and takes the taps.
-import { iconize } from '../icons';
+import { iconImage, iconize } from '../icons';
 import * as THREE from 'three';
 import { OutlineEffect } from 'three/examples/jsm/effects/OutlineEffect.js';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
@@ -11,7 +11,7 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { BuildingType, DISASTER_DEFS, DisasterId, HOME, inRect, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, WORLD } from '../config';
 import { droneTargets } from '../bots';
 import { t } from '../i18n';
-import { bootProgress, carrierOf, defenseRadius, truckFor } from '../people';
+import { bootProgress, carrierOf, defenseRadius, hasSignal, truckFor } from '../people';
 import { activeEvents, forecast } from '../sim';
 import { isParked } from '../trucks';
 import {
@@ -22,7 +22,7 @@ import { lakeLevel, REGION_LEVEL, smooth } from '../ground';
 import { Region, regionRect } from '../regions';
 import { regionName } from '../sim';
 import { DisasterFX, glowSprite, glowTexture } from './fx';
-import { glow, LIGHT_OFF, makeCargo, makeDrone, makeModel, makeRubble, makeScaffold, makeTruck, Model, spinnersOf, PieceKind } from './models';
+import { DISH_TILT, glow, LIGHT_OFF, makeCargo, makeDrone, makeModel, makeRubble, makeScaffold, makeTruck, Model, spinnersOf, PieceKind } from './models';
 import { buildClouds, buildMountains, buildSky, buildTerrain, heightAt, OX, OZ, padHeight, toonGradient } from './terrain';
 import { loadScenery } from './scenery';
 import { Crowd } from './crowd';
@@ -59,6 +59,24 @@ const PIP_RES = 0.5;
 
 /** The map camera: the map point at the middle of the screen, and CSS pixels per map unit (render.ts `cam`). */
 export interface MapView { x: number; y: number; zoom: number }
+
+/** The no-signal icon on a dark disc, seen through buildings. */
+function noSignalMaterial() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const img = iconImage('antenna-bars-off', '#ff5d5d');
+  const draw = () => {
+    const g = c.getContext('2d')!;
+    g.fillStyle = 'rgba(8,10,14,0.8)';
+    g.beginPath(); g.arc(32, 32, 31, 0, Math.PI * 2); g.fill();
+    g.drawImage(img, 10, 10, 44, 44);
+    map.needsUpdate = true;
+  };
+  if (img.complete) draw(); else img.addEventListener('load', draw, { once: true });
+  return new THREE.SpriteMaterial({ map, transparent: true, depthTest: false, fog: false });
+}
 
 export class World3D {
   readonly canvas: HTMLCanvasElement;
@@ -183,7 +201,7 @@ export class World3D {
     // people: the Blender survivor once loaded, capsules until then
     this.people = new Crowd(MAX_PEOPLE);
     this.people.load();
-    sc.add(this.people.group);
+    sc.add(this.people.group, this.noSignal);
     this.padCrates = new THREE.InstancedMesh(new THREE.BoxGeometry(14, 12, 14), new THREE.MeshLambertMaterial({ color: '#ad713d' }), 3);
     this.padCrates.castShadow = true;
     this.padCrates.count = 0;
@@ -580,11 +598,12 @@ export class World3D {
     this.syncBuildings(s, dt, time);
     this.syncTrucks(s, dt); // before the robots: some lie on a truck
     this.syncPeople(s, dt, time, events);
+    this.syncNoSignal(s);
     this.syncPadCrates(s);
     this.syncDrones(s, dt, time);
     this.syncCargo(s, dt, time);
     this.syncCoverage(s, time);
-    this.syncBeams(s, time, fc.revealed && !s.wave.impactEnded);
+    this.syncBeams(s, fc.revealed && !s.wave.impactEnded);
     this.syncHolograms(s, time, fc.revealed && !s.wave.impactEnded ? fc.riskSectors : [], events);
     this.updateSmoke(dt);
     this.updateSteam(s, dt);
@@ -702,7 +721,7 @@ export class World3D {
     const fog = this.scene.fog as THREE.FogExp2;
     const density = fog.density;
     fog.density = 0; // haze is for looking across the city; from straight above it only greys the ground
-    const hide = [this.sky.mesh, this.clouds, ...this.beams.values(), ...this.domes.values(), ...(this.showWorkers ? [] : [this.people.group, this.rings, ...this.drones, ...[...this.trucks.values()].map((tr) => tr.g)])];
+    const hide = [this.sky.mesh, this.clouds, this.noSignal, ...this.beams.values(), ...this.domes.values(), ...(this.showWorkers ? [] : [this.people.group, this.rings, ...this.drones, ...[...this.trucks.values()].map((tr) => tr.g)])];
     for (const o of hide) o.visible = false;
     this.render(c);
     for (const o of hide) o.visible = true;
@@ -868,6 +887,27 @@ export class World3D {
     a.needsUpdate = true;
   }
 
+  /** No-signal icons over robots in the overview, one sprite each, reused (on the map the canvas draws them). */
+  private noSignal = new THREE.Group();
+  private noSignalMat: THREE.SpriteMaterial | null = null;
+  private syncNoSignal(s: GameState) {
+    const lost = s.people.filter((p) => !hasSignal(s, p));
+    if (lost.length) this.noSignalMat ??= noSignalMaterial();
+    while (this.noSignal.children.length < lost.length) {
+      const sprite = new THREE.Sprite(this.noSignalMat!);
+      sprite.scale.setScalar(30);
+      this.noSignal.add(sprite);
+    }
+    this.noSignal.children.forEach((sprite, i) => {
+      const p = lost[i];
+      sprite.visible = !!p;
+      if (!p) return;
+      const d = this.disp.get(p.id); // none while it is inside a building and not drawn
+      const x = d?.x ?? p.x, y = d?.z ?? p.y;
+      sprite.position.set(x - OX, heightAt(x, y) + 45, y - OZ);
+    });
+  }
+
   private syncPeople(s: GameState, dt: number, time: number, events: DisasterId[]) {
     const danger = struckSectors(events);
     const col = new THREE.Color();
@@ -1031,10 +1071,9 @@ export class World3D {
     for (const [uid, m] of this.domes) if (!seen.has(uid)) { this.scene.remove(m); this.domes.delete(uid); }
   }
 
-  private syncBeams(s: GameState, time: number, alerting: boolean) {
+  private syncBeams(s: GameState, alerting: boolean) {
     this.beamMat.uniforms.opacity.value = alerting ? 0.55 : 0.22;
     const seen = new Set<string>();
-    let i = 0;
     for (const b of s.buildings) {
       if (b.type !== 'detection' || !isActive(b)) continue;
       const e = this.entries.get(b.uid);
@@ -1042,18 +1081,14 @@ export class World3D {
       seen.add(b.uid);
       let m = this.beams.get(b.uid);
       if (!m) {
-        const geo = new THREE.ConeGeometry(110, 1, 18, 1, true).translate(0, -0.5, 0).rotateX(-Math.PI / 2);
+        const geo = new THREE.ConeGeometry(110, 900, 18, 1, true).translate(0, -450, 0).rotateX(-Math.PI / 2);
         m = new THREE.Mesh(geo, this.beamMat);
         this.scene.add(m);
         this.beams.set(b.uid, m);
       }
-      const from = e.model.beamFrom.getWorldPosition(new THREE.Vector3());
-      const a = time * (alerting ? 0.7 : 0.25) + i * 2.3;
-      const to = new THREE.Vector3(Math.cos(a) * 900, 120 + Math.sin(a * 1.7) * 80, -500 + Math.sin(a) * 500);
-      m.position.copy(from);
-      m.lookAt(to);
-      m.scale.set(1, 1, from.distanceTo(to));
-      i++;
+      e.model.beamFrom.getWorldPosition(m.position);
+      e.model.beamFrom.getWorldQuaternion(m.quaternion);
+      m.rotateX(-DISH_TILT);
     }
     for (const [uid, m] of this.beams) if (!seen.has(uid)) { this.scene.remove(m); this.beams.delete(uid); }
   }
