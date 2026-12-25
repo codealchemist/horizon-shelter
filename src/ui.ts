@@ -2,7 +2,7 @@ import { BuildingType, DISASTER_DEFS, DisasterId, PHASES, SECTOR_RECTS, SectorId
 import { getLang, Lang, setLang, t } from './i18n';
 import { ic, iconize } from './icons';
 import { Install } from './install';
-import { assignJob, backToWork, canCancelCharge, canSetUntilFlat, orderCharge, releasePerson, sendForService, serviceWorn, setUntilFlat, shelterCounts, unassignJob } from './people';
+import { assignJob, backToWork, canCancelCharge, canSetUntilFlat, orderCharge, orderSpare, releasePerson, sendForService, serviceWorn, setUntilFlat, shelterCounts, unassignJob } from './people';
 import { Area, areaKey, AREAS, areaRect, inRect, Renderer } from './render';
 import { regionRect } from './regions';
 import { shareReport } from './report';
@@ -388,6 +388,7 @@ export class UI {
         break;
       }
       case 'prelease': { const p = s.people.find((q) => q.id === +arg); if (p) releasePerson(s, p); break; }
+      case 'pspare': { const p = s.people.find((q) => q.id === +arg); if (p) orderSpare(s, p); break; }
       case 'pcharge': { const p = s.people.find((q) => q.id === +arg); if (p) orderCharge(p, !canCancelCharge(p)); break; }
       case 'pflat': { const p = s.people.find((q) => q.id === +arg); if (p && canSetUntilFlat(p)) setUntilFlat(p, !p.untilFlat); break; }
       case 'pback': { const p = s.people.find((q) => q.id === +arg); if (p) backToWork(p); break; }

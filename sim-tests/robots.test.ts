@@ -432,3 +432,31 @@ for (const ordered of [false, true]) {
   sim.advanceClock(s, H, true);
   ok('returns to work after unplugging', p.inside === 'work');
 }
+
+// Ordered swaps use the nearest stock and preserve the old battery's charge.
+{
+  const s = fresh();
+  const bay = sim.build(s, 'charging_bay', 'center', 0)!;
+  sim.advanceClock(s, 60, true);
+  const p = s.people[0];
+  const pl = st.plotOf(bay);
+  p.x = pl.x; p.y = pl.y; p.battery = 0.5;
+  ppl.orderSpare(s, p);
+  for (let i = 0; i < 300 && p.swapOrder; i++) ppl.updatePeople(s, 0.1, null);
+  ok('self swap at nearest bay', p.battery > 0.99 && bay.spares === 0 && bay.charging.length === 1);
+  ok('half-full spare needs about half the recharge time', Math.abs(bay.charging[0] - BATTERY.rechargeH / 2) < 0.1);
+}
+{
+  const s = fresh();
+  const p = s.people[0];
+  p.injured = true; p.battery = 0.5;
+  main(s).spares = 0;
+  const html = personPanel(s, p);
+  ok('damaged robot sees unavailable spare reason', html.includes(t('ps.noSpare')) && html.includes('data-act="pspare:' + p.id + '" disabled'));
+  main(s).spares = 1;
+  ppl.orderSpare(s, p);
+  for (let i = 0; i < 600 && p.swapOrder; i++) ppl.updatePeople(s, 0.1, null);
+  ok('helper carries the old battery before recharge', p.battery === 1 && s.people.some(q => q.returning?.charge === 0.5) && !main(s).charging.length);
+  for (let i = 0; i < 600 && !main(s).charging.length; i++) ppl.updatePeople(s, 0.1, null);
+  ok('returned battery starts proportional recharge', main(s).charging[0] === BATTERY.rechargeH / 2);
+}

@@ -444,7 +444,7 @@ export class Renderer {
       const x = d.x + 5, y = d.z - 18;
       if (p.injured) mark('settings-exclamation', '#ff5d5d', x, y);
       else if (flat(p)) mark('battery-off', '#ffb347', x, y - Math.abs(Math.sin(time * 3 + p.id)) * 3);
-      else if (p.carrying) mark('battery-charging', '#c6f68d', x, y);
+      else if (p.carrying || p.returning) mark('battery-charging', '#c6f68d', x, y);
       else if (lowBattery(p)) mark('battery-2', '#ff8a3d', x, y, 12);
     }
     this.drawSelectedPerson(s, time);

@@ -136,10 +136,32 @@ function nearestSpare(s: GameState, p: Person): Building | null {
   return best;
 }
 
-/** An empty battery goes back to recharge where its spare came from (or the Main Shelter if that is gone). */
-function returnEmpty(s: GameState, from: string | null) {
-  const b = s.buildings.find((x) => x.uid === from && x.hp > 0) ?? s.buildings.find((x) => x.type === 'main_shelter')!;
-  b.charging.push(BATTERY.rechargeH);
+function batteryHome(s: GameState, from: string) {
+  return s.buildings.find((x) => x.uid === from && x.hp > 0) ?? s.buildings.find((x) => x.type === 'main_shelter')!;
+}
+
+function rechargeSpare(b: Building, charge: number) {
+  if (charge >= 1) b.spares++;
+  else b.charging.push(BATTERY.rechargeH * (1 - charge));
+}
+
+export function hasSpare(s: GameState) {
+  return s.buildings.some((b) => b.hp > 0 && freeSpares(s, b) > 0);
+}
+
+export function orderSpare(s: GameState, p: Person) {
+  if (!hasSpare(s)) return;
+  p.swapOrder = true;
+  p.chargeOrder = false;
+  p.parked = null;
+}
+
+function swapBattery(p: Person) {
+  const charge = p.battery;
+  p.battery = 1;
+  p.untilFlat = false;
+  p.swapOrder = false;
+  return charge;
 }
 
 /** Charging plugs in a building: the Main Shelter and each working Charging bay. */
@@ -196,11 +218,11 @@ export function rechargeBatteries(s: GameState, dt: number, powerRatio: number) 
 function dispatchRescues(s: GameState) {
   const taken = new Set(s.people.map((p) => p.rescue).filter((id): id is number => id !== null));
   for (const dead of s.people) {
-    if (!flat(dead) || taken.has(dead.id) || mustCover(s, dead)) continue;
-    if (!s.buildings.some((b) => freeSpares(s, b) > 0)) return; // no spare anywhere: wait for one to recharge
+    if (!(flat(dead) || (dead.injured && dead.swapOrder)) || taken.has(dead.id) || mustCover(s, dead)) continue;
+    if (!hasSpare(s)) return; // no spare anywhere: wait for one to recharge
     const job = (p: Person) => (p.job ? s.buildings.find((b) => b.uid === p.job) : undefined);
     const helper = s.people
-      .filter((p) => p !== dead && canWork(p) && p.rescue === null && p.battery >= BATTERY.helperMin && !mustCover(s, p)
+      .filter((p) => p !== dead && !p.returning && !p.swapOrder && canWork(p) && p.rescue === null && p.battery >= BATTERY.helperMin && !mustCover(s, p)
         && p.dest.kind !== 'charge' && p.dest.kind !== 'repair' && !emergencyRepair(job(p)))
       .sort((a, c) => Number(!!a.job) - Number(!!c.job) || dist(a.x, a.y, dead.x, dead.y) - dist(c.x, c.y, dead.x, dead.y))[0];
     if (!helper) return;
@@ -415,10 +437,7 @@ function slotPos(b: Building, id: number) {
 
 /** Give up a rescue; a carried spare goes back where it came from, still charged. */
 function dropRescue(s: GameState, p: Person) {
-  if (p.carrying) {
-    const b = s.buildings.find((x) => x.uid === p.carrying && x.hp > 0) ?? s.buildings.find((x) => x.type === 'main_shelter')!;
-    b.spares++;
-  }
+  if (p.carrying) batteryHome(s, p.carrying).spares++;
   p.rescue = null;
   p.carrying = null;
 }
@@ -460,13 +479,21 @@ function chooseDest(s: GameState, p: Person) {
   }
   if (p.rescue !== null) {
     const dead = s.people.find((q) => q.id === p.rescue);
-    if (!dead || !flat(dead)) { dropRescue(s, p); }
+    if (!dead || (!flat(dead) && !dead.swapOrder)) { dropRescue(s, p); }
     else if (p.carrying) { setDest(p, 'deliver', null); return; }
     else {
       const b = nearestSpare(s, p);
       if (b) { setDest(p, 'fetch', b.uid); return; }
       dropRescue(s, p);
     }
+  }
+  if (p.returning) {
+    setDest(p, 'return', batteryHome(s, p.returning.from).uid);
+    return;
+  }
+  if (p.swapOrder && !s.people.some((q) => q.rescue === p.id)) {
+    const b = nearestSpare(s, p);
+    if (b) { setDest(p, 'fetch', b.uid); return; }
   }
   // Idle robots automatically clear pad crates, one robot per unclaimed crate.
   if (p.cargo) {
@@ -541,11 +568,18 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
           if (p.enterT >= need) {
             p.enterT = 0;
             if (k === 'fetch' && b) {
-              if (b.spares > 0) { b.spares--; p.carrying = b.uid; }
+              if (b.spares > 0) {
+                b.spares--;
+                if (p.rescue !== null) p.carrying = b.uid;
+                else rechargeSpare(b, swapBattery(p));
+              }
               setDest(p, 'loiter', null);
-            } else if (k === 'deliver' && dead) {
-              dead.battery = 1; dead.untilFlat = false;
-              returnEmpty(s, p.carrying);
+            } else if (k === 'return' && b && p.returning) {
+              rechargeSpare(b, p.returning.charge);
+              delete p.returning;
+              setDest(p, 'loiter', null);
+            } else if (k === 'deliver' && dead && p.carrying) {
+              p.returning = { from: p.carrying, charge: swapBattery(dead) };
               p.carrying = null; p.rescue = null;
               log(s, t('rescued'), 'good');
               setDest(p, 'loiter', null);
@@ -574,9 +608,10 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
         p.cargo = null; // a stopped robot loses the crate it was carrying
         if (p.carrying) {
           // it carries a charged spare: it uses it, and the rescue goes to someone else
-          p.battery = 1; returnEmpty(s, p.carrying); p.carrying = null; p.rescue = null;
+          p.returning = { from: p.carrying, charge: swapBattery(p) }; p.carrying = null; p.rescue = null;
         } else {
           if (p.rescue !== null) dropRescue(s, p);
+          if (p.dest.kind === 'fetch') setDest(p, 'loiter', null);
           if (p.inside === 'work') { p.inside = null; p.at = null; } // stops on the spot, next to its building
           log(s, t('batteryFlat'), 'bad');
           continue;

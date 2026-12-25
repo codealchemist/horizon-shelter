@@ -42,7 +42,7 @@ export type Inside = 'work' | 'shelter' | 'repair' | 'charge' | null;
  * a spare, to bring it to a robot whose battery ran out (`rescue`). `deliver`: carrying that spare to it.
  * `loiter`: standing by a building (`uid`), or by the Main Shelter when `uid` is null.
  */
-export type DestKind = 'job' | 'shelter' | 'repair' | 'loiter' | 'charge' | 'fetch' | 'deliver' | 'cargo';
+export type DestKind = 'job' | 'shelter' | 'repair' | 'loiter' | 'charge' | 'fetch' | 'return' | 'deliver' | 'cargo';
 
 /** A robot (the code still calls them people). */
 export interface Person {
@@ -72,7 +72,9 @@ export interface Person {
   battery: number;
   /** Hours worked since its last repair (see WEAR). */
   wear: number;
-  /** Id of the robot with an empty battery this one is bringing a spare to, or null. */
+  swapOrder?: boolean;
+  returning?: { from: string; charge: number };
+  /** Id of the robot this one is bringing a spare to, or null. */
   rescue: number | null;
   /** Building uid the spare it carries came from (its empty battery goes back there), or null: carries none. */
   carrying: string | null;
