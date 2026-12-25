@@ -1,6 +1,6 @@
-import { BATTERY, DRONES, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PEOPLE, REPAIR, SectorId, TECHS, TechId, WEAR } from '../config';
+import { BATTERY, DRONES, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PEOPLE, PRODUCTION, REPAIR, SectorId, TECHS, TechId, WEAR } from '../config';
 import { t } from '../i18n';
-import { chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, shelterCounts, workerCap } from '../people';
+import { canCancelCharge, canSetUntilFlat, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, shelterCounts, workerCap } from '../people';
 import { eventNames } from '../report';
 import { canBuild, canBuildInZone, energy, needsReinforced, regionName, repairCost, techAvailable, underStrike } from '../sim';
 import { goalCard, mountainRule } from './goal';
@@ -10,7 +10,7 @@ import {
   operational, padOf, Person, plotAt, plotOf, plotBuildCost, protection, regionOf, robotCost, standing, totalPlaces, PLOTS,
 } from '../state';
 import { Theme } from '../theme';
-import { bLabel, chip, domeRule, energyBar, esc, fmt, hrs, pStatus, r0, STATUS_COLOR, STATUS_ICON } from './helpers';
+import { bLabel, chip, damageBar, domeRule, energyBar, esc, fmt, hrs, pStatus, r0, STATUS_COLOR, STATUS_ICON, steady, steadyPct } from './helpers';
 import { trendCharts } from './report';
 import type { Renderer } from '../render';
 type Selection = Renderer['selected'];
@@ -19,15 +19,19 @@ const SECTOR_BONUS: Partial<Record<BuildingType, SectorId>> = {
   extractor: 'lowlands', generator: 'north_ridge', detection: 'north_ridge', defense: 'perimeter',
 };
 
+/** Take-cover counts, then why robots are still out (only the reasons that apply, to keep the line short). */
 function coverSummary(s: GameState): string {
   const shelter = shelterCounts(s);
-  return t('cover.summary')
+  const reasons = ([
+    ['cover.notThreatened', shelter.notThreatened],
+    ['cover.emergencyRepair', shelter.emergencyCrews],
+    ['cover.noShelter', shelter.noRoom],
+  ] as const).filter(([, n]) => n > 0).map(([key, n]) => `${t(key)}: ${n}`);
+  const summary = t('cover.summary')
     .replace('{sheltered}', String(shelter.sheltered))
     .replace('{incoming}', String(shelter.incoming))
-    .replace('{out}', String(shelter.out))
-    .replace('{safe}', String(shelter.notThreatened))
-    .replace('{emergency}', String(shelter.emergencyCrews))
-    .replace('{other}', String(shelter.noRoom));
+    .replace('{out}', String(shelter.out));
+  return reasons.length ? `${summary} (${reasons.join('; ')})` : summary;
 }
 
 /** Where a robot is and what it is doing, naming the building. */
@@ -60,19 +64,21 @@ export function personStatus(s: GameState, p: Person): string {
   return reason ? `${status} · ${t(`cover.${reason}`)}` : status;
 }
 
-/** Battery and wear in words, for a robot's panel. */
+/** Battery bar and hours left, for a robot's panel. */
 function batteryLine(p: Person): string {
   const pct = Math.round(p.battery * 100);
   const state = flat(p) ? `<span class="bad">🪫 ${t('ps.flat')}</span>` : lowBattery(p) ? `<span class="warn">🔋 ${t('ps.low')}</span>` : `<span class="good">🔋 ${pct}%</span>`;
   const left = flat(p) ? '' : ` · ${t('ps.batteryLeft').replace('{h}', (p.battery * BATTERY.capacityH).toFixed(1))}`;
   return `${energyBar(p)} ${state}${left}`;
 }
+/** Hours of work since the last repair, in words. */
 function wearLine(p: Person): string {
-  const over = p.wear >= WEAR.safeH;
-  return `⚙ ${t('ps.wear').replace('{h}', p.wear.toFixed(0))} · ${over ? `<span class="warn">${t('ps.worn')}</span>` : `<span class="muted">${t('ps.wearSafe').replace('{h}', (WEAR.safeH - p.wear).toFixed(0))}</span>`}`;
+  const h = Math.floor(p.wear); // rounded down, so it never reads as worn before breakdowns can start
+  const state = p.wear >= WEAR.safeH ? `<span class="warn">${t('ps.worn')}</span>` : `<span class="muted">${t('ps.wearSafe').replace('{h}', String(WEAR.safeH - h))}</span>`;
+  return `⚙ ${t('ps.wear').replace('{h}', String(h))} · ${state}`;
 }
 
-/** One selected robot: what it is doing, its battery, wear and job, and taking it off its job. */
+/** One selected robot: what it is doing, its battery, damage, wear and job, and taking it off its job. */
 export function personPanel(s: GameState, p: Person): string {
   const job = p.job ? s.buildings.find((b) => b.uid === p.job) : undefined;
   const link = (b: Building) => `<button class="link" data-act="pick:${b.uid}">${bLabel(s, b.uid)}</button>`;
@@ -81,10 +87,10 @@ export function personPanel(s: GameState, p: Person): string {
     : p.service ? `<button class="toggled" data-act="pservice:${p.id}">🔧 ${t('ps.serviceCancel')}</button>`
     : `<button data-act="pservice:${p.id}" ${shop ? '' : `disabled title="${t('ps.serviceNeeds')}"`}>🔧 ${t('ps.service')}</button>`;
   const charge = p.injured || flat(p) ? ''
+    : canCancelCharge(p) ? `<button class="toggled" data-act="pcharge:${p.id}">🔌 ${t('ps.chargeCancel')}</button>`
     : p.parked ? `<button class="toggled" data-act="pback:${p.id}">▶ ${t('ps.backToWork')}</button>`
-    : p.chargeOrder ? `<button class="toggled" data-act="pcharge:${p.id}">🔌 ${t('ps.chargeCancel')}</button>`
     : `<button data-act="pcharge:${p.id}">🔌 ${t('ps.charge')}</button>`;
-  const untilFlat = p.injured || flat(p) ? ''
+  const untilFlat = !canSetUntilFlat(p) ? ''
     : `<button class="${p.untilFlat ? 'toggled' : ''}" data-act="pflat:${p.id}" title="${t('ps.untilFlatHint')}">⚡ ${t(p.untilFlat ? 'ps.untilFlatOff' : 'ps.untilFlat')}</button>`;
   const acts = charge + untilFlat + service + (job ? `<button class="danger-btn" data-act="prelease:${p.id}">${t('ps.leaveJob')}</button>` : '');
   const left = (1 - p.battery) * chargeHours(s, p);
@@ -92,13 +98,14 @@ export function personPanel(s: GameState, p: Person): string {
     <h3>${personStatus(s, p)}</h3>
     <div class="stats">
       <div>${batteryLine(p)}</div>
+      ${damageBar(p)}
       <div>${wearLine(p)}</div>
       <div>⛏ ${t('ps.job')}: ${job ? link(job) : `<span class="muted">${t('ps.noJob')}</span>`}</div>
       ${p.inside === 'charge' ? `<div>🔌 ${t('ps.fullIn').replace('{h}', left.toFixed(1))}</div>` : ''}
       ${p.chargeOrder ? `<div>🔌 ${t('ps.chargeOrdered')}</div>` : ''}
       ${p.untilFlat ? `<div class="warn">⚡ ${t('ps.untilFlatOn')}</div>` : ''}
       ${p.service && !p.injured ? `<div>🔧 ${t('ps.serviceOrdered')}${p.inside === 'repair' ? ` · ${Math.round((p.heal / REPAIR.serviceSec) * 100)}%` : ''}</div>` : ''}
-      ${p.injured ? `<div class="bad">✚ ${t('ps.injured')}${p.inside === 'repair' ? ` · ${Math.round((p.heal / REPAIR.fixSec) * 100)}%` : ''}</div>` : ''}
+      ${p.injured ? `<div class="bad">✚ ${t('ps.injured')}</div>` : ''}
       ${s.cover ? `<div>🛡 ${coverSummary(s)}</div>` : ''}
     </div>
     <div class="row wrap">${acts}</div>
@@ -170,23 +177,24 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
   }
   const def = BUILDINGS[b.type];
   const built = isBuilt(b);
-  const rc = repairCost(b);
   const cap = workerCap(b);
   const crewMode = !built || b.repairing;
   const strike = built && underStrike(s, b);
+  const rc = repairCost(b, strike);
+  const canRepair = built && b.hp < b.maxHp && !b.repairing;
   const hpPct = b.hp / b.maxHp;
 
   // State chips: HP, power, and what is going on with it
   const chips = [
-    chip(`${t('hp')} ${r0(b.hp)}/${b.maxHp}`, hpPct < 0.35 ? 'bad' : hpPct < 0.75 ? 'warn' : 'ok'),
+    chip(`${t('hp')} ${steady(`${r0(b.hp)}/${b.maxHp}`, `${b.maxHp}/${b.maxHp}`)}`, hpPct < 0.35 ? 'bad' : hpPct < 0.75 ? 'warn' : 'ok'),
     chip(`⚡ ${def.energy > 0 ? '+' : ''}${def.energy}`),
-    !built ? chip(`🏗 ${t('underConstruction')} ${Math.round(b.progress * 100)}%`, 'warn') : '',
+    !built ? chip(`🏗 ${t('underConstruction')} ${steadyPct(b.progress)}`, 'warn') : '',
     b.repairing ? chip(b.emergency ? `🚨 ${t('emergencyRepairing')}` : `🔧 ${t('repairing')}`, b.emergency ? 'bad' : 'warn') : '',
     b.defect ? chip(`🔧 ${t('defectNeedsRepair')}`, 'bad') : '',
-    built && b.present > 0 && b.output < b.present - 0.05 ? chip(`🔋 ${t('output')} ${Math.round((b.output / b.present) * 100)}%`, 'warn') : '',
+    built && b.present > 0 && b.output < b.present - 0.05 ? chip(`🔋 ${t('output')} ${steadyPct(b.output / b.present)}`, 'warn') : '',
   ].join('');
 
-  // Facts: one line each, label left, value right
+  // Facts: label left, value right; a value too long for that goes under its label at full width (.bc-facts)
   const facts: [string, string][] = [];
   const shelter = shelterCounts(s, b);
   const pl = shelter.places;
@@ -207,8 +215,8 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
     facts.push([`◎ ${t('coverage')}`, String(r0(defenseRadius(b)))]);
     facts.push([`🛡 ${t('dome.cut')}`, `<b>${Math.round(coverageAt(s, x, y, energy(s).ratio) * 100)}%</b> · ${t(n === 1 ? 'dome.over1' : 'dome.over').replace('{n}', String(n))}`]);
   }
-  if (b.type === 'drone_pad' && built) facts.push(['✈', droneLine(s)]);
-  if (b.type === 'robot_factory' && built) facts.push(['🤖', factoryLine(s, b)]);
+  if (b.type === 'drone_pad' && built) facts.push([`✈ ${t('cargo.deliveries')}`, droneLine(s)]);
+  if (b.type === 'robot_factory' && built) facts.push([`🤖 ${t('factory.production')}`, factoryLine(s, b)]);
 
   const crew = cap === 0 && b.workers === 0 ? `<div class="muted small">${t('noStaffNeeded')}</div>`
     : `<div class="bc-crew">
@@ -228,14 +236,14 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
     <div class="sbar thin bc-hp"><div style="width:${Math.max(0, hpPct) * 100}%;background:${hpPct < 0.35 ? 'var(--bad)' : hpPct < 0.75 ? 'var(--warn)' : 'var(--good)'}"></div></div>
     <div class="bc-chips">${chips}</div>
     <p class="muted small">${t('bd.' + b.type)}${b.type === 'defense' ? ` ${domeRule()}` : ''}</p>
-    ${facts.length ? `<dl class="bc-facts">${facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>` : ''}
+    ${facts.length ? `<dl class="bc-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}
     ${crew}
     ${lacksCrew(b) ? `<div class="warn small">⚠ ${t('noCrew')}</div>` : ''}
     ${crewList(s, b)}
     ${b.emergency && b.repairing ? `<div class="bad small">🚨 ${t('emergencyRisk')}</div>` : ''}
-    ${built && b.hp < b.maxHp && !b.repairing && strike ? `<div class="warn small">🚨 ${t('emergencyHint')}</div>` : ''}
+    ${canRepair && strike ? `<div class="warn small">🚨 ${t('emergencyHint').replace('{cost}', String(PRODUCTION.emergencyRepairCostPct)).replace('{time}', String(PRODUCTION.emergencyRepairTimePct))}</div>` : ''}
     <div class="bc-actions">
-      ${built && b.hp < b.maxHp && !b.repairing ? `<button data-act="repair" ${strike ? 'class="danger-btn"' : ''} ${s.resources.materials < rc ? 'disabled' : ''}>${strike ? `🚨 ${t('emergencyRepair')}` : `🔧 ${t('repair')}`} (🧱${rc})</button>` : ''}
+      ${canRepair ? `<button data-act="repair" ${strike ? 'class="danger-btn"' : ''} ${s.resources.materials < rc ? 'disabled' : ''}>${strike ? `🚨 ${t('emergencyRepair')}` : `🔧 ${t('repair')}`} (🧱${rc})</button>` : ''}
       ${b.type !== 'main_shelter' ? `<button class="danger-btn" data-act="demolish">${t('demolish')}</button>` : ''}
     </div>
   </div>`;
@@ -262,7 +270,7 @@ export function batteryStockLine(s: GameState): string {
 
 /** The factory's next robot: progress, or why it waits. */
 export function factoryLine(s: GameState, b: Building): string {
-  if (b.make >= 0) return `${t('factory.building')} ${Math.round(b.make * 100)}%${b.present === 0 ? ` · <span class="warn">${t('noCrew')}</span>` : ''}`;
+  if (b.make >= 0) return `${t('factory.building')} ${steadyPct(b.make)}${b.present === 0 ? ` · <span class="warn">${t('noCrew')}</span>` : ''}`;
   if (s.people.length >= totalPlaces(s)) return `<span class="warn">${t('factory.full')}</span>`;
   return `<span class="warn">${t('factory.needs').replace('{n}', String(robotCost(s)))}</span>`;
 }
@@ -292,9 +300,9 @@ export function crewList(s: GameState, b: Building): string {
     </button>${p.job === b.uid ? `<button class="rr-release" data-act="prelease:${p.id}" title="${t('ps.leaveJob')}" aria-label="${t('ps.leaveJob')}">✕</button>` : ''}</div>`;
   }).join('');
   // Orders for the crew (and for robots waiting here, at a charging station)
-  const crew = here.filter((p) => p.job === b.uid && !p.injured && !flat(p));
+  const crew = here.filter((p) => p.job === b.uid && canSetUntilFlat(p));
   const waiting = here.filter((p) => p.parked && (p.job === b.uid || p.parked === b.uid));
-  const allFlat = crew.length > 0 && crew.every((p) => p.untilFlat);
+  const allFlat = crew.every((p) => p.untilFlat);
   const orders = [
     crew.some((p) => !p.chargeOrder && !p.parked) ? `<button data-act="bcharge:${b.uid}">🔌 ${t('bc.chargeAll')}</button>` : '',
     crew.length ? `<button class="${allFlat ? 'toggled' : ''}" data-act="bflat:${b.uid}" title="${t('ps.untilFlatHint')}">⚡ ${t(allFlat ? 'bc.flatAllOff' : 'bc.flatAll')}</button>` : '',
@@ -309,9 +317,10 @@ export function researchPanel(s: GameState): string {
   // one list, cheapest first; each tech shows its branch
   const ids = (Object.keys(TECHS) as TechId[]).sort((a, b) => TECHS[a].cost - TECHS[b].cost || a.localeCompare(b));
   const active = s.activeResearch;
+  const station = active && TECHS[active.id].station;
   const top = active
     ? `<div class="research-active">${t('researching')}: <b>${t('t.' + active.id)}</b>
-        ${operational(s, TECHS[active.id].station).length === 0 ? `<div class="warn small">⚠ ${t('noCrew')}</div>` : ''}
+        ${station && operational(s, station).length === 0 ? `<div class="warn small">⚠ ${t(station === 'detection' ? 'ins.noSensors' : 'noCrew')}</div>` : ''}
         <div class="bar"><div style="width:${(active.progress * 100).toFixed(1)}%"></div></div></div>`
     : '';
   return top + `
@@ -364,14 +373,18 @@ export function devLive(s: GameState): string {
 
 /** Graphics settings for players: overview quality, layers, effect strength. */
 export function graphicsPanel(th: Theme): string {
-  const chip = (act: string, label: string, on = false) => `<button class="chip ${on ? 'on' : ''}" data-act="${act}">${label}</button>`;
+  const toggle = (act: string, label: string, on: boolean) =>
+    `<button class="switch" role="switch" aria-checked="${on}" data-act="${act}"><span>${label}</span><i></i></button>`;
   return `
     <h4>${t('view.section')}</h4>
-    <div class="row wrap">${t('view.quality')}: ${chip('quality:high', t('view.high'), th.view.quality === 'high')}${chip('quality:low', t('view.low'), th.view.quality === 'low')}</div>
-    <div class="row wrap">${chip('autooverview', t('view.auto'), th.view.autoOverview)}</div>
+    ${toggle('quality', t('view.highQuality'), th.view.quality === 'high')}
+    ${toggle('autooverview', t('view.auto'), th.view.autoOverview)}
     <h4>${t('layers')}</h4>
-    <div class="row wrap">${chip('layer:grid', t('grid'), th.layers.grid)}${chip('layer:labels', t('labels'), th.layers.labels)}${chip('layer:workers', t('showWorkers'), th.layers.workers)}${chip('layer:coverage', t('coverage'), th.layers.coverage)}</div>
-    <label class="row">${t('fxIntensity')} <input type="range" min="0" max="2" step="0.1" value="${th.fxIntensity}" data-theme="fx"></label>`;
+    ${toggle('layer:grid', t('grid'), th.layers.grid)}
+    ${toggle('layer:labels', t('labels'), th.layers.labels)}
+    ${toggle('layer:workers', t('showWorkers'), th.layers.workers)}
+    ${toggle('layer:coverage', t('coverage'), th.layers.coverage)}
+    <label class="row between">${t('fxIntensity')} <input type="range" min="0" max="2" step="0.1" value="${th.fxIntensity}" data-theme="fx"></label>`;
 }
 
 /** Overview camera moves, in the Dev tab: [setting, min, max, step]. World units; the city is 1500 × 1050. */

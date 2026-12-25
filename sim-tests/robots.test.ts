@@ -4,10 +4,11 @@ const st = await import('../src/state.ts');
 const sim = await import('../src/sim.ts');
 const ppl = await import('../src/people.ts');
 const { buildPanel, crewList, personPanel } = await import('../src/ui/side.ts');
+const { t } = await import('../src/i18n.ts');
 const { defaultTheme } = await import('../src/theme.ts');
 const regions = await import('../src/regions.ts');
 const save = await import('../src/save.ts');
-const { BATTERY, CLOCK, DRONES, FACTORY, WEAR } = await import('../src/config.ts');
+const { BATTERY, CLOCK, DRONES, FACTORY, REPAIR, WEAR } = await import('../src/config.ts');
 const H = CLOCK.hourSec;
 const fresh = () => {
   const s = st.createState(1); s.wave.durationSec = 1e9; s.resources.materials = 2000; s.instantBuild = true; // no disasters
@@ -87,6 +88,13 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   sim.build(s, 'charging_bay', 'center', 2);
   sim.advanceClock(s, 60, true); // the build crew walks over, then it is built at once
   ok(`two bays add two spares (${total()})`, total() === BATTERY.spareMain + 2 * BATTERY.sparePerBay);
+  const p = s.people[0];
+  const { x, y } = st.plotOf(bay);
+  p.x = x; p.y = y; p.battery = BATTERY.lowAt - 0.05;
+  ppl.updatePeople(s, 0.01, null);
+  ok("automatic Charging Bay trip can be cancelled", p.dest.uid === bay.uid && ppl.canCancelCharge(p));
+  ppl.orderCharge(p, false);
+  ok("cancelling frees the bay plug", p.untilFlat && !ppl.chargersAt(s, bay.uid));
   ok(`a bay has 4 places (${st.places(s, bay)})`, st.places(s, bay) === 4);
   ok(`a bay has ${BATTERY.plugsPerBay} charging plugs (${ppl.chargePlugs(bay)})`, ppl.chargePlugs(bay) === BATTERY.plugsPerBay);
 }
@@ -310,4 +318,117 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   ok(`the damaged robot gets a station (${victim.dest.kind}), stations still ${held} ≤ ${ppl.repairStations(shop)}`,
     victim.dest.kind === 'repair' && held <= ppl.repairStations(shop));
   ok(`a robot in maintenance is never sent on a rescue`, s.people.every((q) => !(q.service && q.rescue !== null)));
+}
+// 10. Damage builds up pulse by pulse in a strike, breaks a robot at 100%, and goes down evenly in the Repair Facility
+{
+  const s = fresh();
+  s.wave.number = 4;
+  const bar = (p: any) => {
+    const m = personPanel(s, p).match(/<div class="meter">.*?<span>(.*?)<\/span><b class="(.*?)">(\d+)%<\/b>.*?width:(\d+)%;background:(.*?)"/s);
+    return { label: m?.[1], cls: m?.[2], pct: Number(m?.[3]), width: Number(m?.[4]), color: m?.[5] };
+  };
+  const [p, safe] = s.people;
+  const main_ = main(s);
+  const none = bar(p);
+  ok(`no damage: an empty bar called ${t('ps.damage')} (${none.label}, ${none.pct}%)`, none.label === `✚ ${t('ps.damage')}` && none.pct === 0 && none.width === 0);
+  for (const q of s.people) q.toughness = 1e9; // only p can get hurt
+  p.toughness = 3; // a tough one, so that it takes several pulses
+  safe.inside = 'shelter'; safe.at = main_.uid; safe.dest = { kind: 'shelter', uid: main_.uid }; safe.toughness = 1e-6;
+  sim.setCover(s, true);
+  sim.triggerManual(s, ['meteor_shower']);
+  const seen: number[] = [];
+  for (let i = 0; i < 200 && s.manualImpact && !p.injured; i++) {
+    p.x = 300; p.y = 500; p.inside = null; p.at = null; p.enterT = 0; // walking in the perimeter
+    sim.advanceClock(s, 0.5, false);
+    if (seen.at(-1) !== p.damage) seen.push(p.damage);
+  }
+  ok(`damage rises step by step in the storm (${seen.slice(0, 5).map((d) => d.toFixed(2)).join(', ')}…)`,
+    seen.length >= 4 && seen.every((d, i) => i === 0 || d > seen[i - 1]) && seen[1] < 0.5);
+  ok(`a robot in the Main Shelter takes none (${safe.damage})`, safe.damage === 0);
+}
+{
+  const s = fresh();
+  const p = s.people[0];
+  p.toughness = 1;
+  ppl.strikeRobot(s, p, 0.3, 'open', 0, null);
+  const part = p.damage;
+  ok(`below 100% it can still work (${part.toFixed(2)})`, part > 0.3 && part < 0.4 && !p.injured && st.canWork(p));
+  const html = personPanel(s, p);
+  ok('the bar is red and shows the percentage', html.includes('>36%</b>') && html.includes('width:36%;background:var(--bad)') && !html.includes(t('ps.injured')));
+  p.damage = 0.999;
+  ok('it never reads 100% while the robot can work', personPanel(s, p).includes('>99%</b>'));
+  ppl.strikeRobot(s, p, 0.3, 'open', 0, null);
+  ok('at 100% it is damaged and cannot work', p.damage === 1 && p.injured && !st.canWork(p) && personPanel(s, p).includes('>100%</b>') && personPanel(s, p).includes(t('ps.injured')));
+
+  const shop = sim.build(s, 'repair_shop', 'center', 0)!;
+  sim.advanceClock(s, 20, true);
+  const repair = (sec: number) => {
+    const at = st.plotOf(shop);
+    p.x = at.x; p.y = at.y;
+    for (let i = 0; i < 100 && p.inside !== 'repair'; i++) ppl.updatePeople(s, 0.1, null);
+    const d: number[] = [p.damage];
+    for (let i = 0; i < sec * 2 + 4 && p.damage > 0; i++) { ppl.updatePeople(s, 0.5, null); d.push(p.damage); }
+    return d;
+  };
+  const fixed = repair(REPAIR.fixSec);
+  const mid = fixed[Math.round((fixed.length - 1) / 2)] / fixed[0];
+  ok(`repair brings it down evenly (half way ${mid.toFixed(2)}, ${fixed.length} steps)`,
+    fixed.length > 40 && fixed.every((d, i) => i === 0 || d < fixed[i - 1]) && Math.abs(mid - 0.5) < 0.05 && !p.injured && p.damage === 0);
+
+  p.damage = 0.6; p.wear = 10;
+  ppl.sendForService(s, p, true);
+  const served = repair(REPAIR.serviceSec);
+  ok(`maintenance repairs partial damage too (${served.length} steps)`, served.length > 30 && served.every((d, i) => i === 0 || d < served[i - 1]) && p.damage === 0 && p.wear < 1 && !p.service);
+
+  const old = JSON.parse(JSON.stringify(save.toSaveFile(s)));
+  old.state.people[1].injured = true;
+  for (const q of old.state.people) { delete q.damage; delete q.toughness; }
+  const back = save.fromSaveFile(old).people;
+  ok('older saves get damage from the damaged state', back[0].damage === 0 && back[1].damage === 1 && back.every((q) => q.toughness > 0));
+}
+{
+  // Building damage up must break robots as often as rolling each pulse's risk did
+  const s = fresh();
+  const p = s.people[0];
+  const N = 20000, risk = 0.04, pulses = 15;
+  let broke = 0;
+  for (let i = 0; i < N; i++) {
+    p.damage = 0; p.toughness = st.rollToughness(); p.injured = false;
+    for (let k = 0; k < pulses && !p.injured; k++) ppl.strikeRobot(s, p, risk, 'open', 0, null);
+    if (p.injured) broke++;
+  }
+  const want = 1 - (1 - risk) ** pulses;
+  ok(`same odds as a roll per pulse (${(broke / N).toFixed(3)} vs ${want.toFixed(3)})`, Math.abs(broke / N - want) < 0.02);
+}
+
+// Automatic and ordered trips can be cancelled before and after plugging in.
+for (const ordered of [false, true]) {
+  const s = fresh();
+  const e = sim.build(s, 'extractor', 'center', 0)!;
+  sim.advanceClock(s, H, true);
+  const crew = s.people.filter((p) => p.job === e.uid);
+  const p = crew[0];
+  const { t } = await import('../src/i18n.ts');
+  const cancelShown = () => {
+    const html = personPanel(s, p);
+    return html.includes(t('ps.chargeCancel')) && !html.includes('data-act="pflat:');
+  };
+  for (const worker of crew) {
+    worker.battery = ordered ? 0.6 : BATTERY.lowAt - 0.02;
+    if (ordered) ppl.orderCharge(worker, true);
+  }
+  ppl.updatePeople(s, 0.01, null);
+  ok('cancel replaces charging controls on the way', !p.inside && cancelShown());
+  ok('charging crew has no redundant orders', !/data-act="b(charge|flat):/.test(crewList(s, e)));
+  ppl.orderCharge(p, false);
+  ppl.updatePeople(s, 0.01, null);
+  ok('cancel turns the robot around and restores work controls', p.dest.kind === 'job' && p.untilFlat === !ordered && personPanel(s, p).includes('data-act="pflat:'));
+  if (ordered) ppl.orderCharge(p, true);
+  else ppl.setUntilFlat(p, false);
+  sim.advanceClock(s, H, true);
+  ok('cancel available while plugged in', p.inside === 'charge' && cancelShown());
+  ppl.orderCharge(p, false);
+  ok('cancel releases the plug immediately', !p.inside && !ppl.canCancelCharge(p) && !p.untilFlat);
+  sim.advanceClock(s, H, true);
+  ok('returns to work after unplugging', p.inside === 'work');
 }

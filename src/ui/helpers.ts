@@ -37,10 +37,17 @@ export const stackBar = (parts: Part[]) => {
     `<div style="flex:${p.value};background:${p.color}" title="${p.label}: ${p.value}"></div>`).join('') : ''}</div>
     <div class="legend">${parts.map((p) => `<span class="${p.value ? '' : 'dim'}"><i style="background:${p.color}"></i>${p.label} <b>${p.value}</b></span>`).join('')}</div>`;
 };
+const meterRow = (label: string, value: string, pct: number, color: string, warn: boolean) =>
+  `<div class="meter"><div class="meter-head"><span>${label}</span><b class="${warn ? 'bad' : ''}">${value}</b></div>
+    <div class="sbar thin"><div style="width:${pct}%;background:${warn ? 'var(--bad)' : color}"></div></div></div>`;
 /** A labelled used-of-total meter. */
 export const meter = (label: string, used: number, total: number, color: string, warn = false) =>
-  `<div class="meter"><div class="meter-head"><span>${label}</span><b class="${warn ? 'bad' : ''}">${used} / ${total}</b></div>
-    <div class="sbar thin"><div style="width:${total ? Math.min(100, (used / total) * 100) : 0}%;background:${warn ? 'var(--bad)' : color}"></div></div></div>`;
+  meterRow(label, `${used} / ${total}`, total ? Math.min(100, (used / total) * 100) : 0, color, warn);
+/** A robot's damage: a red bar with its percentage. It only reads 100% once the robot can't work. */
+export const damageBar = (p: Person) => {
+  const pct = Math.min(p.injured ? 100 : 99, Math.ceil(p.damage * 100));
+  return meterRow(`✚ ${t('ps.damage')}`, `${pct}%`, pct, 'var(--bad)', pct > 0);
+};
 /** Tiny trend line for a header. */
 export const sparkline = (vals: number[], color: string) => {
   if (vals.length < 2) return '';
@@ -51,6 +58,9 @@ export const sparkline = (vals: number[], color: string) => {
   return `<svg class="spark" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true"><path d="${d}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>
     <circle cx="${x(vals.length - 1)}" cy="${y(vals[vals.length - 1])}" r="2.5" fill="${color}"/></svg>`;
 };
+/** A changing value that always takes the width of its longest form, so the layout around it never moves. */
+export const steady = (value: string, longest: string) => `<span class="steady" data-longest="${longest}">${value}</span>`;
+export const steadyPct = (fraction: number) => steady(`${Math.round(fraction * 100)}%`, '100%');
 export const chip = (text: string, cls: 'ok' | 'warn' | 'bad' | '' = '') => `<span class="schip ${cls}">${text}</span>`;
 /** Tabs row; the active tab is kept in UI.modalTab. */
 export const tabsRow = (tabs: [string, string][], active: string) =>

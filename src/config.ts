@@ -102,7 +102,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   warehouse:    { cost: 60, energy: -2, buildTime: 18, maxWorkers: 0, maxHp: 120, buildable: true }, // [GDD] cost/energy
   engineering:  { cost: 80, energy: -10, buildTime: 22, maxWorkers: 2, maxHp: 100, buildable: true }, // [GDD]
   defense:      { cost: 65, energy: -8, buildTime: 18, maxWorkers: 0, maxHp: 140, buildable: true }, // [GDD] cost/energy
-  detection:    { cost: 90, energy: -15, buildTime: 24, maxWorkers: 2, maxHp: 90, buildable: true }, // [GDD]
+  detection:    { cost: 90, energy: -15, buildTime: 24, maxWorkers: 0, maxHp: 90, buildable: true }, // [GDD]
   charging_bay: { cost: 75, energy: -6, buildTime: 20, maxWorkers: 0, maxHp: 100, buildable: true }, // [GDD] housing's cost/energy; runs on its own
   repair_shop:  { cost: 85, energy: -6, buildTime: 20, maxWorkers: 0, maxHp: 100, buildable: true },
   drone_pad:    { cost: 95, energy: -6, buildTime: 24, maxWorkers: 0, maxHp: 110, buildable: true, unique: true },
@@ -111,7 +111,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
 };
 
 /** Self-running buildings that can break down. Charging bays run on their own too but never break. */
-export const DEFECT_TYPES: BuildingType[] = ['generator', 'defense', 'warehouse', 'sewer'];
+export const DEFECT_TYPES: BuildingType[] = ['generator', 'defense', 'warehouse', 'sewer', 'detection'];
 
 /**
  * Random defects: the city gets 1–2 defects per period of 3–6 waves (wave length taken from the
@@ -126,8 +126,8 @@ export const DEFECTS = {
 /** The Main Shelter is a nuclear bunker: no disaster damage, and its vault keeps this much Materials safe. */
 export const BUNKER = { vault: 100 };
 
-/** Sewer system: each working sewer cuts flood effects (building and robot damage, stability, stock loss) city-wide. */
-export const SEWER = { reductionPerSewer: 0.3, reductionCap: 0.75 };
+/** Sewer system: flood reduction by working sewer count within a zone. */
+export const SEWER = { one: 0.75, twoOrMore: 0.9 };
 
 export const PRODUCTION = {
   extractorPerWorker: 0.5,    // materials/sec per assigned worker at full power (robots are scarce: each one counts)
@@ -143,6 +143,8 @@ export const PRODUCTION = {
   stabilityPerInjury: 0.5,
   repairHpPerSec: 4,
   repairCostPerHp: 0.35,
+  emergencyRepairCostPct: 15,
+  emergencyRepairTimePct: 10,
   stabilityRegenPerSec: 0.06,
   bayRegenPerSec: 0.01,           // extra stability regen per working charging bay
   /** In recovery mode, working robots are salvaged from the ruins (one every N sec) up to the starting count. */
@@ -194,6 +196,7 @@ export const TECH_EFFECTS = {
 
 // ── Early warning ───────────────────────────────────────────────────────────
 export const WARNING = {
+  researchOutput: 2, // equivalent to the former two operators per station
   level1SecondsBeforeImpact: 95,  // [GDD] "~95 seconds"
   level2RemainingFraction: 0.55,  // [GDD] from 55% remaining wave time
   /** Damage reduction from knowing what is coming, by level. */

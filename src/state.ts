@@ -57,7 +57,11 @@ export interface Person {
   x: number;
   y: number;
   enterT: number;
-  /** Damaged (by a disaster or a breakdown): can't work until repaired. */
+  /** Damage, 0..1: builds up while a strike hits the robot, goes down in a Repair facility. At 1 it is `injured`. */
+  damage: number;
+  /** How much strike risk it takes before its damage is full (see rollToughness). */
+  toughness: number;
+  /** Damaged too much to work (by a disaster or a breakdown), until repaired. */
   injured: boolean;
   /** Seconds damaged without being repaired (see REPAIR.shortSec, fieldFixSec). */
   injuredFor: number;
@@ -164,7 +168,7 @@ export interface GameState {
     /** Wave second the forecast was first revealed (persists even if sensors go offline). */
     revealedAt: number | null;
     riskKnown: boolean;
-    /** Highest early-warning level reached this wave (kept even if the station's crew leaves). */
+    /** Best forecast actually received before impact. */
     warnLevel: number;
   };
   resources: {
@@ -261,11 +265,16 @@ export function plotOf(b: Building): Plot {
   return plotAt(b.sector, b.slotIndex)!;
 }
 
-export function sectorAt(x: number, y: number): SectorId {
+export function regionAt(x: number, y: number) {
   for (const r of LAND.regions) {
     const q = regionRect(r);
-    if (x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h) return r.climate;
+    if (x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h) return r;
   }
+}
+
+export function sectorAt(x: number, y: number): SectorId {
+  const region = regionAt(x, y);
+  if (region) return region.climate;
   for (const s of SECTORS) {
     for (const r of SECTOR_RECTS[s]) if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return s;
   }
@@ -394,6 +403,12 @@ export function landBounds(s: GameState, offered = false) {
 export const plotBuildCost = (s: GameState, type: BuildingType, reinforced: boolean, plot?: Plot) =>
   Math.ceil(buildCost(s, type) * (reinforced ? REINFORCED.costMult : 1) * (plot?.mountain ? MOUNTAIN.costMult : 1));
 
+/**
+ * A robot's random limit for the strike risk it adds up. Drawn from an exponential distribution, so building damage up
+ * to this limit breaks robots exactly as often as rolling the risk on every pulse.
+ */
+export const rollToughness = () => -Math.log(Math.random());
+
 /** Add a robot standing at (x, y), by default next to the Main Shelter, fully charged. */
 export function addPerson(s: GameState, at?: { x: number; y: number }): Person {
   const home = plotOf(s.buildings.find((b) => b.type === 'main_shelter')!);
@@ -401,7 +416,7 @@ export function addPerson(s: GameState, at?: { x: number; y: number }): Person {
     id: ++s.personSeq, job: null, dest: { kind: 'loiter', uid: null }, at: null, inside: null,
     x: at ? at.x + (Math.random() - 0.5) * 30 : home.x + (Math.random() - 0.5) * 60,
     y: at ? at.y + 30 : home.y + 50 + Math.random() * 20,
-    enterT: 0, injured: false, injuredFor: 0, bleedChecked: false, heal: 0,
+    enterT: 0, damage: 0, toughness: rollToughness(), injured: false, injuredFor: 0, bleedChecked: false, heal: 0,
     battery: 1, wear: 0, rescue: null, carrying: null, cargo: null, service: false, chargeOrder: false, parked: null, untilFlat: false,
   };
   s.people.push(p);
@@ -442,9 +457,20 @@ export const isActive = (b: Building) =>
   isBuilt(b) && b.hp > 0 && !b.defect && (BUILDINGS[b.type].maxWorkers === 0 || b.present > 0);
 /** Runs without staff once built (crews still build and repair it). */
 export const selfRunning = (b: Building) => BUILDINGS[b.type].maxWorkers === 0;
-/** Flood reduction from working sewers (0..SEWER.reductionCap). */
-export const sewerGuard = (s: GameState) =>
-  Math.min(SEWER.reductionCap, s.buildings.filter((b) => b.type === 'sewer' && isActive(b)).length * SEWER.reductionPerSewer);
+/** Snapshot before damage so every target in a pulse gets the same local protection. */
+export function sewerGuard(s: GameState) {
+  const zones = new Map<Plot['region'], number>();
+  for (const b of s.buildings) {
+    if (b.type !== 'sewer' || !isActive(b)) continue;
+    const zone = plotOf(b).region;
+    zones.set(zone, zones.has(zone) ? SEWER.twoOrMore : SEWER.one);
+  }
+  const local = (zone: Plot['region']) => zones.get(zone) ?? 0;
+  // Starting land includes both flood sectors but counts only once.
+  const hit = s.regions.filter(r => DISASTER_DEFS.flood.sectors.includes(r.climate));
+  const average = hit.reduce((sum, r) => sum + local(r.id), local(undefined)) / (1 + hit.length);
+  return { local, average };
+}
 /** A building that should have workers on site and has none. */
 export const lacksCrew = (b: Building) =>
   b.type !== 'main_shelter' && b.present === 0 && (!isBuilt(b) || b.repairing || BUILDINGS[b.type].maxWorkers > 0);

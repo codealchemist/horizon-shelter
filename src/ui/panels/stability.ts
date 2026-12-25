@@ -33,7 +33,7 @@ export function stabilityHtml(c: InfoCtx): string {
   if (tab === 'overview') {
     const last = s.reports[s.reports.length - 1];
     const housing = operational(s, 'charging_bay').length;
-    const guard = sewerGuard(s);
+    const guard = sewerGuard(s).average;
     const lvl = warningLevel(s);
     body = `<div class="groups">
       <section class="group wide"><h4>🛡 ${t('stability')}</h4>

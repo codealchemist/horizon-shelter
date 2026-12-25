@@ -29,7 +29,15 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   sim.advanceClock(s, 60, false);
   const hitCrew = s.people.filter((p) => p.job === hit.uid);
   sim.triggerManual(s, ['lightning_storm']); // North Ridge and Center
-  sim.setCover(s, true); sim.advanceClock(s, 12, false);
+  // Lightning can injure even off-sector robots. Isolate the cover order from random casualties.
+  const random = Math.random;
+  try {
+    Math.random = () => 0.5;
+    sim.setCover(s, true);
+    sim.advanceClock(s, 12, false);
+  } finally {
+    Math.random = random;
+  }
   ok(`struck North Ridge crew stops (${hit.present} on site), Lowlands keeps working (${safe.present})`, s.buildings.includes(hit) && hit.present === 0 && safe.present === 2);
   ok(`the struck crew shelters (${hitCrew.map((p) => p.dest.kind).join(',')})`, hitCrew.length === 2 && hitCrew.every((p) => p.dest.kind === 'shelter'));
   const counts = ppl.shelterCounts(s);
@@ -61,6 +69,31 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   sim.setCover(s, false); sim.advanceClock(s, 1, false);
   ok(`robots leave shelter after the order ends`, s.people.every((p) => p.inside !== 'shelter'));
 }
+// 4b. The take-cover summary lists only the reasons that apply, so it stays short in the building details
+{
+  const s = fresh();
+  const pad = sim.build(s, 'drone_pad', 'center', 0)!, factory = sim.build(s, 'robot_factory', 'center', 2)!;
+  sim.advanceClock(s, 30, false);
+  const theme = { buildings: Object.fromEntries(s.buildings.map((b) => [b.type, { color: '#fff' }])) } as any;
+  const card = (b: typeof pad) => side.buildPanel(s, { sector: b.sector, slot: b.slotIndex }, theme);
+  ok(`delivery and production facts have a text label`,
+    card(pad).includes('<dt>✈ Deliveries</dt>') && card(factory).includes('<dt>🤖 Production</dt>'));
+  const outside = () => s.people.forEach((p) => { p.at = null; p.inside = null; p.dest = { kind: 'loiter', uid: null }; });
+  outside(); s.cover = true;
+  ok(`robots with no shelter are the only reason listed`, card(pad).includes('still out: 6 (no shelter available: 6)</dd>'));
+  s.people.forEach((p) => { p.at = s.buildings[0].uid; p.inside = 'shelter'; });
+  ok(`no reasons are listed when nobody is out`, card(pad).includes('still out: 0</dd>'));
+}
+// 4c. Changing numbers in the building details reserve their longest width, so chips never jump between rows
+{
+  const s = fresh(); s.instantBuild = false;
+  const b = sim.build(s, 'drone_pad', 'center', 0)!;
+  const theme = { buildings: { drone_pad: { color: '#fff' } } } as any;
+  const card = (progress: number) => { b.progress = progress; return side.buildPanel(s, { sector: b.sector, slot: b.slotIndex }, theme); };
+  ok(`construction progress reserves room for 100%`, [0, 0.57, 0.999].every((p) =>
+    card(p).includes(`<span class="steady" data-longest="100%">${Math.round(p * 100)}%</span>`)));
+  ok(`HP reserves room for full HP`, card(0).includes(`data-longest="${b.maxHp}/${b.maxHp}"`));
+}
 // 5. A robot sent to a safe-sector shelter remains inside until the cover order ends
 {
   const s = fresh();
@@ -81,6 +114,31 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   ok(`robot remains sheltered in the safe sector (${robot.inside})`, robot.inside === 'shelter');
   sim.setCover(s, false); sim.advanceClock(s, 1, false);
   ok(`robot leaves only after cover ends (${robot.inside})`, robot.inside !== 'shelter');
+}
+{
+  const s = fresh();
+  const normal = sim.build(s, 'warehouse', 'north_ridge', 0)!;
+  const urgent = sim.build(s, 'warehouse', 'north_ridge', 2)!;
+  sim.advanceClock(s, 60, false);
+  s.instantBuild = false;
+  normal.hp = normal.maxHp - 21;
+  urgent.hp = urgent.maxHp - 21;
+  s.resources.materials = 16;
+  ok('normal repair costs 8', sim.repair(s, normal) && s.resources.materials === 8);
+  sim.triggerManual(s, ['heatwave']);
+  const theme = { buildings: { warehouse: { color: '#fff' } } } as any;
+  const card = side.buildPanel(s, { sector: 'north_ridge', slot: 2 }, theme);
+  ok('emergency price and penalties', card.includes('data-act="repair" class="danger-btn" disabled') && card.includes('🧱9') && card.includes('15%') && card.includes('10%'));
+  ok('normal price cannot buy an emergency repair', !sim.repair(s, urgent));
+  s.resources.materials = 9;
+  ok('emergency surcharge rounds only once', sim.repair(s, urgent) && s.resources.materials === 0);
+  normal.output = urgent.output = 1;
+  ok('earlier repair keeps its rate', sim.repairRate(normal, 1) === 4);
+  ok('emergency repair takes 10% longer', sim.repairRate(urgent, 1) === 4 / 1.1);
+  s.manualImpact!.remaining = 0.1;
+  sim.advanceClock(s, 1, false);
+  urgent.output = 1;
+  ok('normal rate resumes after impact', urgent.repairing && sim.repairRate(urgent, 1) === 4);
 }
 // 6. Emergency repair: the crew works through the strike under a cover order; the flag clears when it ends
 {

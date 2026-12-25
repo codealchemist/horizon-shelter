@@ -51,7 +51,7 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
   const fl0 = dmg('flood', none), fl1 = dmg('flood', dome), fl2 = dmg('flood', sew);
   ok(`dome cuts earthquake damage (${eq0.toFixed(1)} → ${eq1.toFixed(1)})`, eq1 < eq0 * 0.9);
   ok(`dome does nothing against floods (${fl0.toFixed(1)} vs ${fl1.toFixed(1)})`, Math.abs(fl1 - fl0) < fl0 * 0.25);
-  ok(`2 sewers cut flood damage ~60% (${fl0.toFixed(1)} → ${fl2.toFixed(1)})`, fl2 < fl0 * 0.55);
+  ok(`2 sewers cut flood damage ~90% (${fl0.toFixed(1)} → ${fl2.toFixed(1)})`, fl2 < fl0 * 0.2);
 }
 // 5. Defects: 1–2 per 3–6 waves; broken building stops; repair needs a crew and clears it
 {
@@ -87,4 +87,89 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
 {
   const s = fresh(); s.resources.materials = 150; strike(s, 'flood', 60);
   ok(`vault keeps ≥100 materials through a flood (${Math.round(s.resources.materials)})`, s.resources.materials >= 100);
+}
+
+// Floods count starting land once, even with both Lowlands and Perimeter hit.
+{
+  const { generateRegion, regionSlot } = await import('../src/regions.ts');
+  const s = fresh();
+  const wet = generateRegion(1, 1, 0, 42), dry = generateRegion(2, -1, 0, 43);
+  wet.climate = 'lowlands';
+  dry.climate = 'north_ridge';
+  s.regions.push(wet, dry);
+  st.applyRegions(s);
+  const home = sim.build(s, 'sewer', 'center', 0)!;
+  home.progress = 1;
+  const target = sim.build(s, 'warehouse', wet.climate, regionSlot(wet, 0))!;
+  const plot = st.plotOf(target);
+  const guard = st.sewerGuard(s);
+  ok('one sewer protects starting land only', guard.local(undefined) === 0.75 && guard.local(wet.id) === 0);
+  ok('robot position resolves to the claimed zone', st.regionAt(plot.x, plot.y)?.id === wet.id);
+  ok('only flooded zones count equally', guard.average === 0.375);
+  const loss = (broken: boolean) => {
+    home.defect = broken;
+    const copy = structuredClone(s);
+    copy.resources.materials = 200;
+    sim.triggerManual(copy, ['flood']);
+    sim.advanceClock(copy, 2.6, true);
+    const report = copy.activeReport!;
+    ok('home sewer saves no HP in another zone', report.structures.hpDealt > 0 && report.mitigation.sewer === 0);
+    return report.resources.materialsLost;
+  };
+  const full = loss(true), reduced = loss(false);
+  ok('first pulse cuts Materials loss by 37.5%', full > 0 && Math.abs(reduced / full - 0.625) < 1e-8);
+  for (let i = 1; i <= 3; i++) {
+    sim.build(s, 'sewer', wet.climate, regionSlot(wet, i))!.progress = 1;
+    ok('local protection caps at two working sewers', st.sewerGuard(s).local(wet.id) === (i === 1 ? 0.75 : 0.9));
+  }
+}
+
+// Detection runs without a crew and stops giving new warnings during a breakdown.
+{
+  const s = fresh();
+  s.defects = { periodEnd: 1e9, queue: [] };
+  s.unlockedTechs.push('det_1');
+  const b = sim.build(s, 'detection', 'north_ridge', 0)!;
+  ok('unfinished station gives no warning', sim.warningLevel(s) === 0);
+  sim.advanceClock(s, 60, true);
+  ok('station releases builders and runs automatically', b.workers === 0 && !ppl.assignJob(s, b) && sim.warningLevel(s) === 1);
+
+  const { fromSaveFile, toSaveFile } = await import('../src/save.ts');
+  const save = structuredClone(toSaveFile(s));
+  save.state.wave.warnLevel = 1;
+  const old = save.state.buildings.find(x => x.uid === b.uid)!;
+  old.workers = old.present = old.output = 1;
+  Object.assign(save.state.people[0], { job: b.uid, at: b.uid, inside: 'work', dest: { kind: 'job', uid: b.uid } });
+  const loaded = fromSaveFile(save);
+  ok('unrevealed legacy sensor level grants no protection', loaded.wave.warnLevel === 0);
+  const robot = loaded.people[0];
+  ok('saved station releases its operator', !robot.job && !robot.at && robot.dest.kind === 'loiter' && !old.workers && !old.present && !old.output);
+
+  ok('breakdown disables live sensors', sim.breakDown(s) === b && sim.warningLevel(s) === 0);
+  s.unlockedTechs.push('det_2', 'det_3');
+  ok('broken station cannot reveal a forecast', !sim.forecast(s).revealed);
+  sim.repair(s, b);
+  sim.advanceClock(s, 60, true);
+  ok('repair restores warning and releases crew', sim.warningLevel(s) === 3 && sim.forecast(s).revealed && b.workers === 0);
+  const backup = sim.build(s, 'detection', 'center', 0)!;
+  sim.advanceClock(s, 60, true);
+  b.defect = true;
+  ok('a second working station keeps sensors online', st.isActive(backup) && sim.warningLevel(s) === 3);
+  backup.hp = 0;
+  ok('losing all sensors preserves only the known forecast', sim.warningLevel(s) === 0 && sim.forecast(s).revealed);
+  s.wave.events = ['lightning_storm'];
+  s.wave.elapsedSec = s.wave.durationSec * 0.67;
+  sim.advanceClock(s, 5, true);
+  ok('known forecast protects after sensors go offline', (s.activeReport?.mitigation.warning ?? 0) > 0);
+}
+
+{
+  const s = fresh();
+  s.defects = { periodEnd: 1e9, queue: [] };
+  sim.build(s, 'detection', 'north_ridge', 0);
+  sim.advanceClock(s, 60, true);
+  sim.startResearch(s, 'det_1');
+  const expected = 0.9 * sim.energy(s).ratio;
+  sim.advanceClock(s, 1, true);
+  ok('automatic detection research retains two operators worth of output', Math.abs((s.activeResearch?.progress ?? 0) - expected) < 1e-6);
 }

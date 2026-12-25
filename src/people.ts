@@ -4,7 +4,7 @@ import { BATTERY, BUILDINGS, CLOCK, DEFENSE, DRONES, INJURY, MOUNTAIN, PEOPLE, P
 import { t } from './i18n';
 import {
   batteryStock, Building, canWork, Inside, Cargo, coverSectors, emergencyRepair, flat, GameState, hpEfficiency, hpFrac, isActive, isBuilt, log,
-  lowBattery, materialCap, operational, occupants, padOf, padOpen, performance, Person, places, plotOf, protection, Report, sectorAt, standing,
+  lowBattery, materialCap, operational, occupants, padOf, padOpen, performance, Person, places, plotOf, protection, Report, rollToughness, sectorAt, standing,
 } from './state';
 
 const rand = ([a, b]: [number, number]) => a + Math.random() * (b - a);
@@ -598,9 +598,11 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
     // Left unrepaired, damage may short-circuit the robot, or is patched up in the end.
     const station = p.inside === 'repair' ? s.buildings.find((x) => x.uid === p.at) : undefined;
     if (station && isActive(station) && (p.injured || p.service)) {
-      p.heal += dt * hpEfficiency(station);
-      if (p.injured && p.heal >= REPAIR.fixSec) fix(s, p, report, true);
-      else if (!p.injured && p.heal >= REPAIR.serviceSec) finishService(s, p);
+      const left = (p.injured ? REPAIR.fixSec : REPAIR.serviceSec) - p.heal;
+      const work = dt * hpEfficiency(station);
+      p.heal += work;
+      p.damage *= Math.max(0, 1 - work / left); // goes down evenly, to 0 when the work is done
+      if (work >= left) { if (p.injured) fix(s, p, report, true); else finishService(s, p); }
     } else if (p.injured) {
       p.injuredFor += dt;
       if (!p.bleedChecked && p.injuredFor >= REPAIR.shortSec) {
@@ -612,8 +614,16 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
   }
 }
 
+export const canCancelCharge = (p: Person) => p.chargeOrder || p.dest.kind === 'charge';
+export const canSetUntilFlat = (p: Person) => !p.injured && !flat(p) && p.dest.kind !== 'charge';
+
 /** Send a robot to charge (it waits at the station once full), or cancel the order. */
 export function orderCharge(p: Person, on: boolean) {
+  if (!on && canCancelCharge(p)) {
+    if (p.dest.kind === 'charge') setDest(p, 'loiter', null);
+    p.parked = null;
+    p.untilFlat = lowBattery(p);
+  }
   p.chargeOrder = on && !p.injured;
   if (on) { p.untilFlat = false; p.parked = null; }
 }
@@ -629,8 +639,14 @@ export function backToWork(p: Person) {
   p.parked = null; p.chargeOrder = false;
 }
 
-/** Maintenance done: wear back to 0, and the robot returns to its job. */
+/** No damage left, and a new random limit for the next strikes. */
+function clearDamage(p: Person) {
+  p.damage = 0; p.toughness = rollToughness();
+}
+
+/** Maintenance done: damage and wear back to 0, and the robot returns to its job. */
 function finishService(s: GameState, p: Person) {
+  clearDamage(p);
   p.wear = 0; p.heal = 0; p.service = false;
   p.inside = null; p.at = null;
   log(s, t('serviced'), 'good');
@@ -653,7 +669,7 @@ export function serviceWorn(s: GameState): number {
 /** Worn out: the robot breaks down on the job and needs the Repair facility. It never short-circuits (only events destroy robots). */
 function breakDown(s: GameState, p: Person) {
   if (p.rescue !== null) dropRescue(s, p);
-  p.injured = true; p.injuredFor = 0; p.heal = 0; p.bleedChecked = true;
+  p.injured = true; p.damage = 1; p.injuredFor = 0; p.heal = 0; p.bleedChecked = true;
   p.inside = null; p.at = null;
   s.metrics.breakdowns++;
   log(s, t('breakdown'), 'bad');
@@ -661,12 +677,26 @@ function breakDown(s: GameState, p: Person) {
 
 /** Repaired: in the Repair facility its wear is reset too; a field patch takes it down only part of the way. */
 function fix(s: GameState, p: Person, report: Report | null, shop: boolean) {
+  clearDamage(p);
   p.injured = false; p.heal = 0; p.injuredFor = 0; p.bleedChecked = false;
   if (shop) p.service = false;
   p.wear = shop ? 0 : Math.min(p.wear, REPAIR.fieldWearH);
   if (p.inside === 'repair') { p.inside = null; p.at = null; }
   if (report) report.people.healed++;
   log(s, t(shop ? 'healed' : 'patched'), 'good');
+}
+
+/**
+ * One strike pulse on a robot, `risk` being its chance of breaking in it. Damage builds up pulse by pulse and the robot
+ * breaks when it is full; one that is already broken can be destroyed instead.
+ */
+export function strikeRobot(s: GameState, p: Person, risk: number, exposure: 'open' | 'building', severity: number, report: Report | null) {
+  if (p.injured) {
+    if (Math.random() < risk) injure(s, p, exposure, severity, report);
+    return;
+  }
+  p.damage = Math.min(1, p.damage - Math.log(1 - Math.min(1, risk)) / p.toughness);
+  if (p.damage >= 1) injure(s, p, exposure, severity, report);
 }
 
 export function injure(s: GameState, p: Person, exposure: 'open' | 'building', severity: number, report: Report | null) {
@@ -677,7 +707,7 @@ export function injure(s: GameState, p: Person, exposure: 'open' | 'building', s
   const deathChance = (exposure === 'open' ? INJURY.deathChanceOpen : INJURY.deathChanceBuilding) * severity;
   if (Math.random() < deathChance) { kill(s, p, report); return; }
   if (p.rescue !== null) dropRescue(s, p);
-  p.injured = true; p.injuredFor = 0; p.heal = 0; p.bleedChecked = false;
+  p.injured = true; p.damage = 1; p.injuredFor = 0; p.heal = 0; p.bleedChecked = false;
   if (p.inside === 'work') { p.inside = null; p.at = null; }
   s.metrics.injuries++;
   s.resources.stability -= PRODUCTION.stabilityPerInjury;
@@ -688,7 +718,7 @@ export function injure(s: GameState, p: Person, exposure: 'open' | 'building', s
 export function kill(s: GameState, p: Person, report: Report | null) {
   if (s.people.length <= s.shelter.minSurvivors) {
     // The core crew cannot be wiped out: the robot survives, damaged.
-    p.injured = true; p.injuredFor = 0;
+    p.injured = true; p.damage = 1; p.injuredFor = 0;
     return;
   }
   if (p.rescue !== null) dropRescue(s, p);

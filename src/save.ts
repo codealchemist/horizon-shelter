@@ -1,4 +1,4 @@
-import { applyRegions, createState, GameState, SAVE_VERSION } from './state';
+import { isBuilt, applyRegions, createState, GameState, rollToughness, SAVE_VERSION } from './state';
 
 const FORMAT = 'horizon-shelter-save';
 const SLOT_KEY = (slot: string) => `hs.save.${slot}`;
@@ -36,7 +36,11 @@ export function fromSaveFile(data: unknown): GameState {
     log: st.log ?? [],
   };
   for (const b of merged.buildings) b.cargo ??= [];
-  for (const p of merged.people) p.cargo ??= null;
+  for (const p of merged.people) {
+    p.cargo ??= null;
+    p.damage ??= p.injured ? 1 : 0; // older saves only knew working or damaged
+    p.toughness ??= rollToughness();
+  }
   if ((f.version ?? 0) < 7) {
     const oldPads = new Set(merged.buildings.filter((b) => b.type === 'drone_pad').map((b) => b.uid));
     for (const b of merged.buildings) if (oldPads.has(b.uid)) { b.workers = 0; b.present = 0; b.output = 0; }
@@ -45,6 +49,21 @@ export function fromSaveFile(data: unknown): GameState {
       if (p.at && oldPads.has(p.at)) { p.at = null; p.inside = null; }
       p.dest = { kind: 'loiter', uid: null };
       p.enterT = 0;
+    }
+  }
+  // Older saves tracked sensor capacity even before a forecast was revealed.
+  if (merged.wave.revealedAt === null) merged.wave.warnLevel = 0;
+  // Older saves staffed completed stations. Keep construction and repair crews.
+  for (const b of merged.buildings) {
+    if (b.type !== 'detection' || !isBuilt(b) || b.repairing) continue;
+    b.workers = b.present = b.output = 0;
+    for (const p of merged.people) {
+      if (p.job === b.uid) p.job = null;
+      if (p.at === b.uid && p.inside === 'work') { p.at = null; p.inside = null; }
+      if (p.dest.uid === b.uid && p.dest.kind === 'job') {
+        p.dest = { kind: 'loiter', uid: null };
+        p.enterT = 0;
+      }
     }
   }
   if (!merged.buildings.some((b) => b.type === 'main_shelter')) throw new Error('Save has no Main Shelter');
