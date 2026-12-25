@@ -88,6 +88,13 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   sim.build(s, 'charging_bay', 'center', 2);
   sim.advanceClock(s, 60, true); // the build crew walks over, then it is built at once
   ok(`two bays add two spares (${total()})`, total() === BATTERY.spareMain + 2 * BATTERY.sparePerBay);
+  const p = s.people[0];
+  const { x, y } = st.plotOf(bay);
+  p.x = x; p.y = y; p.battery = BATTERY.lowAt - 0.05;
+  ppl.updatePeople(s, 0.01, null);
+  ok("automatic Charging Bay trip can be cancelled", p.dest.uid === bay.uid && ppl.canCancelCharge(p));
+  ppl.orderCharge(p, false);
+  ok("cancelling frees the bay plug", p.untilFlat && !ppl.chargersAt(s, bay.uid));
   ok(`a bay has 4 places (${st.places(s, bay)})`, st.places(s, bay) === 4);
   ok(`a bay has ${BATTERY.plugsPerBay} charging plugs (${ppl.chargePlugs(bay)})`, ppl.chargePlugs(bay) === BATTERY.plugsPerBay);
 }
@@ -329,4 +336,36 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
     && half.row.includes(t('ps.wearSafe').replace('{h}', String(WEAR.safeH / 2))) && past.row.includes(t('ps.worn')));
   p.injured = true;
   ok(`a damaged robot keeps its red line`, personPanel(s, p).includes(`<div class="bad">✚ ${t('ps.injured')}`));
+}
+
+// Automatic and ordered trips can be cancelled before and after plugging in.
+for (const ordered of [false, true]) {
+  const s = fresh();
+  const e = sim.build(s, 'extractor', 'center', 0)!;
+  sim.advanceClock(s, H, true);
+  const crew = s.people.filter((p) => p.job === e.uid);
+  const p = crew[0];
+  const { t } = await import('../src/i18n.ts');
+  const cancelShown = () => {
+    const html = personPanel(s, p);
+    return html.includes(t('ps.chargeCancel')) && !html.includes('data-act="pflat:');
+  };
+  for (const worker of crew) {
+    worker.battery = ordered ? 0.6 : BATTERY.lowAt - 0.02;
+    if (ordered) ppl.orderCharge(worker, true);
+  }
+  ppl.updatePeople(s, 0.01, null);
+  ok('cancel replaces charging controls on the way', !p.inside && cancelShown());
+  ok('charging crew has no redundant orders', !/data-act="b(charge|flat):/.test(crewList(s, e)));
+  ppl.orderCharge(p, false);
+  ppl.updatePeople(s, 0.01, null);
+  ok('cancel turns the robot around and restores work controls', p.dest.kind === 'job' && p.untilFlat === !ordered && personPanel(s, p).includes('data-act="pflat:'));
+  if (ordered) ppl.orderCharge(p, true);
+  else ppl.setUntilFlat(p, false);
+  sim.advanceClock(s, H, true);
+  ok('cancel available while plugged in', p.inside === 'charge' && cancelShown());
+  ppl.orderCharge(p, false);
+  ok('cancel releases the plug immediately', !p.inside && !ppl.canCancelCharge(p) && !p.untilFlat);
+  sim.advanceClock(s, H, true);
+  ok('returns to work after unplugging', p.inside === 'work');
 }

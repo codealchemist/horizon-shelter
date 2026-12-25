@@ -9,7 +9,7 @@ import {
 import { finalizeReport, startReport } from './report';
 import {
   activeEvents, addPerson, Building, buildCost, canWork, Person, buildingAtPlot, coopSpeed, emergencyRepair, eventsForWave, GameState, hasTech,
-  hpEfficiency, hpFrac, isActive, isBuilt, log, materialCap, newBuilding, sewerGuard, operational, phaseAt, plotOf, protection, sectorAt, sheltered, standing,
+  hpEfficiency, hpFrac, isActive, isBuilt, log, materialCap, newBuilding, sewerGuard, operational, phaseAt, plotOf, protection, regionAt, sectorAt, sheltered, standing,
   robotCost, startPopulation, struckSectors, threat, totalPlaces, applyRegions, claimRegion, plotAt, plotBuildCost, refillFrontier, PLOTS,
   type Plot,
 } from './state';
@@ -59,12 +59,7 @@ export function energy(s: GameState): EnergyInfo {
 
 export function warningLevel(s: GameState): number {
   if (s.forcedWarning !== null) return s.forcedWarning;
-  return Math.max(s.wave.warnLevel, sensorLevel(s));
-}
-
-/** What staffed sensors can read right now. */
-function sensorLevel(s: GameState): number {
-  if (operational(s, 'detection').length === 0) return 0; // needs a staffed station
+  if (operational(s, 'detection').length === 0) return 0;
   if (hasTech(s, 'det_3')) return 3;
   if (hasTech(s, 'det_2')) return 2;
   if (hasTech(s, 'det_1')) return 1;
@@ -84,7 +79,7 @@ function sensorForecast(s: GameState) {
   if (lvl >= 3) { revealed = true; risk = true; }
   else if (lvl === 2 && remainingFrac <= WARNING.level2RemainingFraction) { revealed = true; risk = true; }
   if (lvl >= 1 && secondsToImpact <= WARNING.level1SecondsBeforeImpact) revealed = true;
-  return { revealed, risk, secondsToImpact };
+  return { revealed, risk, secondsToImpact, lvl };
 }
 
 export function forecast(s: GameState): Forecast {
@@ -148,8 +143,14 @@ export function build(s: GameState, type: BuildingType, sector: SectorId, slot: 
   return b;
 }
 
-export function repairCost(b: Building): number {
-  return Math.ceil((b.maxHp - b.hp) * PRODUCTION.repairCostPerHp);
+export function repairRate(b: Building, speed: number): number {
+  const rate = PRODUCTION.repairHpPerSec * speed * crewFactor(b.output);
+  return b.emergency ? rate / (1 + PRODUCTION.emergencyRepairTimePct / 100) : rate;
+}
+
+export function repairCost(b: Building, emergency: boolean): number {
+  const cost = (b.maxHp - b.hp) * PRODUCTION.repairCostPerHp;
+  return Math.ceil(emergency ? cost * (1 + PRODUCTION.emergencyRepairCostPct / 100) : cost);
 }
 
 /** Repairing this building now would be an emergency repair: a strike is hitting its area. */
@@ -161,11 +162,12 @@ export const underStrike = (s: GameState, b: Building) => struckSectors(activeEv
  */
 export function repair(s: GameState, b: Building): boolean {
   if (b.repairing || b.hp >= b.maxHp || !isBuilt(b)) return false;
-  const c = repairCost(b);
+  const emergency = underStrike(s, b);
+  const c = repairCost(b, emergency);
   if (s.resources.materials < c) return false;
   s.resources.materials -= c;
   b.repairing = true;
-  b.emergency = underStrike(s, b);
+  b.emergency = emergency;
   if (b.workers === 0) assignJob(s, b); // repairs always need a crew
   if (b.emergency) log(s, `🚨 ${t('emergencyRepairLog')}: ${t('b.' + b.type)} (${t('s.' + b.sector)})`, 'bad');
   return true;
@@ -366,7 +368,7 @@ export function triggerManual(s: GameState, events: DisasterId[]) {
 
 /** The strike begins. Nobody runs for shelter on their own: taking cover is the player's order. */
 function beginImpact(s: GameState, events: DisasterId[], manual: boolean) {
-  if (!s.activeReport) s.activeReport = startReport(s, events, manual, warningLevel(s));
+  if (!s.activeReport) s.activeReport = startReport(s, events, manual, manual ? warningLevel(s) : s.wave.warnLevel);
   log(s, `${t('impactStart')}: ${events.map((e) => t('d.' + e)).join(' + ')}`, 'bad');
 }
 
@@ -389,8 +391,7 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
   const report = s.activeReport;
   const th = threat(s);
   const ratio = energy(s).ratio;
-  const warnKnown = s.manualImpact ? true : s.wave.revealedAt !== null;
-  const warn = warnKnown ? WARNING.mitigation[warningLevel(s)] : 0;
+  const warn = WARNING.mitigation[report?.warningLevel ?? 0];
   const eng1 = hasTech(s, 'eng_1') ? TECH_EFFECTS.eng1DamageReduction : 0;
   const hubs = Math.min(0.2, operational(s, 'engineering').length * IMPACT.engineeringReductionPerHub);
   const pulse = share * (events.length > 1 ? IMPACT.combinedEventFactor : 1);
@@ -401,7 +402,8 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
     const climate = def.climate && hasTech(s, 'pwr_2') ? TECH_EFFECTS.pwr2ClimateReduction : 0;
     const flood = e === 'flood';
     let evRaw = 0, evHit = 0; // this event's potential vs actual building damage (before warning)
-    const guard = flood ? sewerGuard(s) : 0;                       // sewers only help against floods
+    const sewers = flood ? sewerGuard(s) : undefined;
+    const averageGuard = sewers?.average ?? 0;
     const domes = (x: number, y: number) => (flood ? 0 : coverageAt(s, x, y, ratio)); // domes don't stop water
     const factorAt = (sector: SectorId) => {
       if (e === 'flood' && sector === 'center') return 0; // high ground
@@ -419,7 +421,7 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
       const pl = plotOf(b);
       const d0 = def.hpDamage * pulse * th * factor * (0.6 + Math.random() * 0.8);
       const dc = d0 * (1 - climate);
-      const d1 = dc * (1 - guard);
+      const d1 = dc * (1 - (sewers?.local(pl.region) ?? 0));
       const d2 = d1 * (1 - domes(pl.x, pl.y));
       const d3 = d2 * (1 - eng1);
       const d4 = d3 * (1 - hubs);
@@ -443,7 +445,7 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
     // Stability: a fixed shock, plus a part that follows the harm actually done to the city.
     // Whatever kept damage off the buildings (domes, sewers, climate tech, foundations, hubs) also
     // keeps people calm. With nothing to hit, the climate/sewer reductions apply directly.
-    const harm = evRaw > 0 ? evHit / evRaw : (1 - climate) * (1 - guard);
+    const harm = evRaw > 0 ? evHit / evRaw : (1 - climate) * (1 - averageGuard);
     const rawStab = def.stability * pulse * Math.sqrt(th); // morale shock grows slower than physical damage
     const fixed = IMPACT.stabilityFixedShare;
     const stab = rawStab * (fixed + (1 - fixed) * harm) * (1 - warn);
@@ -453,7 +455,7 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
     // Exposed stock (staffed warehouses protect half)
     if (def.materialLoss > 0) {
       const prot = operational(s, 'warehouse').length > 0 ? PRODUCTION.warehouseProtection : 0;
-      const k = def.materialLoss * pulse * Math.min(1.5, th) * (1 - warn) * (1 - guard);
+      const k = def.materialLoss * pulse * Math.min(1.5, th) * (1 - warn) * (1 - averageGuard);
       const vault = Math.min(s.resources.materials, BUNKER.vault); // the bunker's vault is always safe
       const exposed = s.resources.materials - vault;
       const lost = exposed * (1 - prot) * k;
@@ -474,7 +476,8 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
       const emergency = p.inside === 'work' && emergencyRepair(at);
       const exposure = !p.inside || emergency ? 'open' : 'building';
       const base = emergency ? INJURY.emergencyRisk : exposure === 'open' ? INJURY.openRisk : INJURY.buildingRisk;
-      const risk = base * pulse * severity * heavy * Math.sqrt(th) * factor * (1 - shield) * (1 - domes(p.x, p.y)) * (1 - guard);
+      const localGuard = sewers?.local(regionAt(p.x, p.y)?.id) ?? 0;
+      const risk = base * pulse * severity * heavy * Math.sqrt(th) * factor * (1 - shield) * (1 - domes(p.x, p.y)) * (1 - localGuard);
       if (Math.random() < risk) injure(s, p, exposure, severity * heavy, report);
     }
   }
@@ -525,7 +528,7 @@ export function collapse(s: GameState, everywhere = false) {
     const evs = everywhere ? ['earthquake' as DisasterId] : events.filter((e) => DISASTER_DEFS[e].sectors.includes(b.sector));
     const domed = coverageAt(s, pl.x, pl.y, ratio) > 0;
     if (evs.some((e) => e !== 'flood') && !domed) return true;
-    if (evs.includes('flood') && Math.random() >= guard) return true;
+    if (evs.includes('flood') && Math.random() >= guard.local(pl.region)) return true;
     return false;
   };
   const lostB = s.buildings.filter(falls);
@@ -611,11 +614,13 @@ function stepSim(s: GameState, dt: number) {
   w.phase = phaseAt(w.elapsedSec / w.durationSec);
 
   // Forecast reveal persists once the sensors have seen it.
-  w.warnLevel = Math.max(w.warnLevel, sensorLevel(s));
   const raw = sensorForecast(s);
-  if (raw.revealed && w.revealedAt === null && !w.impactTriggered) {
-    w.revealedAt = w.elapsedSec;
-    log(s, `${t('forecast')}: ${w.events.map((e) => t('d.' + e)).join(' + ')}`, 'info');
+  if (raw.revealed && !w.impactTriggered) {
+    w.warnLevel = Math.max(w.warnLevel, raw.lvl);
+    if (w.revealedAt === null) {
+      w.revealedAt = w.elapsedSec;
+      log(s, `${t('forecast')}: ${w.events.map((e) => t('d.' + e)).join(' + ')}`, 'info');
+    }
   }
   if (raw.risk) w.riskKnown = true;
 
@@ -724,7 +729,7 @@ function economy(s: GameState, dt: number) {
         trimCrew(s, b);
       }
     } else if (b.repairing && b.present > 0) {
-      const rate = instant ? b.maxHp : PRODUCTION.repairHpPerSec * speed * crewFactor(b.output);
+      const rate = instant ? b.maxHp : repairRate(b, speed);
       b.hp = Math.min(b.maxHp, b.hp + rate * dt);
       if (b.hp >= b.maxHp) {
         b.repairing = false;
@@ -735,13 +740,13 @@ function economy(s: GameState, dt: number) {
     }
   }
 
-  // Research needs a staffed station of the right kind.
+  // Research needs a working station of the right kind.
   if (s.activeResearch) {
     const def = TECHS[s.activeResearch.id];
     const stations = operational(s, def.station);
     if (stations.length > 0) {
       const time = instant ? 1 : def.time;
-      const staff = stations.reduce((a, st) => a + st.output, 0);
+      const staff = def.station === 'detection' ? stations.length * WARNING.researchOutput : stations.reduce((a, st) => a + st.output, 0);
       const rs = coopSpeed(s) * (0.7 + 0.1 * Math.min(4, staff)) * Math.max(0.3, ratio);
       s.activeResearch.progress += (dt / time) * rs;
       if (s.activeResearch.progress >= 1) {
