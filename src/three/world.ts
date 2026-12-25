@@ -21,7 +21,7 @@ import { lakeLevel, REGION_LEVEL, smooth } from '../ground';
 import { Region, regionRect } from '../regions';
 import { regionName } from '../sim';
 import { DisasterFX, glowSprite, glowTexture } from './fx';
-import { glow, LIGHT_OFF, makeCargo, makeDrone, makeModel, makeRubble, makeScaffold, Model, spinnersOf, PieceKind } from './models';
+import { DISH_TILT, glow, LIGHT_OFF, makeCargo, makeDrone, makeModel, makeRubble, makeScaffold, Model, spinnersOf, PieceKind } from './models';
 import { buildClouds, buildMountains, buildSky, buildTerrain, heightAt, OX, OZ, padHeight, toonGradient } from './terrain';
 import { loadScenery } from './scenery';
 import { Crowd } from './crowd';
@@ -573,7 +573,7 @@ export class World3D {
     this.syncDrones(s, dt, time);
     this.syncCargo(s, dt, time);
     this.syncCoverage(s, time);
-    this.syncBeams(s, time, fc.revealed && !s.wave.impactEnded);
+    this.syncBeams(s, fc.revealed && !s.wave.impactEnded);
     this.syncHolograms(s, time, fc.revealed && !s.wave.impactEnded ? fc.riskSectors : [], events);
     this.updateSmoke(dt);
     this.updateSteam(s, dt);
@@ -977,10 +977,9 @@ export class World3D {
     for (const [uid, m] of this.domes) if (!seen.has(uid)) { this.scene.remove(m); this.domes.delete(uid); }
   }
 
-  private syncBeams(s: GameState, time: number, alerting: boolean) {
+  private syncBeams(s: GameState, alerting: boolean) {
     this.beamMat.uniforms.opacity.value = alerting ? 0.55 : 0.22;
     const seen = new Set<string>();
-    let i = 0;
     for (const b of s.buildings) {
       if (b.type !== 'detection' || !isActive(b)) continue;
       const e = this.entries.get(b.uid);
@@ -988,18 +987,14 @@ export class World3D {
       seen.add(b.uid);
       let m = this.beams.get(b.uid);
       if (!m) {
-        const geo = new THREE.ConeGeometry(110, 1, 18, 1, true).translate(0, -0.5, 0).rotateX(-Math.PI / 2);
+        const geo = new THREE.ConeGeometry(110, 900, 18, 1, true).translate(0, -450, 0).rotateX(-Math.PI / 2);
         m = new THREE.Mesh(geo, this.beamMat);
         this.scene.add(m);
         this.beams.set(b.uid, m);
       }
-      const from = e.model.beamFrom.getWorldPosition(new THREE.Vector3());
-      const a = time * (alerting ? 0.7 : 0.25) + i * 2.3;
-      const to = new THREE.Vector3(Math.cos(a) * 900, 120 + Math.sin(a * 1.7) * 80, -500 + Math.sin(a) * 500);
-      m.position.copy(from);
-      m.lookAt(to);
-      m.scale.set(1, 1, from.distanceTo(to));
-      i++;
+      e.model.beamFrom.getWorldPosition(m.position);
+      e.model.beamFrom.getWorldQuaternion(m.quaternion);
+      m.rotateX(-DISH_TILT);
     }
     for (const [uid, m] of this.beams) if (!seen.has(uid)) { this.scene.remove(m); this.beams.delete(uid); }
   }

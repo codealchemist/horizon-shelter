@@ -1,7 +1,7 @@
 import type { Area } from '../src/render';
 import { ok } from './setup.ts';
 import { createServer } from 'vite';
-import { Object3D, PerspectiveCamera, Scene, ShaderMaterial } from 'three';
+import { Vector3, PerspectiveCamera, Scene, ShaderMaterial } from 'three';
 
 // Load the UI's raw SVG imports through Vite. Skip the DOM and WebGL constructors.
 const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
@@ -27,14 +27,15 @@ try {
   const holos = areas.map(area => ({ ...area, hover: { visible: false } }));
   const world = Object.assign(Object.create(World3D.prototype), { camera, canvas, holos });
   // Exercise the real beam scene updates without a WebGL renderer.
+  const { makeModel, setModelTemplate } = await server.ssrLoadModule('/src/three/models.ts');
   const station = newBuilding('sensor', 'detection', 'north_ridge', 0, 0);
   station.progress = 1;
   Object.assign(world, {
     scene: new Scene(), beams: new Map(), beamMat: new ShaderMaterial({ uniforms: { opacity: { value: 0 } } }),
-    entries: new Map([[station.uid, { model: { beamFrom: new Object3D() } }]]),
+    entries: new Map([[station.uid, { model: makeModel('detection') }]]),
   });
   const beamVisible = () => {
-    world.syncBeams({ buildings: [station] }, 0, false);
+    world.syncBeams({ buildings: [station] }, false);
     return world.scene.children.length === 1;
   };
   ok('unattended station projects its beam', beamVisible());
@@ -44,6 +45,31 @@ try {
   station.defect = false;
   station.present = 0;
   ok('beam returns after repair', beamVisible());
+
+  for (const kind of ['stand-in', 'GLB']) {
+    if (kind === 'GLB') {
+      const { readFileSync } = await import('node:fs');
+      const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+      const bytes = readFileSync(new URL('../public/models/detection.glb', import.meta.url));
+      const { scene } = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '');
+      const parts = JSON.parse(readFileSync(new URL('../public/models/detection.parts.json', import.meta.url), 'utf8'));
+      setModelTemplate('detection', scene.getObjectByName(parts.root)!, parts);
+      world.entries.get(station.uid).model = makeModel('detection');
+    }
+    const model = world.entries.get(station.uid).model;
+    model.group.position.set(50, 10, -30);
+    model.group.rotation.y = 0.8;
+    const head = model.spin[0];
+    for (const dt of [0, 0.1, 0, 4, 12]) {
+      head.obj.rotation[head.axis] += head.speed * dt;
+      world.syncBeams({ buildings: [station] }, dt > 0);
+      const beam = world.beams.get(station.uid);
+      const origin = head.obj.localToWorld(new Vector3(0, 14, 14));
+      const axis = new Vector3(0, Math.sin(0.5), Math.cos(0.5)).transformDirection(head.obj.matrixWorld);
+      ok(kind + ' beam follows dish at ' + head.obj.rotation.y,
+        beam.position.distanceTo(origin) < 1e-6 && beam.getWorldDirection(new Vector3()).dot(axis) > 0.999999);
+    }
+  }
 
   world.bindInput();
   const outlined = () => holos.filter(h => h.hover.visible);
