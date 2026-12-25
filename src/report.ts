@@ -22,7 +22,7 @@ export function startReport(s: GameState, events: DisasterId[], manual: boolean,
     else if (p.inside) people.inBuildings++;
     else if (!struck.has(sectorAt(p.x, p.y))) people.away++;
     else if (p.dest.kind === 'shelter' && !p.dest.uid) { people.open++; people.noShelter++; }
-    else if (p.dest.kind === 'loiter' || !p.dest.uid) people.open++;
+    else if (p.injured || p.dest.kind === 'loiter' || !p.dest.uid) people.open++;
     else people.moving++;
   }
   const r: Report = {

@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "model": "truck_depot",
+  "root": "building_truck_depot",
+  "values": {
+    "height": 27.0
+  },
+  "parts": [
+    {
+      "node": "antenna",
+      "spin": {
+        "axis": "y",
+        "speed": 1.4
+      }
+    },
+    {
+      "node": "light_1",
+      "light": "#ffd36b"
+    },
+    {
+      "node": "light_2",
+      "light": "#ffd36b"
+    },
+    {
+      "node": "light_3",
+      "light": "#ff4a3d"
+    }
+  ]
+}

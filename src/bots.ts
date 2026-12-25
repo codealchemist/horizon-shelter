@@ -1,6 +1,6 @@
-import { BATTERY, BUILDINGS, BuildingType, COOP, FACTORY, MOUNTAIN, SectorId, TECHS, TechId, WEAR } from './config';
+import { BATTERY, BUILDINGS, BuildingType, COOP, FACTORY, MOUNTAIN, SectorId, TECHS, TechId, TRUCKS, WEAR } from './config';
 import { t } from './i18n';
-import { assignJob, chargePlugs, coverageAt, defenseRadius, freeStations, sendForService, serviceCandidates, unassignJob, workerCap } from './people';
+import { assignJob, chargePlugs, coverageAt, defenseRadius, freeStations, sendForService, sendPickups, serviceCandidates, unassignJob, workerCap } from './people';
 import { build, canBuildInZone, claimLand, energy, forecast, repair, repairCost, setCover, startResearch, techAvailable, underStrike, wavesSurvived } from './sim';
 import {
   activeEvents, buildingAtPlot, GameState, idleWorkers, isBuilt, log, materialCap, Plot, plotBuildCost, plotOf, PLOTS,
@@ -22,6 +22,7 @@ const PREFERRED: Record<BuildingType, SectorId[]> = {
   drone_pad: ['lowlands', 'north_ridge', 'perimeter', 'center'],
   sewer: ['lowlands', 'perimeter', 'center', 'north_ridge'],
   robot_factory: ['center', 'north_ridge', 'perimeter', 'lowlands'],
+  truck_depot: ['center', 'north_ridge', 'perimeter', 'lowlands'],
 };
 
 const TECH_ORDER: TechId[] = ['det_1', 'eng_1', 'pwr_1', 'det_2', 'eng_2', 'pwr_2', 'det_3', 'eng_3'];
@@ -37,8 +38,9 @@ const PLOT_BONUS: Partial<Record<BuildingType, Plot['tags'][number]>> = { extrac
 
 function freePlot(s: GameState, type: BuildingType) {
   if (type === 'defense') return bestDefensePlot(s);
-  if (type === 'robot_factory') {
+  if (BUILDINGS[type].perZone) {
     for (const zone of [undefined, ...s.regions.map((r) => r.id)]) {
+      if (type === 'truck_depot' && s.buildings.filter((b) => plotOf(b).region === zone).length < TRUCKS.botMinBuildings) continue;
       for (const safe of [true, false]) {
         const p = PLOTS.find((pl) => pl.region === zone && usable(s, pl) && canBuildInZone(s, type, pl)
           && safe !== pl.tags.includes('rockfall'));
@@ -115,8 +117,8 @@ function tryBuild(s: GameState, bot: number, type: BuildingType, at?: Plot): boo
  * What a bot looks after. Allies split the work so they don't trip over each other:
  *   economy  — extractors, power, the drone pad, charging bays, warehouses, the robot factory (and their repairs)
  *   defense  — defense domes over unprotected buildings, sewers, all other repairs
- *   people   — staffing (charging and rescues run on their own)
- *   science  — research, detection, engineering, the repair facility
+ *   people   — staffing, helpers for damaged robots (charging and battery rescues run on their own)
+ *   science  — research, detection, engineering, the repair facility, truck depots
  */
 export type Task = 'economy' | 'defense' | 'people' | 'science';
 export const ALL_TASKS: Task[] = ['economy', 'defense', 'people', 'science'];
@@ -163,6 +165,9 @@ export function decide(s: GameState, bot: number, tasks: Task[] = ALL_TASKS): bo
     const r = bestRegion(s);
     if (r && claimLand(s, r.id)) return true;
   }
+
+  // Damaged robots can't walk: send a helper for one of them.
+  if (has('people') && sendPickups(s)) return true;
 
   // 1. Repairs: broken-down buildings first, then the most damaged (outside impact so it's not wasted).
   if ((has('defense') || has('economy')) && (!s.wave.impactTriggered || s.wave.impactEnded)) {
@@ -259,6 +264,7 @@ export function decide(s: GameState, bot: number, tasks: Task[] = ALL_TASKS): bo
     if (count(s, 'engineering') < 1) { if (go('engineering')) return true; } // all research happens there
     if (count(s, 'detection') < 1 && s.wave.number >= 2) { if (go('detection')) return true; }
     if (count(s, 'repair_shop') < 1 && s.wave.number >= 3) { if (go('repair_shop')) return true; }
+    if (standing(s, 'repair_shop').length && surplus >= 8) { if (go('truck_depot')) return true; }
   }
   if (has('economy') && !short) {
     if (s.resources.materials > materialCap(s) * 0.8 && count(s, 'warehouse') < 2) { if (go('warehouse')) return true; }

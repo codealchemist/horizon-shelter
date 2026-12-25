@@ -5,11 +5,12 @@
  * badges, power lines, coverage, risk, the selection and markers on people.
  */
 import { iconImage, IconName } from './icons';
-import { DisasterId, DRONES, HOME, inRect, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, WORLD } from './config';
+import { DisasterId, DRONES, HOME, inRect, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, TRUCKS, WORLD } from './config';
 import { PlotTag, regionRect } from './regions';
 import { t } from './i18n';
 import { activeEvents, energy, forecast } from './sim';
-import { coverageAt, defenseRadius, hasSignal, insideAt, repairStations, shelterCounts, workingCounts } from './people';
+import { bootProgress, coverageAt, defenseRadius, hasSignal, insideAt, repairQueue, repairStations, shelterCounts, workingCounts } from './people';
+import { trucksOf } from './trucks';
 import {
   Building, buildingAtPlot, emergencyRepair, flat, GameState, isActive, isBuilt, LAND, lacksCrew, lowBattery, Plot, plotAt, PLOTS, protection,
   sectorRects,
@@ -60,6 +61,7 @@ export class Renderer {
   people: ReadonlyMap<number, { x: number; z: number }> = new Map();
 
   private fxLevel = 0; // smoothed 0..1
+  private centred = false; // on a point picked in a panel, even near an area's edge, until the player pans/zooms
   private userMoved = false; // auto-fit on resize until the player pans/zooms
   private pointers = new Map<number, { x: number; y: number }>();
   private drag: { x: number; y: number; moved: boolean; pinch?: number } | null = null;
@@ -130,7 +132,7 @@ export class Renderer {
   }
 
   fit() {
-    this.userMoved = false;
+    this.userMoved = this.centred = false;
     const v = this.viewBox();
     if (v.W < 2) return;
     this.cam.zoom = this.fitZoom();
@@ -138,6 +140,15 @@ export class Renderer {
     // centre the area inside the free view box, not the whole canvas
     this.cam.x = r.x + r.w / 2 - ((v.left + v.right) / 2 - v.W / 2) / this.cam.zoom;
     this.cam.y = r.y + r.h / 2 - ((v.top + v.bottom) / 2 - v.H / 2) / this.cam.zoom;
+  }
+
+  /** Put a map point in the middle of the view, close up. */
+  centerOn(x: number, y: number) {
+    const v = this.viewBox();
+    this.userMoved = this.centred = true;
+    this.cam.zoom = Math.min(3, this.fitZoom() * 2);
+    this.cam.x = x - ((v.left + v.right) / 2 - v.W / 2) / this.cam.zoom;
+    this.cam.y = y - ((v.top + v.bottom) / 2 - v.H / 2) / this.cam.zoom;
   }
 
   /** Show only one area of the map (null = the whole map). */
@@ -152,7 +163,7 @@ export class Renderer {
 
   /** Keep the camera inside the current area: no zooming out past it, no panning away from it. */
   clampCam() {
-    if (!this.area) return;
+    if (!this.area || this.centred) return;
     const v = this.viewBox();
     if (v.W < 2) return;
     const r = areaRect(this.area);
@@ -174,6 +185,7 @@ export class Renderer {
     const px = sx ?? r.width / 2;
     const py = sy ?? r.height / 2;
     this.userMoved = true;
+    this.centred = false;
     const before = this.toWorld(px, py);
     this.cam.zoom = Math.max(0.2, Math.min(3, this.cam.zoom * f));
     const after = this.toWorld(px, py);
@@ -222,6 +234,7 @@ export class Renderer {
       if (!this.drag.moved && Math.hypot(dx, dy) < (e.pointerType === 'touch' ? 12 : 6)) return;
       this.drag.moved = true;
       this.userMoved = true;
+      this.centred = false;
       this.cam.x -= dx / this.cam.zoom;
       this.cam.y -= dy / this.cam.zoom;
       this.drag.x = e.clientX; this.drag.y = e.clientY;
@@ -447,6 +460,12 @@ export class Renderer {
       const d = this.people.get(p.id);
       if (!d) continue;
       const x = d.x + 5, y = d.z - 18;
+      const boot = bootProgress(p);
+      if (boot !== null) {
+        // restarting on its own: a ring that fills up
+        ctx.strokeStyle = '#7bd389'; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.arc(d.x, d.z, 16, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * boot); ctx.stroke();
+      }
       if (p.injured) mark('settings-exclamation', '#ff5d5d', x, y);
       else if (flat(p)) mark('battery-off', '#ffb347', x, y - Math.abs(Math.sin(time * 3 + p.id)) * 3);
       else if (p.carrying || p.returning) mark('battery-charging', '#c6f68d', x, y);
@@ -536,7 +555,9 @@ export class Renderer {
       }
       const work = workingCounts(b);
       if (work.max > 0) stack.push(['pick', `${work.working}/${work.max}`, '#8fcdf0']);
-      if (b.type === 'repair_shop' && isBuilt(b)) stack.push(['tool', `${insideAt(s, b.uid, 'repair')}/${repairStations(b)}`, '#f4f4f4']);
+      if (b.type === 'truck_depot' && isBuilt(b)) stack.push(['truck', `${trucksOf(s, b).length}/${TRUCKS.perDepot}`, '#f28482']);
+      const queued = repairQueue(s, b).length;
+      if (b.type === 'repair_shop' && isBuilt(b)) stack.push(['tool', `${insideAt(s, b.uid, 'repair')}/${repairStations(b)}${queued ? ` +${queued}` : ''}`, '#f4f4f4']);
       if (b.spares > 0 || b.charging.length > 0) stack.push(['battery-charging', `${b.spares}${b.charging.length ? ` +${b.charging.length}` : ''}`, '#c6f68d']);
       // The stack starts at the plot's bottom edge (the domes' badge one step above), and moves up where the area ends too soon
       const area = plotArea(p);

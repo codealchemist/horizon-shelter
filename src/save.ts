@@ -33,6 +33,7 @@ export function fromSaveFile(data: unknown): GameState {
     defects: { ...base.defects, ...(st.defects ?? {}) },
     people: st.people ?? base.people,
     buildings: st.buildings ?? base.buildings,
+    trucks: st.trucks ?? [],
     reports: st.reports ?? [],
     log: st.log ?? [],
   };
@@ -41,6 +42,10 @@ export function fromSaveFile(data: unknown): GameState {
     p.cargo ??= null;
     p.damage ??= p.injured ? 1 : 0; // older saves only knew working or damaged
     p.toughness ??= rollToughness();
+    p.pickup ??= null;
+    p.hauling ??= false;
+    p.queuedAt ??= 0;
+    p.shortFor ??= p.injuredFor;
     p.noSignal ??= null;
   }
   if ((f.version ?? 0) < 7) {

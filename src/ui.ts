@@ -2,7 +2,7 @@ import { BuildingType, DISASTER_DEFS, DisasterId, PHASES, SECTOR_RECTS, SectorId
 import { getLang, Lang, setLang, t } from './i18n';
 import { ic, iconize } from './icons';
 import { Install } from './install';
-import { cancelRobotOrder, restartWorker, shelterHere, assignJob, backToWork, canCancelCharge, canSetUntilFlat, orderCharge, orderSpare, releasePerson, sendForService, serviceWorn, setUntilFlat, shelterCounts, unassignJob } from './people';
+import { cancelRobotOrder, restartWorker, shelterHere, assignJob, backToWork, leaveQueue, needPickup, pickupHelpers, sendPickup, canCancelCharge, canSetUntilFlat, orderCharge, orderSpare, releasePerson, sendForService, serviceWorn, setUntilFlat, shelterCounts, unassignJob } from './people';
 import { Area, areaKey, AREAS, areaRect, inRect, Renderer } from './render';
 import { regionRect } from './regions';
 import { shareReport } from './report';
@@ -21,7 +21,7 @@ import { populationHtml } from './ui/panels/population';
 import { stabilityHtml } from './ui/panels/stability';
 import { waveHtml } from './ui/panels/wave';
 import { reportHtml } from './ui/report';
-import { buildPanel, camLabel, devLive, devPanel, graphicsPanel, logPanel, reportsPanel, researchPanel, signalNote } from './ui/side';
+import { buildPanel, camLabel, devLive, devPanel, graphicsPanel, logPanel, pickupPanel, reportsPanel, researchPanel, signalNote } from './ui/side';
 
 type Tab = 'build' | 'research' | 'reports' | 'log' | 'graphics' | 'dev';
 /** The Dev tab exists only in the dev build (`npm run dev`). */
@@ -71,6 +71,8 @@ export class UI {
   /** Build panel: build the next building reinforced; the offered region picked in the claim list (it glows on the minimap). */
   reinforced = false;
   offer: string | null = null;
+  /** The Build tab lists the damaged robots that need pickup (opened from the header's alert). */
+  pickups = false;
   private last: Record<string, string> = {};
   private els: Record<string, HTMLElement> = {};
 
@@ -102,6 +104,7 @@ export class UI {
       renderer.selectedPerson = null;
       renderer.selected = plot ? { sector: plot.sector, slot: plot.slotIndex } : null;
       this.offer = null;
+      this.pickups = false;
       if (plot) { this.setTab('build'); this.drawer(true); }
     };
     const drawerBtn = document.getElementById('drawer-btn')!;
@@ -137,6 +140,7 @@ export class UI {
   openOffer(id: string | null) {
     if (this.modal) return;
     this.offer = id;
+    this.pickups = false;
     this.renderer.selected = null;
     this.renderer.selectedPerson = null;
     this.setTab('build');
@@ -150,6 +154,26 @@ export class UI {
     this.renderer.setArea(a);
     requestAnimationFrame(() => this.renderer.fit()); // after the layout settles
     this.last.viewbar = '';
+  }
+
+  /** The map area a point is in, or the nearest one. */
+  private areaAt(x: number, y: number): Area {
+    const areas: Area[] = [...AREAS, ...this.getState().regions.map((r) => ({ sector: r.climate, wing: -1, region: r.id }))];
+    const off = (a: Area) => {
+      const r = areaRect(a);
+      return Math.hypot(Math.max(r.x - x, 0, x - r.x - r.w), Math.max(r.y - y, 0, y - r.y - r.h));
+    };
+    return areas.reduce((best, a) => (off(a) < off(best) ? a : best));
+  }
+
+  /** Centre the map on a robot, ringed, leaving the pickup list open. */
+  private focusRobot(id: number) {
+    const p = this.getState().people.find((q) => q.id === id);
+    if (!p) return;
+    this.openArea(this.areaAt(p.x, p.y));
+    this.renderer.selectedPerson = id;
+    requestAnimationFrame(() => this.renderer.centerOn(p.x, p.y)); // after openArea's own framing
+    this.drawer(false);
   }
 
   /** Overview: [Overview][Map]. Map: [🌍] followed by one chip per area (⚠ when it's threatened). */
@@ -374,8 +398,21 @@ export class UI {
       case 'deselect': this.renderer.selected = null; break;
       // one robot: select (from a building's list or the robots list), deselect, take off its job
       // a robot picked from a building's list keeps the building selected: closing the robot goes back to it
-      case 'person': this.renderer.selectedPerson = +arg; this.closeModal(); this.setTab('build'); this.drawer(true); break;
+      case 'person': this.pickups = false; this.renderer.selectedPerson = +arg; this.closeModal(); this.setTab('build'); this.drawer(true); break;
       case 'pdeselect': this.renderer.selectedPerson = null; break;
+      case 'pickups':
+        this.closeModal();
+        this.pickups = true; this.renderer.selected = null; this.renderer.selectedPerson = null;
+        this.setTab('build'); this.drawer(true);
+        break;
+      case 'pickclose': this.pickups = false; this.renderer.selectedPerson = null; break;
+      case 'pfocus': this.focusRobot(+arg); break;
+      case 'psend': case 'psendidle': {
+        const p = s.people.find((q) => q.id === +arg);
+        if (p) { const h = pickupHelpers(s, p); sendPickup(s, p, act === 'psend' ? h.closest : h.idle); }
+        break;
+      }
+      case 'pqueue': { const p = s.people.find((q) => q.id === +arg); if (p) leaveQueue(p); break; }
       case 'pick': {
         const b = s.buildings.find((x) => x.uid === arg);
         if (!b) break;
@@ -589,7 +626,8 @@ export class UI {
       if (pre) pre.textContent = JSON.stringify(snapshot(s), null, 2);
       return;
     }
-    const html = this.tab === 'build' ? buildPanel(s, this.renderer.selected, this.theme, this.renderer.selectedPerson, { reinforced: this.reinforced, offer: this.offer })
+    const html = this.tab === 'build' && this.pickups ? pickupPanel(s, this.renderer.selectedPerson)
+      : this.tab === 'build' ? buildPanel(s, this.renderer.selected, this.theme, this.renderer.selectedPerson, { reinforced: this.reinforced, offer: this.offer })
       : this.tab === 'research' ? researchPanel(s)
       : this.tab === 'reports' ? reportsPanel(s)
       : logPanel(s);
@@ -606,6 +644,7 @@ export class UI {
     const low = s.people.filter((p) => lowBattery(p)).length;
     const dead = s.people.filter(flat).length;
     const shelter = shelterCounts(s);
+    const waiting = needPickup(s).length;
     this.set('hud', `
       <button class="hblock wave" data-act="info:wave"><b>${t('wave')} ${w.number}</b> <span class="phase ph-${w.phase}">${t('phase.' + w.phase)}</span>
         <span class="clock">${fmt(w.elapsedSec)} / ${fmt(w.durationSec)}</span>
@@ -615,6 +654,7 @@ export class UI {
       <button class="hblock ${en.ratio < 1 ? 'bad' : ''}" data-act="info:energy" title="${t('energy')}">⚡ <b>${r0(en.generated)}</b>/${r0(en.consumed)}</button>
       <button class="hblock" data-act="info:population" title="${t('population')}">🤖 <b>${idleWorkers(s)}</b> ${t('idleWorkers')} · ${s.people.length} · 🛏 ${shelter.sheltered}/${shelter.places}${shelter.incoming ? ` +${shelter.incoming}` : ''}${injured ? ` <span class="bad">✚${injured}</span>` : ''}${dead ? ` <span class="bad">🪫${dead}</span>` : low ? ` <span class="warn">🔋${low}</span>` : ''}</button>
       <button class="hblock ${stabCls}" data-act="info:stability" title="${t('stability')}">🛡 <b>${r0(s.resources.stability)}%</b></button>
+      ${waiting ? `<button class="hblock pick-alert" data-act="pickups">✚ ${waiting === 1 ? t('pick.alert1') : t('pick.alert').replace('{n}', String(waiting))}</button>` : ''}
       ${s.claims > 0 ? `<button class="hblock land-chip" data-act="land:" title="${t('land.claimTitle')}">🧭 <b>${s.claims}</b> ${t(s.claims === 1 ? 'land.chip1' : 'land.chip')}</button>` : ''}
       ${goalChip(s)}
       <button class="cover-btn ${s.cover ? 'on' : activeEvents(s).length ? 'urgent' : ''}" data-act="cover" title="${t('coverAreas')}: ${[...coverSectors(s)].map((x) => t('s.' + x)).join(', ')}">${s.cover ? `⛏ ${t('backToWorkBtn')}` : `🛡 ${t('takeCover')}`}</button>`);

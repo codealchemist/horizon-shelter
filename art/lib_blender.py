@@ -321,6 +321,16 @@ def spin(name, parent, location, axis, speed):
     return Part(name), dict(parent=parent, location=location)
 
 
+def solar(part, w, d, m, cols=3, rows=2):
+    """A solar panel w x d with a metal frame and cell lines, lying flat with its bottom centre at the matrix m."""
+    part.add(cube, "metal_light", m @ B(w, 0.7, d))
+    part.add(cube, "container_blue", m @ B(w - 1, 0.3, d - 1, 0, 0.7, 0))
+    for k in range(1, cols):
+        part.add(cube, "metal_light", m @ B(0.35, 0.2, d - 1, -w / 2 + k * w / cols, 1, 0))
+    for k in range(1, rows):
+        part.add(cube, "metal_light", m @ B(w - 1, 0.2, 0.35, 0, 1, -d / 2 + k * d / rows))
+
+
 # ── Lattice tower ───────────────────────────────────────────────────────────
 def lattice(part, h, rb, rt, mat, x=0, y=0, z=0, levels=4, leg=2.2, brace=0.9):
     """Four-legged open tower (frustum), with rings and X bracing on every side."""

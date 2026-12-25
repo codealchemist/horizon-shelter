@@ -11,8 +11,9 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { BuildingType, DISASTER_DEFS, DisasterId, HOME, inRect, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, WORLD } from '../config';
 import { droneTargets } from '../bots';
 import { t } from '../i18n';
-import { defenseRadius, hasSignal } from '../people';
+import { bootProgress, carrierOf, defenseRadius, hasSignal, truckFor } from '../people';
 import { activeEvents, forecast } from '../sim';
+import { isParked } from '../trucks';
 import {
   Building, emergencyRepair, GameState, hpFrac, isActive, isBuilt, sewerGuard, personColor, dronePose, flat, plotOf, sectorAt, struckSectors,
   landBounds, LAND,
@@ -21,7 +22,7 @@ import { lakeLevel, REGION_LEVEL, smooth } from '../ground';
 import { Region, regionRect } from '../regions';
 import { regionName } from '../sim';
 import { DisasterFX, glowSprite, glowTexture } from './fx';
-import { DISH_TILT, glow, LIGHT_OFF, makeCargo, makeDrone, makeModel, makeRubble, makeScaffold, Model, spinnersOf, PieceKind } from './models';
+import { DISH_TILT, glow, LIGHT_OFF, makeCargo, makeDrone, makeModel, makeRubble, makeScaffold, makeTruck, Model, spinnersOf, PieceKind } from './models';
 import { buildClouds, buildMountains, buildSky, buildTerrain, heightAt, OX, OZ, padHeight, toonGradient } from './terrain';
 import { loadScenery } from './scenery';
 import { Crowd } from './crowd';
@@ -41,6 +42,13 @@ const MAX_PEOPLE = 220;
 const MODEL_SCALE = 1.3;
 /** People are exaggerated so you can still tell who is outside from far away. */
 const PERSON_SCALE = 1.8;
+/** How high a helper holds the damaged robot it carries, and how far a damaged one tips over. */
+const CARRY_HEIGHT = 30;
+const FALLEN = Math.PI / 2.4;
+/** Where a damaged robot lies on a truck: this far behind the truck's middle (its feet), and this high, on the bed. */
+const BED = { back: 25, height: 14 };
+/** Parked trucks stand on the depot's slab, this far above the ground around it. */
+const SLAB = 4;
 /** Walk cycle radians per world unit walked: one step about every 12 units. */
 const WALK_CYCLE = 0.26;
 const PAD_GEO = new THREE.CylinderGeometry(PLOT_SIZE * 0.47, PLOT_SIZE * 0.5, 6, 8);
@@ -122,6 +130,8 @@ export class World3D {
   private rings: THREE.InstancedMesh;
   private disp = new Map<number, THREE.Vector3>();
   private drones: THREE.Group[] = [];
+  /** Trucks by id: the model, and its heading (radians, 0 = nose toward +X). */
+  private trucks = new Map<number, { g: THREE.Group; heading: number }>();
   private domes = new Map<string, THREE.Mesh>();
   private domeMat: THREE.ShaderMaterial;
   private beams = new Map<string, THREE.Mesh>();
@@ -586,6 +596,7 @@ export class World3D {
     this.alertLevel += (alert - this.alertLevel) * Math.min(1, dt * 0.8);
 
     this.syncBuildings(s, dt, time);
+    this.syncTrucks(s, dt); // before the robots: some lie on a truck
     this.syncPeople(s, dt, time, events);
     this.syncNoSignal(s);
     this.syncPadCrates(s);
@@ -710,7 +721,7 @@ export class World3D {
     const fog = this.scene.fog as THREE.FogExp2;
     const density = fog.density;
     fog.density = 0; // haze is for looking across the city; from straight above it only greys the ground
-    const hide = [this.sky.mesh, this.clouds, this.noSignal, ...this.beams.values(), ...this.domes.values(), ...(this.showWorkers ? [] : [this.people.group, this.rings, ...this.drones])];
+    const hide = [this.sky.mesh, this.clouds, this.noSignal, ...this.beams.values(), ...this.domes.values(), ...(this.showWorkers ? [] : [this.people.group, this.rings, ...this.drones, ...[...this.trucks.values()].map((tr) => tr.g)])];
     for (const o of hide) o.visible = false;
     this.render(c);
     for (const o of hide) o.visible = true;
@@ -748,8 +759,8 @@ export class World3D {
   }
 
   /**
-   * A Blender cargo drone, ally drone, scaffold or rubble model just loaded: replace the ones already in the scene
-   * (the cargo drone is made again on its next flight).
+   * A Blender cargo drone, ally drone, truck, scaffold or rubble model just loaded: replace the ones already in the
+   * scene (the cargo drone and trucks are made again when next drawn).
    */
   private swapPieces(kind: PieceKind) {
     if (kind === 'scaffold') {
@@ -770,6 +781,7 @@ export class World3D {
       }
     }
     if (kind === 'cargo' && this.cargo) { this.scene.remove(this.cargo); this.cargo = null; }
+    if (kind === 'truck') this.clearTrucks();
     if (kind === 'drone') {
       this.drones = this.drones.map((d, i) => {
         const n = makeDrone(DRONE_COLORS[i % DRONE_COLORS.length]);
@@ -919,9 +931,15 @@ export class World3D {
       let d = this.disp.get(p.id);
       if (!d) { d = new THREE.Vector3(tx, 0, ty); this.disp.set(p.id, d); }
       const k = Math.min(1, dt * 6);
+      // carried: held over the robot carrying it, or lying on a truck's bed
+      const carrier = p.injured && p.dest.kind === 'carried' ? carrierOf(s, p) : undefined;
+      const truck = p.dest.kind === 'carried' && !carrier ? this.trucks.get(truckFor(s, p)?.id ?? 0) : undefined;
+      const at = carrier && this.disp.get(carrier.id);
+      if (at) d.copy(at);
+      if (truck) d.set(truck.g.position.x + OX - Math.cos(truck.heading) * BED.back, 0, truck.g.position.z + OZ + Math.sin(truck.heading) * BED.back);
       const mx = (tx - d.x) * k, mz = (ty - d.z) * k;
-      d.x += mx; d.z += mz;
-      const h = heightAt(d.x, d.z);
+      if (!at && !truck) { d.x += mx; d.z += mz; }
+      const h = truck ? truck.g.position.y + BED.height : heightAt(d.x, d.z) + (at ? CARRY_HEIGHT : 0);
       // face the way they walk; the legs swing with the distance covered
       let g = this.gait.get(p.id);
       if (!g) { g = { heading: (p.id * 2.4) % (Math.PI * 2), phase: p.id }; this.gait.set(p.id, g); }
@@ -932,15 +950,19 @@ export class World3D {
         g.heading += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 10);
         g.phase += moved * WALK_CYCLE;
       }
+      if (carrier) g.heading = this.gait.get(carrier.id)?.heading ?? g.heading;
+      if (truck) g.heading = truck.heading + Math.PI / 2;
       const stride = walking ? Math.sin(g.phase) : 0;
       const bob = walking ? Math.abs(Math.cos(g.phase)) * 0.9 : 0;
       this.dummy.position.set(d.x - OX, h + bob, d.z - OZ);
-      // damaged: tipped over; flat battery: slumped forward where it stopped
-      this.dummy.rotation.set(p.injured ? Math.PI / 2.4 : flat(p) ? 0.45 : walking ? 0.08 : 0, g.heading, 0);
+      // damaged: tipped over (it shakes itself upright while restarting); flat battery: slumped forward where it stopped
+      const boot = bootProgress(p);
+      const tilt = carrier || truck ? Math.PI / 2 : boot === null ? FALLEN : FALLEN * (1 - smooth(0.2, 1, boot)) + Math.sin(time * 22) * 0.06 * (1 - boot);
+      this.dummy.rotation.set(p.injured ? tilt : flat(p) ? 0.45 : walking ? 0.08 : 0, g.heading, 0);
       this.dummy.scale.setScalar(PERSON_SCALE);
       this.dummy.updateMatrix();
       col.set(personColor(p));
-      this.people.add(this.dummy.matrix, col, p.id, stride, !flat(p) && !p.injured, !!p.cargo);
+      this.people.add(this.dummy.matrix, col, p.id, stride, boot !== null ? Math.sin(time * 14) > 0 : !flat(p) && !p.injured, !!p.cargo);
       i++;
       const work = p.inside === 'work' && p.at ? s.buildings.find((x) => x.uid === p.at) : undefined;
       if ((!p.inside || emergencyRepair(work)) && danger.has(sectorAt(d.x, d.z))) {
@@ -956,6 +978,38 @@ export class World3D {
     this.people.end();
     this.rings.count = r;
     this.rings.instanceMatrix.needsUpdate = true;
+  }
+
+  private clearTrucks() {
+    for (const tr of this.trucks.values()) this.scene.remove(tr.g);
+    this.trucks.clear();
+  }
+
+  /** The depots' trucks: they turn into the way they drive, their wheels roll, and parked ones face the front. */
+  private syncTrucks(s: GameState, dt: number) {
+    if (this.trucks.size > s.trucks.length) this.clearTrucks(); // another game was loaded
+    for (const tr of s.trucks) {
+      let e = this.trucks.get(tr.id);
+      if (!e) {
+        e = { g: makeTruck(), heading: -Math.PI / 2 };
+        e.g.scale.setScalar(MODEL_SCALE);
+        e.g.position.set(tr.x - OX, heightAt(tr.x, tr.y), tr.y - OZ);
+        this.scene.add(e.g);
+        this.trucks.set(tr.id, e);
+      }
+      const pos = e.g.position, k = Math.min(1, dt * 6);
+      const mx = (tr.x - OX - pos.x) * k, mz = (tr.y - OZ - pos.z) * k;
+      const parked = isParked(s, tr);
+      pos.x += mx; pos.z += mz;
+      pos.y += (heightAt(pos.x + OX, pos.z + OZ) + (parked ? SLAB : 0) - pos.y) * k;
+      const rolling = dt > 0 && Math.hypot(mx, mz) / dt > 4;
+      if (rolling || parked) {
+        const turn = (rolling ? Math.atan2(-mz, mx) : -Math.PI / 2) - e.heading;
+        e.heading += Math.atan2(Math.sin(turn), Math.cos(turn)) * k;
+      }
+      if (rolling) for (const sp of spinnersOf(e.g)) sp.obj.rotation[sp.axis] += sp.speed * dt;
+      e.g.rotation.y = e.heading;
+    }
   }
 
   private cargo: THREE.Group | null = null;

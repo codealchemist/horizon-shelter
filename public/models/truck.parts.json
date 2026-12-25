@@ -1,0 +1,50 @@
+{
+  "format": 1,
+  "model": "truck",
+  "root": "building_truck",
+  "values": {
+    "height": 17.0
+  },
+  "parts": [
+    {
+      "node": "light_1",
+      "light": "#ffffff"
+    },
+    {
+      "node": "light_2",
+      "light": "#ffffff"
+    },
+    {
+      "node": "light_3",
+      "light": "#ffb347"
+    },
+    {
+      "node": "wheel_0",
+      "spin": {
+        "axis": "z",
+        "speed": -25.0
+      }
+    },
+    {
+      "node": "wheel_1",
+      "spin": {
+        "axis": "z",
+        "speed": -25.0
+      }
+    },
+    {
+      "node": "wheel_2",
+      "spin": {
+        "axis": "z",
+        "speed": -25.0
+      }
+    },
+    {
+      "node": "wheel_3",
+      "spin": {
+        "axis": "z",
+        "speed": -25.0
+      }
+    }
+  ]
+}

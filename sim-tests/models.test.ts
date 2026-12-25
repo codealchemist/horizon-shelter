@@ -60,7 +60,7 @@ function glbJson(file: URL) {
 
 // the values each model needs (the loaders ask for the same: buildingModels.ts, crowd.ts)
 const REQUIRED: Record<string, ('height' | 'tier' | 'hip' | 'leg_x')[]> = {
-  ...Object.fromEntries(BUILDING_TYPES.map((t) => [t, ['height']])), scaffold: ['tier'], robot: ['hip', 'leg_x'], cargo: [], drone: [], rubble: [],
+  ...Object.fromEntries(BUILDING_TYPES.map((t) => [t, ['height']])), scaffold: ['tier'], robot: ['hip', 'leg_x'], cargo: [], drone: [], truck: [], rubble: [],
 };
 const NO_SIDECAR = ['scenery'];  // the scenery kit has no roles: its props are found by name (scenery.ts)
 
@@ -100,6 +100,7 @@ ok('every sidecar has its model', readdirSync(MODELS).filter((f) => f.endsWith('
 const side = (m: string) => parseModelParts(JSON.parse(readFileSync(new URL(`${m}.parts.json`, MODELS), 'utf8')), m).parts!;
 ok('the detection tower has a scan beam start and a turning head', side('detection').parts.some((e) => e.beam) && side('detection').parts.some((e) => e.spin));
 ok('cargo drone rotors turn', side('cargo').parts.filter((e) => e.spin).length === 6);
+ok('truck wheels turn', side('truck').parts.filter((e) => e.spin).length === 4);
 ok('the Main Shelter has lights and a radar', side('main_shelter').parts.filter((e) => e.light).length >= 5 && side('main_shelter').parts.some((e) => e.spin));
 
 // Sculta sidecars (art/sculta/models/<name>.parts.json) follow the same format

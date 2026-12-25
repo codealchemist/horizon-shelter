@@ -1,6 +1,6 @@
 # Every building except the Main Shelter (art/main_shelter.py), modelled in Blender; writes export/<type>.glb.
 # Run with art/run_in_blender.py (it puts lib_blender.py in front); pass a type to build only that one:
-#   python3 -I art/run_in_blender.py art/buildings.py                 all eleven
+#   python3 -I art/run_in_blender.py art/buildings.py                 all twelve
 #   python3 -I art/run_in_blender.py art/buildings.py repair_shop     one
 #
 # Each one ports its code-built model in src/three/models.ts: same footprint (~90 units, front toward +z in
@@ -487,6 +487,50 @@ def robot_factory():
     return root
 
 
+# ── Truck depot: a two-bay garage under solar panels, a parking apron and a mast that receives the signals ─
+def truck_depot():
+    root = new_root("truck_depot", 27)
+    b = Part("truck_depot_body")
+    pad(b, 88, 74)
+    b.add(cube, "concrete", B(58, 19, 30, -12, 3, -18), bevel=0.5, post=seams(0.5, 0.2, 30))
+    b.add(cube, "metal", B(61, 1.6, 33, -12, 22, -18), bevel=0.3)                # flat roof
+    for x in (-27, 3):                                                           # two bays, doors rolled up
+        b.add(cube, "dark", B(22, 14, 0.8, x, 3, -2.8))
+        for k in range(3):
+            b.add(cube, "metal_light", B(22.4, 0.9, 1.2, x, 13 + k * 1.4, -2.6))
+        b.add(cube, "yellow", B(24.4, 1.2, 1.4, x, 17.2, -2.6))
+        for xx in (x - 11.8, x + 11.8):
+            b.add(cube, "yellow", B(1.2, 14.2, 1.4, xx, 3, -2.6))
+        b.add(cube, "asphalt", B(21, 0.3, 34, x, 3, 16))                         # parking lane, with its edge lines
+        for xx in (x - 10.8, x + 10.8):
+            b.add(cube, "white", B(0.8, 0.4, 34, xx, 3, 16))
+    for x in (-31, -12, 7):                                                      # solar panels on the roof, facing front
+        solar(b, 17, 24, at(x, 27, -18) @ Rx(0.22), cols=3, rows=4)
+        for z in (-27, -9):
+            b.add(cube, "metal", B(1, 5.6 if z < -18 else 2, 1, x, 23.6, z))
+    # radio mast for the emergency signals
+    b.add(cube, "concrete_dark", B(12, 2, 12, 32, 3, -24), bevel=0.3)
+    lattice(b, 32, 4.4, 1.6, "red", 32, 5, -24, levels=4, leg=1.0, brace=0.5)
+    b.add(cube, "metal", B(4, 1, 4, 32, 37, -24))
+    # service corner: work bench, tyres, a tow hook on a small crane
+    for k in range(3):
+        b.add(torus(3.4, 1.3, 12, 5), "dark", at(36, 4.2 + k * 2.3, 6))
+    b.add(cube, "container_red", B(9, 6, 6, 34, 3, -8), bevel=0.4)
+    b.add(cube, "yellow", B(2.4, 16, 2.4, 34, 3, 26))
+    b.add(cube, "yellow", B(14, 1.8, 1.8, 28, 18, 26))
+    b.add(cyl(0.3, 0.3, 6, 6), "metal", at(22, 12, 26))
+    b.add(cube, "dark", B(2, 2, 1.4, 22, 10.4, 26))
+    b.build(root)
+    for x in (-27, 3):
+        light(root, WARM, cube, B(18, 1, 0.6, x, 18.8, -2.4))
+    light(root, RED_LIGHT, cube, B(2, 1.6, 2, 32, 40.4, -24))
+    p, kw = spin("antenna", root, V3(32, 38, -24), "y", 1.4)
+    p.add(cyl(0.7, 0.7, 2.4, 8), "metal", Matrix())
+    p.add(cube, "white", B(12, 2.6, 1, 0, 0.4, 1))
+    p.build(**kw)
+    return root
+
+
 # ── Sewer: pump house, pipes, culvert ───────────────────────────────────────
 def sewer():
     root = new_root("sewer", 28)
@@ -530,7 +574,7 @@ def sewer():
 
 BUILDERS = dict(extractor=extractor, generator=generator, warehouse=warehouse, engineering=engineering,
                 defense=defense, detection=detection, charging_bay=charging_bay, repair_shop=repair_shop,
-                drone_pad=drone_pad, sewer=sewer, robot_factory=robot_factory)
+                drone_pad=drone_pad, sewer=sewer, robot_factory=robot_factory, truck_depot=truck_depot)
 
 report = []
 for type_ in ([ARG] if ARG else list(BUILDERS)):

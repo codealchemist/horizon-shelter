@@ -124,6 +124,17 @@ function city(events: any[] = ['lightning_storm']) {
   ok('a robot without signal is not offered for repairs', !ppl.repairCandidates(s, hit, true).includes(p));
   ok('another robot can be sent', rolled(0.5, () => ppl.assignJob(s, hit, true)) && hit.workers === 1);
 }
+// 4b2. So can an order to fetch a damaged robot
+{
+  const { s, hit, p, crew } = city();
+  const victim = crew(hit)[1];
+  victim.injured = true;
+  rolled(0, () => ppl.sendPickup(s, victim, p));
+  ok('a pickup order can be lost: nobody goes', p.pickup === null && !ppl.hasSignal(s, p));
+  ok('a robot without signal is not offered as a helper', ppl.pickupHelpers(s, victim).closest !== p && !rolled(0.5, () => ppl.sendPickup(s, victim, p)));
+  p.noSignal = null;
+  ok('it goes when the order arrives', rolled(0.5, () => ppl.sendPickup(s, victim, p)) && p.pickup === victim.id);
+}
 // 4c. A robot repairing during cover that misses the all clear works on, and its exception ends with the signal back
 {
   const { s, hit, p } = city();

@@ -349,15 +349,31 @@ function robotFactory(): Model {
   return m;
 }
 
-/** Other models made in Blender, once loaded: the cargo drone and ally drones (art/vehicles.py), scaffolding and rubble (art/site.py). */
-export type PieceKind = 'cargo' | 'drone' | 'scaffold' | 'rubble';
-export const PIECE_KINDS: PieceKind[] = ['cargo', 'drone', 'scaffold', 'rubble'];
+/** Truck depot (stand-in): a two-bay garage with solar panels on its roof, parking lanes and a radio mast. */
+function truckDepot(): Model {
+  const m = base();
+  const g = m.group;
+  g.add(box(88, 3, 74, toon(PAL.concreteDark)));
+  g.add(box(58, 19, 30, toon(PAL.concrete), -12, 3, -18));
+  for (const x of [-27, 3]) {
+    g.add(box(22, 14, 1, toon(PAL.dark), x, 3, -2.8));
+    light(m, box(18, 1, 0.6, glow(WARM), x, 18.8, -2.4), WARM);
+  }
+  for (const x of [-31, -12, 7]) g.add(box(17, 1, 24, toon(PAL.containerBlue), x, 24, -18));
+  g.add(box(2, 36, 2, toon(PAL.red), 32, 3, -24));
+  m.height = 27;
+  return m;
+}
+
+/** Other models made in Blender, once loaded: the cargo drone, ally drones and trucks (art/vehicles.py), scaffolding and rubble (art/site.py). */
+export type PieceKind = 'cargo' | 'drone' | 'truck' | 'scaffold' | 'rubble';
+export const PIECE_KINDS: PieceKind[] = ['cargo', 'drone', 'truck', 'scaffold', 'rubble'];
 /** A loaded model with its parts sidecar (modelParts.ts), which says which nodes glow, turn or start the scan beam. */
 interface Template { root: THREE.Object3D; parts: ModelParts }
 const pieceTemplates = new Map<PieceKind, Template>();
 export function setPieceTemplate(kind: PieceKind, root: THREE.Object3D, parts: ModelParts) { pieceTemplates.set(kind, { root, parts }); }
 
-/** Spinning parts of a vehicle (propellers, rotors), kept in the group's userData by makeCargo / makeDrone. */
+/** Spinning parts of a vehicle (rotors, wheels), kept in the group's userData by makeCargo / makeDrone / makeTruck. */
 export type Spinner = Model['spin'][number];
 export const spinnersOf = (g: THREE.Object3D): Spinner[] => (g.userData.spinners as Spinner[] | undefined) ?? [];
 
@@ -392,6 +408,17 @@ export function makeCargo(): THREE.Group {
   return g;
 }
 
+/** A depot's solar truck, nose along +X (code-built stand-in: a cab, an open bed and a panel on the roof). */
+export function makeTruck(): THREE.Group {
+  const t = pieceTemplates.get('truck');
+  if (t) return fromVehicle(t);
+  const g = new THREE.Group();
+  g.add(box(26, 3, 15, toon(PAL.metal), -7.6, 4, 0), box(15, 9, 15, toon(PAL.yellow), 13, 4, 0));
+  g.add(box(11, 1, 15, toon(PAL.containerBlue), 12, 13.4, 0));
+  for (const [x, z] of [[-13, -7], [13, -7], [-13, 7], [13, 7]]) g.add(box(6, 6, 3, toon(PAL.dark), x, 0, z));
+  return g;
+}
+
 /** Sewer system: a pump house, a grated culvert and big pipes running into the ground. */
 function sewer(): Model {
   const m = base();
@@ -420,7 +447,7 @@ function sewer(): Model {
 }
 
 const FACTORY: Record<BuildingType, () => Model> = {
-  main_shelter: mainShelter, extractor, generator, warehouse, engineering, defense, detection, charging_bay: chargingBay, repair_shop: repairShop, drone_pad: dronePad, sewer, robot_factory: robotFactory,
+  main_shelter: mainShelter, extractor, generator, warehouse, engineering, defense, detection, charging_bay: chargingBay, repair_shop: repairShop, drone_pad: dronePad, sewer, robot_factory: robotFactory, truck_depot: truckDepot,
 };
 
 /**

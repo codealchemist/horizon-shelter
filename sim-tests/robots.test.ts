@@ -142,8 +142,9 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   sim.advanceClock(s, 20, true);
   const p = s.people.find((q) => !q.job)!;
   p.wear = 200; p.injured = true;
+  ppl.sendPickup(s, p, ppl.pickupHelpers(s, p).closest);
   sim.advanceClock(s, 30, true);
-  ok(`the damaged robot goes into the Repair Facility (${p.inside}), which needs no staff (${shop.present})`, p.inside === 'repair' && shop.present === 0);
+  ok(`the damaged robot is carried into the Repair Facility (${p.inside}), which needs no staff (${shop.present})`, p.inside === 'repair' && shop.present === 0);
   sim.advanceClock(s, 90, true);
   ok(`repaired, with wear reset (${p.injured}, ${p.wear})`, !p.injured && p.wear === 0);
 }
@@ -366,8 +367,8 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   sim.advanceClock(s, 0.5, true);
   const victim = s.people.find((q) => !q.service)!;
   victim.injured = true; victim.injuredFor = 0;
-  sim.advanceClock(s, 0.5, true); // it claims a station…
-  sim.advanceClock(s, 0.1, true); // …and on the next tick a robot in maintenance gives its station up
+  victim.dest = { kind: 'queue', uid: shop.uid }; // a helper set it down there
+  sim.advanceClock(s, 0.1, true); // a robot in maintenance gives its station up
   const held = ppl.reservedAt(s, shop.uid, 'repair');
   ok(`the damaged robot gets a station (${victim.dest.kind}), stations still ${held} ≤ ${ppl.repairStations(shop)}`,
     victim.dest.kind === 'repair' && held <= ppl.repairStations(shop));
@@ -419,6 +420,7 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   const repair = (sec: number) => {
     const at = st.plotOf(shop);
     p.x = at.x; p.y = at.y;
+    if (p.injured) p.dest = { kind: 'queue', uid: shop.uid };
     for (let i = 0; i < 100 && p.inside !== 'repair'; i++) ppl.updatePeople(s, 0.1, null);
     const d: number[] = [p.damage];
     for (let i = 0; i < sec * 2 + 4 && p.damage > 0; i++) { ppl.updatePeople(s, 0.5, null); d.push(p.damage); }

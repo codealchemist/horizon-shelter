@@ -1,4 +1,4 @@
-import { BATTERY, BUILDINGS, BuildingType, CAPS, CLOCK, COOP, DISASTER_DEFS, DisasterId, DRONES, FACTORY, HOME, PhaseId, PHASES, MOUNTAIN, PLOT_GRID, REGIONS, REINFORCED, SECTOR_RECTS, SectorId, SECTORS, SEWER, SHELTER, SHELTER_DEFAULT, START, TechId, THREAT_PER_WAVE, WAVE_INTRO, waveDuration, WEAR } from './config';
+import { BATTERY, BUILDINGS, BuildingType, CAPS, CLOCK, COOP, DISASTER_DEFS, DisasterId, DRONES, FACTORY, HOME, PhaseId, PHASES, MOUNTAIN, PLOT_GRID, REGIONS, REINFORCED, SECTOR_RECTS, SectorId, SECTORS, SEWER, SHELTER, SHELTER_DEFAULT, START, TechId, THREAT_PER_WAVE, TRUCKS, WAVE_INTRO, waveDuration, WEAR } from './config';
 import { setGroundRegions } from './ground';
 import { frontierCells, generateRegion, inMountains, PlotTag, Region, regionRect, regionSlot } from './regions';
 
@@ -26,7 +26,7 @@ export interface Building {
   spares: number;
   /** Swapped-out batteries recharging here: hours left on each. */
   charging: number[];
-  /** Robot factory: progress on the robot being built (0..1), or −1 when none is started. */
+  /** Robot factory, Truck depot: progress on the robot or truck being built (0..1), or −1 when none is started. */
   make: number;
   /** Broken down: stops working until a crew repairs it (self-running buildings only). */
   defect: boolean;
@@ -42,9 +42,11 @@ export type Inside = 'work' | 'shelter' | 'repair' | 'charge' | null;
 /**
  * `charge`: to a charging station (Main Shelter or Charging bay) to plug in until full. `fetch`: to a building with
  * a spare, to bring it to a robot whose battery ran out (`rescue`). `deliver`: carrying that spare to it.
- * `loiter`: standing by a building (`uid`), or by the Main Shelter when `uid` is null.
+ * `loiter`: standing by a building (`uid`), or by the Main Shelter when `uid` is null (a damaged robot: lying where it is).
+ * `pickup`: to a damaged robot (`pickup`) to lift it. `haul`: carrying it to a Repair facility. A damaged robot never
+ * walks: it is `carried`, in a facility's `queue`, at a station (`repair`), in a shelter, or lying there (`loiter`).
  */
-export type DestKind = 'job' | 'shelter' | 'repair' | 'loiter' | 'charge' | 'fetch' | 'return' | 'deliver' | 'cargo';
+export type DestKind = 'job' | 'shelter' | 'repair' | 'loiter' | 'charge' | 'fetch' | 'return' | 'deliver' | 'cargo' | 'pickup' | 'haul' | 'carried' | 'queue';
 
 export interface RobotOrder {
   kind: 'shelter' | 'buildingRepair' | 'charge' | 'spare' | 'untilFlat' | 'service';
@@ -76,7 +78,11 @@ export interface Person {
   injured: boolean;
   /** Seconds damaged without being repaired (see REPAIR.shortSec, fieldFixSec). */
   injuredFor: number;
+  /** The same, without the time it was carried: the clock for the short circuit. */
+  shortFor: number;
   bleedChecked: boolean;
+  /** Game time it joined a Repair facility's queue (its place there). */
+  queuedAt: number;
   /** Seconds of repair work done on it. */
   heal: number;
   /** Battery charge, 0..1 (see BATTERY). At 0 the robot stops where it is. */
@@ -87,6 +93,10 @@ export interface Person {
   returning?: { from: string; charge: number };
   /** Id of the robot this one is bringing a spare to, or null. */
   rescue: number | null;
+  /** Id of the damaged robot this one was sent to carry to a Repair facility, or null. */
+  pickup: number | null;
+  /** It has lifted that robot and is carrying it. */
+  hauling: boolean;
   /** Building uid the spare it carries came from (its empty battery goes back there), or null: carries none. */
   carrying: string | null;
   /** Supply crate carried from the Drone Landing Area to the Main Shelter. */
@@ -101,6 +111,24 @@ export interface Person {
   untilFlat: boolean;
   /** Lost signal in a lightning storm (see SIGNAL): deaf to orders until this game time, following the `cover` order it last heard. */
   noSignal: { until: number; cover: boolean } | null;
+}
+
+/** A depot's solar truck. It never takes damage and needs no battery; it stays in its zone's service if the depot is lost. */
+export interface Truck {
+  id: number;
+  /** Region id of the zone it serves, or null for the starting land. */
+  zone: string | null;
+  x: number;
+  y: number;
+  /** Id of the damaged robot it was sent for, or null: free. */
+  pickup: number | null;
+  /** It has lifted that robot and is carrying it to the Repair facility `to`. */
+  hauling: boolean;
+  to: string | null;
+  /** Seconds spent lifting the robot or setting it down. */
+  liftT: number;
+  /** Held up: a disaster is hitting the way ahead. */
+  waiting: boolean;
 }
 
 /** What a cargo drone brings: the city's most needed supply. */
@@ -206,6 +234,7 @@ export interface GameState {
   activeResearch: { id: TechId; progress: number } | null;
   buildings: Building[];
   people: Person[];
+  trucks: Truck[];
   /** `deaths`: robots destroyed; `injuries`: damaged by disasters; `breakdowns`: worn out. */
   metrics: { maxWave: number; collapses: number; damageMitigated: number; deaths: number; injuries: number; breakdowns: number };
   reports: Report[];
@@ -324,6 +353,7 @@ export function createState(playersCount: number, botAllies = true): GameState {
     activeResearch: null,
     buildings: [],
     people: [],
+    trucks: [],
     metrics: { maxWave: 1, collapses: 0, damageMitigated: 0, deaths: 0, injuries: 0, breakdowns: 0 },
     reports: [],
     activeReport: null,
@@ -432,8 +462,8 @@ export function addPerson(s: GameState, at?: { x: number; y: number }): Person {
     id: ++s.personSeq, job: null, dest: { kind: 'loiter', uid: null }, at: null, inside: null,
     x: at ? at.x + (Math.random() - 0.5) * 30 : home.x + (Math.random() - 0.5) * 60,
     y: at ? at.y + 30 : home.y + 50 + Math.random() * 20,
-    enterT: 0, damage: 0, toughness: rollToughness(), injured: false, injuredFor: 0, bleedChecked: false, heal: 0,
-    battery: 1, wear: 0, rescue: null, carrying: null, cargo: null, service: false, chargeOrder: false, parked: null, untilFlat: false, noSignal: null,
+    enterT: 0, damage: 0, toughness: rollToughness(), injured: false, injuredFor: 0, shortFor: 0, bleedChecked: false, queuedAt: 0, heal: 0,
+    battery: 1, wear: 0, rescue: null, pickup: null, hauling: false, carrying: null, cargo: null, service: false, chargeOrder: false, parked: null, untilFlat: false, noSignal: null,
   };
   s.people.push(p);
   return p;
@@ -460,6 +490,8 @@ export const costMult = (s: GameState) => (s.playersCount > 1 ? COOP.costMultipl
 export const buildCost = (s: GameState, type: BuildingType) => Math.round(BUILDINGS[type].cost * costMult(s));
 /** Materials a Robot factory spends on each new robot. */
 export const robotCost = (s: GameState) => Math.round(FACTORY.cost * costMult(s));
+/** Materials a Truck depot spends on each truck. */
+export const truckCost = (s: GameState) => Math.round(TRUCKS.cost * costMult(s));
 
 export const isBuilt = (b: Building) => b.progress >= 1;
 export const hpFrac = (b: Building) => Math.max(0, b.hp / b.maxHp);
@@ -557,11 +589,13 @@ export const emergencyRepair = (b: Building | undefined) => !!b && b.emergency &
 export const flat = (p: Person) => p.battery <= 0;
 /** Able to move and work: not damaged, battery not empty. */
 export const canWork = (p: Person) => !p.injured && !flat(p);
-export const rescuing = (p: Person) => p.rescue !== null || !!p.returning;
+/** Busy helping another robot: bringing it a battery (or taking the old one back), or carrying it off for repairs. */
+export const rescuing = (p: Person) => p.rescue !== null || !!p.returning || p.pickup !== null;
 
-/** Robots free to take a job: no job, working order, not on a rescue. */
+/** Free to take a job: no job, working order, not helping another robot. */
+export const isIdle = (p: Person) => !p.job && canWork(p) && !rescuing(p);
 export function idleWorkers(s: GameState): number {
-  return s.people.filter((p) => !p.job && canWork(p) && !rescuing(p)).length;
+  return s.people.filter(isIdle).length;
 }
 
 // ── Clock & batteries ───────────────────────────────────────────────────────
@@ -692,7 +726,7 @@ export function snapshot(s: GameState) {
       sheltered: people.filter((p) => p.inside === 'shelter').length,
       emergencyRepairs: s.buildings.filter((b) => b.emergency && b.repairing).length,
       working: people.filter((p) => p.inside === 'work').length,
-      moving: people.filter((p) => !p.inside && p.dest.kind !== 'loiter').length,
+      moving: people.filter((p) => !p.injured && !p.inside && p.dest.kind !== 'loiter').length,
       damaged: people.filter((p) => p.injured).length,
       lowBattery: people.filter(lowBattery).length,
       flat: people.filter(flat).length,

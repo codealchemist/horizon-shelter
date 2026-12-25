@@ -14,6 +14,7 @@ import {
   type Plot,
 } from './state';
 import { inMountains, type Region } from './regions';
+import { updateDepots, updateTrucks } from './trucks';
 
 export { activeEvents };
 
@@ -233,8 +234,8 @@ export function regroup(s: GameState): boolean {
 
 export function setCover(s: GameState, on: boolean, who = '') {
   if (s.cover === on) return;
-  // each robot it concerns may miss it: rolled first, so one that does keeps to the order it heard before
-  for (const p of s.people) if (inCoverArea(s, p)) orderArrives(s, p);
+  // each robot it concerns may miss it: rolled first, so one that does keeps to the order it heard before (a damaged one can't act on it)
+  for (const p of s.people) if (!p.injured && inCoverArea(s, p)) orderArrives(s, p);
   s.cover = on;
   if (!on) for (const p of s.people) {
     if (p.repairReturn && hasSignal(s, p)) p.repairReturn.overrideCover = false; // the others: see updatePeople
@@ -697,6 +698,7 @@ function stepSim(s: GameState, dt: number) {
   if (w.elapsedSec >= w.durationSec) startWave(s, w.number + 1);
 
   updatePeople(s, dt, s.activeReport);
+  updateTrucks(s, dt);
   updateDrones(s, activeEvents(s).length === 0);
   updateDefects(s);
   updateHazards(s);
@@ -795,6 +797,7 @@ function economy(s: GameState, dt: number) {
 
   // Spare batteries recharge; robot factories build new robots (never past the city's places).
   rechargeBatteries(s, dt, ratio);
+  updateDepots(s, dt, ratio);
   for (const f of s.buildings) {
     if (f.type !== 'robot_factory' || !isActive(f)) continue;
     if (f.make < 0) {

@@ -1,6 +1,6 @@
 import { BATTERY, WEAR } from '../../config';
 import { t } from '../../i18n';
-import { coverException, freeStations, nextDroneIn, serviceCandidates, shelterCounts } from '../../people';
+import { coverException, freeStations, needPickup, nextDroneIn, serviceCandidates, shelterCounts } from '../../people';
 import { batteryStock, flat, lowBattery, operational, padOf, Person } from '../../state';
 import {
   chip, energyBar, filterRow, hrs, InfoCtx, insight, meter, mxFrame, PStatus, pStatus, ruleCards, sparkline, stackBar, STATUS_COLOR,
@@ -33,10 +33,12 @@ export function populationHtml(c: InfoCtx): string {
   // One thing to do now, most urgent first
   const shopUp = operational(s, 'repair_shop').length > 0;
   const unrepaired = ppl.filter((p) => p.injured && p.inside !== 'repair').length;
+  const waiting = needPickup(s).length;
   const wornIdle = serviceCandidates(s).length;
   const stranded = ppl.filter((p) => flat(p) && !ppl.some((q) => q.rescue === p.id)).length;
   let ins = '';
   if (unrepaired && !shopUp) ins = insight('✚', t('ins.injuredNoClinic').replace('{n}', String(unrepaired)), 'bad');
+  else if (waiting) ins = insight('✚', waiting === 1 ? t('pick.alert1') : t('pick.alert').replace('{n}', String(waiting)), 'bad', ['pickups', t('pick.show')]);
   else if (stranded && bat.charged === 0) ins = insight('🪫', t('ins.noSpares').replace('{n}', String(stranded)), 'bad');
   else if (worn && !shopUp) ins = insight('⚙', t('ins.worn').replace('{n}', String(worn)), 'warn');
   else if (wornIdle && freeStations(s) > 0) {
