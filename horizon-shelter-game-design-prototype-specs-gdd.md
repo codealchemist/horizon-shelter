@@ -60,7 +60,7 @@ Buildings marked **self-running** work without staff once built (crews still bui
 | 2 | `extractor` | **Material Extractor** | Production | `50` Mat · `-5` Energy · `16s` | `2` | Continuously produces Materials; scales with assigned workers, power, and Lowlands bonus. |
 | 3 | `generator` | **Power Plant** | Infrastructure | `70` Mat · `+25` Energy · `20s` | self-running | Supplies Energy to the grid; boosted in North Ridge and by power research. |
 | 4 | `warehouse` | **Fortified Warehouse** | Logistics | `60` Mat · `-2` Energy · `18s` | self-running | Adds `+150` Material storage capacity and protects `50%` of stored Materials during disasters. |
-| 5 | `engineering` | **Engineering Hub** | Support & Works | `80` Mat · `-10` Energy · `22s` | `2` | Speeds up construction and repairs by `+35%` per hub plus worker bonuses. |
+| 5 | `engineering` | **Engineering Hub** | Support & Works | `80` Mat · `-10` Energy · `22s` | `2` | Speeds up construction and repairs by `+35%` per hub plus worker bonuses. **All research happens here** and needs at least one robot at work. |
 | 6 | `defense` | **Modular Defense** | Mitigation | `65` Mat · `-8` Energy · `18s` | self-running | Its **dome** (radius `300`, `+20%` in the Perimeter) cuts damage and injuries for everything under it, and softens the stability hit when it covers a target sector — **except against floods**. `4` places, `80%` protection. The dome works whenever the defense is built, standing and not broken down; it needs no crew. Each dome cuts up to `35%`; overlapping domes add up, to at most `80%` with up to 3 and `90%` with 4 or more. |
 | 7 | `detection` | **Detection Station** | Early Warning | `90` Mat · `-15` Energy · `24s` | `0` | Enables early warning radar/telemetry research to forecast disasters and risk zones. |
 | 8 | `charging_bay` | **Charging Bay** | Batteries | `75` Mat · `-6` Energy · `20s` | self-running (never breaks down) | `4` places, `60%` protection. `3` charging plugs for robots, `20%` faster than the Main Shelter's; adds `1` spare battery (for flat robots) to the city's supply and recharges empty ones. Speeds up stability regen. |
@@ -247,14 +247,14 @@ All of these live in the **Dev tab**, which exists only in the dev build (`npm r
 
 ### Research
 
-| Tech | Cost | Time | Station required |
+| Tech | Cost | Time | Building required to start (besides the Engineering Hub) |
 | :---- | :---- | :---- | :---- |
 | `det_1` / `det_2` / `det_3` | `90` / `160` / `240` | `70s` / `100s` / `140s` | Detection Station |
-| `eng_1` / `eng_2` / `eng_3` | `100` / `170` / `240` | `70s` / `100s` / `140s` | Engineering Hub |
+| `eng_1` / `eng_2` / `eng_3` | `100` / `170` / `240` | `70s` / `100s` / `140s` | — |
 | `pwr_1` / `pwr_2` | `110` / `180` | `70s` / `100s` | Power Plant |
 
-* One research at a time. Speed = co-op multiplier × (`0.7 + 0.1` × station workers, up to 4) × power ratio (min `30%`).
-* Research requires an active station of the right kind. Each working Detection Station contributes the equivalent of two operators, regardless of repair crews.
+* One research at a time. Speed = co-op multiplier × (`0.7 + 0.1` × robots working in Engineering Hubs, up to 4) × power ratio (min `30%`).
+* **All research happens in the Engineering Hub** and progresses only while at least one robot works in one. Starting a tech needs a standing hub plus the building in the table, which needs no robots; once started, progress depends only on the hub. The Research panel warns while no robot works in a hub.
 * Early Warning needs a working Detection Station and unlocked sensors. A breakdown stops new warnings until repair. Previously revealed forecasts remain visible and retain their damage reduction through impact. Engineering and power techs apply globally once unlocked.
 * **Interpretation:** Level 1 warning reveals the disaster `~95s` **before impact** (the GDD's "final ~95 seconds of the wave" would fall after impact).
 
@@ -294,8 +294,8 @@ Damage is resolved in pulses every `2.5s` across the Impact phase. Totals per bu
   * 1 bot: everything.
   * 2 bots: economy + people · defense + science.
   * 3 bots: economy · defense · people + science.
-  * *Economy:* extractors, power, the drone pad, charging bays (when there are fewer charging plugs than one per four robots), the robot factory, warehouses and their repairs. *Defense:* domes over unprotected buildings, sewers, all other repairs. *People:* staffing (battery swaps and rescues run on their own), moving a worker off scavenging or a full extractor to a site with no crew. *Science:* research, detection, engineering, clinic.
-* Within its tasks a bot follows this priority order: (never orders Take cover: that is the player's call; only the solo autopilot in balance runs does, when a revealed strike is `≤ 25s` away or one hits) → repair the worst-damaged building (outside impact) → staff idle robots (construction and repairs first; when nobody is free, borrow one from scavenging, a full extractor, Engineering or one of several extractors for a site with no crew, the drone pad or the factory) → research → build (extractors/power → drone pad once there is an extractor and spare power → charging bay when spares fall below one per three robots (one at a time) → robot factory once there is spare power → repair facility when a robot is damaged or getting worn → defenses when shelter space is short → warehouse → detection → engineering → defenses placed to cover the most unprotected buildings → more extractors). Bots do not start buildings nobody can staff.
+  * *Economy:* extractors, power, the drone pad, charging bays (when there are fewer charging plugs than one per four robots), the robot factory, warehouses and their repairs. *Defense:* domes over unprotected buildings, sewers, all other repairs. *People:* staffing (battery swaps and rescues run on their own), moving a worker off scavenging or a full extractor to a site with no crew, or to an empty Engineering Hub while a tech is being researched. *Science:* research, detection, engineering, clinic.
+* Within its tasks a bot follows this priority order: (never orders Take cover: that is the player's call; only the solo autopilot in balance runs does, when a revealed strike is `≤ 25s` away or one hits) → repair the worst-damaged building (outside impact) → staff idle robots (construction and repairs first, then an empty Engineering Hub while a tech is being researched; when nobody is free, borrow one from scavenging, a full extractor, Engineering or one of several extractors for a site with no crew, the factory or that hub) → research → build (extractors/power → drone pad once there is an extractor and spare power → charging bay when spares fall below one per three robots (one at a time) → robot factory once there is spare power → repair facility when a robot is damaged or getting worn → defenses when shelter space is short → warehouse → engineering → detection → defenses placed to cover the most unprotected buildings → more extractors). Bots do not start buildings nobody can staff.
 * Bots appear on the map as numbered drones and their actions appear in the log.
 
 ## 12\. Robots, Sheltering & Damage
