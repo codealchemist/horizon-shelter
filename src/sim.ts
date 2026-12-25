@@ -1,14 +1,14 @@
 import {
   BATTERY, BUNKER, BUILDINGS, BuildingType, CLOCK, DEFECT_TYPES, DEFECTS, DISASTER_DEFS, DisasterId, FACTORY, IMPACT, INJURY, MOUNTAIN, PEOPLE, PHASES, PRODUCTION,
-  REGIONS, REINFORCED, SectorId, TECH_EFFECTS, TECHS, TechId, TERRAIN, WARNING, waveDuration,
+  REGIONS, REINFORCED, RESEARCH, SectorId, TECH_EFFECTS, TECHS, TechId, TERRAIN, WARNING, waveDuration,
 } from './config';
 import { t } from './i18n';
 import {
-  assignJob, coverageAt, evacuate, rechargeBatteries, strikeRobot, syncBuildings, trimCrew, updateDrones, updatePeople,
+  assignJob, finishRepair, joinRepair, repairCandidates, coverageAt, evacuate, rechargeBatteries, strikeRobot, syncBuildings, trimCrew, updateDrones, updatePeople,
 } from './people';
 import { finalizeReport, startReport } from './report';
 import {
-  activeEvents, addPerson, Building, buildCost, canWork, Person, buildingAtPlot, coopSpeed, emergencyRepair, eventsForWave, GameState, hasTech,
+  activeEvents, departDrone, dronePose, addPerson, Building, buildCost, canWork, Person, buildingAtPlot, coopSpeed, emergencyRepair, eventsForWave, GameState, hasTech,
   hpEfficiency, hpFrac, isActive, isBuilt, log, materialCap, newBuilding, sewerGuard, operational, phaseAt, plotOf, protection, regionAt, sectorAt, sheltered, standing,
   robotCost, startPopulation, struckSectors, threat, totalPlaces, applyRegions, claimRegion, plotAt, plotBuildCost, refillFrontier, PLOTS,
   type Plot,
@@ -144,7 +144,7 @@ export function build(s: GameState, type: BuildingType, sector: SectorId, slot: 
 }
 
 export function repairRate(b: Building, speed: number): number {
-  const rate = PRODUCTION.repairHpPerSec * speed * crewFactor(b.output);
+  const rate = PRODUCTION.repairHpPerSec * speed * crewFactor(b.repairOutput);
   return b.emergency ? rate / (1 + PRODUCTION.emergencyRepairTimePct / 100) : rate;
 }
 
@@ -160,18 +160,23 @@ export const underStrike = (s: GameState, b: Building) => struckSectors(activeEv
  * Start repairs. During a strike, a building in a struck area gets an emergency repair: its crew ignores the
  * take-cover order and works through the strike, exposed (see INJURY.emergencyRisk).
  */
-export function repair(s: GameState, b: Building): boolean {
-  if (b.repairing || b.hp >= b.maxHp || !isBuilt(b)) return false;
+export function repair(s: GameState, b: Building, count = 1, selection?: number | 'player'): boolean {
+  if (!Number.isInteger(count) || count < 1 || count > PEOPLE.buildCrewMax) return false;
+  const robotId = selection === 'player' ? undefined : selection;
+  const candidates = repairCandidates(s, b);
+  const crew = robotId === undefined ? candidates.slice(0, count)
+    : candidates.filter(p => p.id === robotId && p.at === b.uid && p.inside);
+  if (!crew.length) return false;
+  if (b.repairing) return robotId !== undefined && joinRepair(s, b, crew[0], true);
+  if (b.hp >= b.maxHp || !isBuilt(b)) return false;
   const emergency = underStrike(s, b);
   const c = repairCost(b, emergency);
   if (s.resources.materials < c) return false;
   s.resources.materials -= c;
   b.repairing = true;
   b.emergency = emergency;
-  if (b.workers === 0) assignJob(s, b); // repairs always need a crew
-  if (emergency) {
-    for (const p of s.people) if (p.job === b.uid && p.localShelter) p.restartIn = PEOPLE.shelterRestartSec;
-  }
+  b.workers = 0;
+  for (const p of crew) joinRepair(s, b, p, selection !== undefined);
   if (b.emergency) log(s, `🚨 ${t('emergencyRepairLog')}: ${t('b.' + b.type)} (${t('s.' + b.sector)})`, 'bad');
   return true;
 }
@@ -188,7 +193,27 @@ export function techAvailable(s: GameState, id: TechId): boolean {
   const def = TECHS[id];
   if (hasTech(s, id)) return false;
   if (def.requires && !hasTech(s, def.requires)) return false;
-  return standing(s, def.station).length > 0;
+  return standing(s, 'engineering').length > 0 && standing(s, def.station).length > 0;
+}
+
+/** Summed output of the robots working in Engineering Hubs (one fresh robot = 1). */
+const hubOutput = (s: GameState) => operational(s, 'engineering').reduce((a, h) => a + h.output, 0);
+
+/** The most that extra robots can add to research speed (0.4 = +40%). */
+export const RESEARCH_BONUS_MAX = RESEARCH.extraWorkerBonus / (1 - RESEARCH.extraWorkerFalloff);
+
+/** Research speed added by the robots in Engineering Hubs beyond the first (0.2 = +20%): each adds less than the one before. */
+export function researchBonus(s: GameState): number {
+  const extra = Math.max(0, hubOutput(s) - 1);
+  return RESEARCH_BONUS_MAX * (1 - RESEARCH.extraWorkerFalloff ** extra);
+}
+
+/** Research speed (1 = the listed time). 0 while no robot works in an Engineering Hub. */
+export function researchSpeed(s: GameState): number {
+  const output = hubOutput(s);
+  if (output <= 0) return 0;
+  const first = RESEARCH.base + RESEARCH.firstWorker * Math.min(1, output);
+  return coopSpeed(s) * first * (1 + researchBonus(s)) * Math.max(RESEARCH.minPower, energy(s).ratio);
 }
 
 export function startResearch(s: GameState, id: TechId): boolean {
@@ -209,6 +234,9 @@ export function regroup(s: GameState): boolean {
 export function setCover(s: GameState, on: boolean, who = '') {
   if (s.cover === on) return;
   s.cover = on;
+  if (!on) for (const p of s.people) {
+    if (p.repairReturn) p.repairReturn.overrideCover = false;
+  }
   s.coverOrderedAt = on ? s.wave.elapsedSec : null;
   log(s, `${who}${on ? t('coverOrdered') : t('backToWork')}`, on ? 'info' : 'good');
 }
@@ -371,6 +399,12 @@ export function triggerManual(s: GameState, events: DisasterId[]) {
 
 /** The strike begins. Nobody runs for shelter on their own: taking cover is the player's order. */
 function beginImpact(s: GameState, events: DisasterId[], manual: boolean) {
+  // Divert an outbound drone from its current position before the first damage pulse.
+  if (s.drones.departure) {
+    const pose = dronePose(s);
+    if (pose) departDrone(s, pose);
+  }
+  updateDrones(s, false);
   if (!s.activeReport) s.activeReport = startReport(s, events, manual, manual ? warningLevel(s) : s.wave.warnLevel);
   log(s, `${t('impactStart')}: ${events.map((e) => t('d.' + e)).join(' + ')}`, 'bad');
 }
@@ -476,7 +510,7 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
       if (shield >= 1) continue;
       const factor = factorAt(sectorAt(p.x, p.y));
       if (factor <= 0) continue;
-      const emergency = p.inside === 'work' && emergencyRepair(at);
+      const emergency = !!p.repairReturn && p.inside === 'work' && emergencyRepair(at);
       const exposure = !p.inside || emergency ? 'open' : 'building';
       const base = emergency ? INJURY.emergencyRisk : exposure === 'open' ? INJURY.openRisk : INJURY.buildingRisk;
       const localGuard = sewers?.local(regionAt(p.x, p.y)?.id) ?? 0;
@@ -731,32 +765,25 @@ function economy(s: GameState, dt: number) {
         salvage(s, b);
         trimCrew(s, b);
       }
-    } else if (b.repairing && b.present > 0) {
+    } else if (b.repairing && b.repairPresent > 0) {
       const rate = instant ? b.maxHp : repairRate(b, speed);
       b.hp = Math.min(b.maxHp, b.hp + rate * dt);
       if (b.hp >= b.maxHp) {
         b.repairing = false;
         b.emergency = false;
         if (b.defect) { b.defect = false; log(s, `🔧 ${t('b.' + b.type)} ${t('fixed')}`, 'good'); }
-        trimCrew(s, b);
+        finishRepair(s, b);
       }
     }
   }
 
-  // Research needs a working station of the right kind.
+  // Research needs a robot working in an Engineering Hub.
   if (s.activeResearch) {
-    const def = TECHS[s.activeResearch.id];
-    const stations = operational(s, def.station);
-    if (stations.length > 0) {
-      const time = instant ? 1 : def.time;
-      const staff = def.station === 'detection' ? stations.length * WARNING.researchOutput : stations.reduce((a, st) => a + st.output, 0);
-      const rs = coopSpeed(s) * (0.7 + 0.1 * Math.min(4, staff)) * Math.max(0.3, ratio);
-      s.activeResearch.progress += (dt / time) * rs;
-      if (s.activeResearch.progress >= 1) {
-        s.unlockedTechs.push(s.activeResearch.id);
-        log(s, `${t('techDone')}: ${t('t.' + s.activeResearch.id)}`, 'good');
-        s.activeResearch = null;
-      }
+    s.activeResearch.progress += (dt / (instant ? 1 : TECHS[s.activeResearch.id].time)) * researchSpeed(s);
+    if (s.activeResearch.progress >= 1) {
+      s.unlockedTechs.push(s.activeResearch.id);
+      log(s, `${t('techDone')}: ${t('t.' + s.activeResearch.id)}`, 'good');
+      s.activeResearch = null;
     }
   }
 
