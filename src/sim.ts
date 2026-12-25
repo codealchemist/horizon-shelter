@@ -14,6 +14,7 @@ import {
   type Plot,
 } from './state';
 import { inMountains, type Region } from './regions';
+import { updateDepots, updateTrucks } from './trucks';
 
 export { activeEvents };
 
@@ -658,6 +659,7 @@ function stepSim(s: GameState, dt: number) {
   if (w.elapsedSec >= w.durationSec) startWave(s, w.number + 1);
 
   updatePeople(s, dt, s.activeReport);
+  updateTrucks(s, dt);
   updateDrones(s, activeEvents(s).length === 0);
   updateDefects(s);
   updateHazards(s);
@@ -763,6 +765,7 @@ function economy(s: GameState, dt: number) {
 
   // Spare batteries recharge; robot factories build new robots (never past the city's places).
   rechargeBatteries(s, dt, ratio);
+  updateDepots(s, dt, ratio);
   for (const f of s.buildings) {
     if (f.type !== 'robot_factory' || !isActive(f)) continue;
     if (f.make < 0) {

@@ -12,7 +12,7 @@ import { toonCopy } from './scenery';
 export const BLENDER_MODELS: BuildingType[] = BUILDING_TYPES;
 
 /** Sidecar values each piece needs: the scaffold is stacked by tier height. */
-const PIECE_VALUES: Record<PieceKind, ValueKey[]> = { cargo: [], drone: [], scaffold: ['tier'], rubble: [] };
+const PIECE_VALUES: Record<PieceKind, ValueKey[]> = { cargo: [], drone: [], truck: [], scaffold: ['tier'], rubble: [] };
 
 /**
  * Lights get their glow material from the world (buildings) or the vehicle copy (drones), so they keep theirs;
@@ -44,7 +44,7 @@ export function loadBuildingModels(onLoaded: (type: BuildingType) => void) {
 }
 
 /**
- * Loads the other models (cargo drone, ally drone, scaffolding, rubble); `onLoaded` runs for each one that is ready.
+ * Loads the other models (cargo drone, ally drone, truck, scaffolding, rubble); `onLoaded` runs for each one that is ready.
  * Meshes made with the material named "team" are marked so each drone can take its own colour.
  */
 export function loadPieceModels(onLoaded: (kind: PieceKind) => void) {

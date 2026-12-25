@@ -5,7 +5,7 @@ import { t } from './i18n';
 import {
   activeEvents, batteryStock, Building, canWork, Inside, Cargo, coverSectors, emergencyRepair, flat, GameState, hpEfficiency, hpFrac, isActive, isBuilt,
   isIdle, log, lowBattery, materialCap, operational, occupants, padOf, padOpen, performance, Person, places, plotOf, protection, Report, rollToughness,
-  sectorAt, standing, struckSectors,
+  sectorAt, standing, struckSectors, Truck,
 } from './state';
 
 const rand = ([a, b]: [number, number]) => a + Math.random() * (b - a);
@@ -56,7 +56,7 @@ export function shelterCounts(s: GameState, building?: Building) {
 
 function dist(ax: number, ay: number, bx: number, by: number) { return Math.hypot(ax - bx, ay - by); }
 /** How far a robot is from a building. */
-function distTo(p: Person, b: Building) { const pl = plotOf(b); return dist(p.x, p.y, pl.x, pl.y); }
+function distTo(p: { x: number; y: number }, b: Building) { const pl = plotOf(b); return dist(p.x, p.y, pl.x, pl.y); }
 
 export function assignJob(s: GameState, b: Building): boolean {
   if (b.workers >= workerCap(b)) return false;
@@ -225,6 +225,11 @@ export const carrierOf = (s: GameState, p: Person) => s.people.find((q) => q.pic
 /** The robot sent for this one (on its way, or carrying it), if any. */
 export const helperOf = (s: GameState, p: Person) => s.people.find((q) => q.pickup === p.id);
 
+/** The truck sent for this one (on its way, or carrying it), if any. */
+export const truckFor = (s: GameState, p: Person) => s.trucks.find((tr) => tr.pickup === p.id);
+/** Being carried, by a robot or a truck. */
+export const isCarried = (s: GameState, p: Person) => !!carrierOf(s, p) || !!truckFor(s, p)?.hauling;
+
 /** A damaged robot patching itself up: how far its restart is (0..1), or null. */
 export function bootProgress(p: Person): number | null {
   if (!p.injured || p.inside === 'repair' || p.dest.kind === 'carried' || p.injuredFor < REPAIR.fieldFixSec) return null;
@@ -232,12 +237,12 @@ export function bootProgress(p: Person): number | null {
 }
 
 /** Damaged and lying somewhere, with nobody carrying it: not at a facility, and not restarting on its own. */
-const stranded = (p: Person) =>
+export const stranded = (p: Person) =>
   p.injured && p.inside !== 'repair' && p.dest.kind !== 'queue' && p.dest.kind !== 'carried' && bootProgress(p) === null;
 
 /** Damaged robots nobody was sent for yet, the longest waiting first. */
 export function needPickup(s: GameState): Person[] {
-  return s.people.filter((p) => stranded(p) && !helperOf(s, p)).sort((a, b) => b.injuredFor - a.injuredFor);
+  return s.people.filter((p) => stranded(p) && !helperOf(s, p) && !truckFor(s, p)).sort((a, b) => b.injuredFor - a.injuredFor);
 }
 
 /** The robots that could fetch this one: the closest, and the closest with no job. */
@@ -248,7 +253,7 @@ export function pickupHelpers(s: GameState, p: Person, able: (q: Person) => bool
 
 /** Send a robot to carry a damaged one to a Repair facility. Needs a working one. */
 export function sendPickup(s: GameState, p: Person, helper: Person | undefined): boolean {
-  if (!helper || !canHelp(s, helper) || !stranded(p) || helperOf(s, p) || !operational(s, 'repair_shop').length) return false;
+  if (!helper || !canHelp(s, helper) || !stranded(p) || helperOf(s, p) || truckFor(s, p) || !operational(s, 'repair_shop').length) return false;
   helper.pickup = p.id;
   helper.hauling = false;
   log(s, t('pickupSent').replace('{h}', String(helper.id)).replace('{n}', String(p.id)), 'info');
@@ -277,11 +282,18 @@ export function leaveQueue(p: Person) {
   if (p.dest.kind === 'queue') setDest(p, 'loiter', null);
 }
 
-/** Where a helper takes the robot it carries: the nearest working facility with a station for it, else the nearest one's queue. */
-function nearestFacility(s: GameState, p: Person): Building | undefined {
+/** Where a helper or truck takes the robot it carries: the nearest working facility with a station for it, else the nearest one's queue. */
+export function nearestFacility(s: GameState, who: Person | Truck): Building | undefined {
   const full = (b: Building) => Number(s.people.filter((q) => q.dest.uid === b.uid
-    && ((q.injured && (q.dest.kind === 'repair' || q.dest.kind === 'queue')) || (q !== p && q.dest.kind === 'haul'))).length >= repairStations(b));
-  return operational(s, 'repair_shop').sort((a, b) => full(a) - full(b) || distTo(p, a) - distTo(p, b))[0];
+    && ((q.injured && (q.dest.kind === 'repair' || q.dest.kind === 'queue')) || (q !== who && q.dest.kind === 'haul'))).length
+    + s.trucks.filter((tr) => tr !== who && tr.hauling && tr.to === b.uid).length >= repairStations(b));
+  return operational(s, 'repair_shop').sort((a, b) => full(a) - full(b) || distTo(who, a) - distTo(who, b))[0];
+}
+
+/** Set a carried robot down at a Repair facility, in its queue: allocateStations gives it a free station. */
+export function joinQueue(s: GameState, p: Person, b: Building) {
+  setDest(p, 'queue', b.uid);
+  p.queuedAt = s.time;
 }
 
 /** A damaged robot stays where it is, unless it is carried, at a facility, or in a shelter while the order lasts. */
@@ -593,8 +605,8 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
   dispatchRescues(s);
   allocateStations(s);
   for (const p of [...s.people]) {
-    const carrier = p.injured ? carrierOf(s, p) : undefined;
-    if (p.injured) { if (!carrier) layDown(s, p); }
+    const carried = p.injured && isCarried(s, p);
+    if (p.injured) { if (!carried) layDown(s, p); }
     else if (flat(p)) continue; // stands still until a helper brings a spare
     else chooseDest(s, p);
     let moving = false;
@@ -641,7 +653,7 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
               p.hauling = true;
             } else if (k === 'haul' && b) {
               const load = s.people.find((q) => q.id === p.pickup);
-              if (load) { setDest(load, 'queue', b.uid); load.queuedAt = s.time; } // allocateStations gives it a free station
+              if (load) joinQueue(s, load, b);
               endPickup(p);
               setDest(p, 'loiter', null);
             } else if (k === 'cargo' && b?.type === 'drone_pad' && !p.cargo) {
@@ -711,7 +723,7 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
       if (work >= left) { if (p.injured) fix(s, p, report, true); else finishService(s, p); }
     } else if (p.injured) {
       p.injuredFor += dt;
-      if (carrier) { p.injuredFor = Math.min(p.injuredFor, REPAIR.fieldFixSec); continue; } // restarts once set down
+      if (carried) { p.injuredFor = Math.min(p.injuredFor, REPAIR.fieldFixSec); continue; } // restarts once set down
       p.shortFor += dt;
       if (!p.bleedChecked && p.shortFor >= REPAIR.shortSec) {
         p.bleedChecked = true;

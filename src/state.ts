@@ -1,4 +1,4 @@
-import { BATTERY, BUILDINGS, BuildingType, CAPS, CLOCK, COOP, DISASTER_DEFS, DisasterId, DRONES, FACTORY, HOME, PhaseId, PHASES, MOUNTAIN, PLOT_GRID, REGIONS, REINFORCED, SECTOR_RECTS, SectorId, SECTORS, SEWER, SHELTER, SHELTER_DEFAULT, START, TechId, THREAT_PER_WAVE, WAVE_INTRO, waveDuration, WEAR } from './config';
+import { BATTERY, BUILDINGS, BuildingType, CAPS, CLOCK, COOP, DISASTER_DEFS, DisasterId, DRONES, FACTORY, HOME, PhaseId, PHASES, MOUNTAIN, PLOT_GRID, REGIONS, REINFORCED, SECTOR_RECTS, SectorId, SECTORS, SEWER, SHELTER, SHELTER_DEFAULT, START, TechId, THREAT_PER_WAVE, TRUCKS, WAVE_INTRO, waveDuration, WEAR } from './config';
 import { setGroundRegions } from './ground';
 import { frontierCells, generateRegion, inMountains, PlotTag, Region, regionRect, regionSlot } from './regions';
 
@@ -24,7 +24,7 @@ export interface Building {
   spares: number;
   /** Swapped-out batteries recharging here: hours left on each. */
   charging: number[];
-  /** Robot factory: progress on the robot being built (0..1), or −1 when none is started. */
+  /** Robot factory, Truck depot: progress on the robot or truck being built (0..1), or −1 when none is started. */
   make: number;
   /** Broken down: stops working until a crew repairs it (self-running buildings only). */
   defect: boolean;
@@ -96,6 +96,24 @@ export interface Person {
   parked: string | null;
   /** Told to keep working until its battery runs out: skips the trip to charge at 20% (cleared once recharged). */
   untilFlat: boolean;
+}
+
+/** A depot's solar truck. It never takes damage and needs no battery; it stays in its zone's service if the depot is lost. */
+export interface Truck {
+  id: number;
+  /** Region id of the zone it serves, or null for the starting land. */
+  zone: string | null;
+  x: number;
+  y: number;
+  /** Id of the damaged robot it was sent for, or null: free. */
+  pickup: number | null;
+  /** It has lifted that robot and is carrying it to the Repair facility `to`. */
+  hauling: boolean;
+  to: string | null;
+  /** Seconds spent lifting the robot or setting it down. */
+  liftT: number;
+  /** Held up: a disaster is hitting the way ahead. */
+  waiting: boolean;
 }
 
 /** What a cargo drone brings: the city's most needed supply. */
@@ -201,6 +219,7 @@ export interface GameState {
   activeResearch: { id: TechId; progress: number } | null;
   buildings: Building[];
   people: Person[];
+  trucks: Truck[];
   /** `deaths`: robots destroyed; `injuries`: damaged by disasters; `breakdowns`: worn out. */
   metrics: { maxWave: number; collapses: number; damageMitigated: number; deaths: number; injuries: number; breakdowns: number };
   reports: Report[];
@@ -318,6 +337,7 @@ export function createState(playersCount: number, botAllies = true): GameState {
     activeResearch: null,
     buildings: [],
     people: [],
+    trucks: [],
     metrics: { maxWave: 1, collapses: 0, damageMitigated: 0, deaths: 0, injuries: 0, breakdowns: 0 },
     reports: [],
     activeReport: null,
@@ -454,6 +474,8 @@ export const costMult = (s: GameState) => (s.playersCount > 1 ? COOP.costMultipl
 export const buildCost = (s: GameState, type: BuildingType) => Math.round(BUILDINGS[type].cost * costMult(s));
 /** Materials a Robot factory spends on each new robot. */
 export const robotCost = (s: GameState) => Math.round(FACTORY.cost * costMult(s));
+/** Materials a Truck depot spends on each truck. */
+export const truckCost = (s: GameState) => Math.round(TRUCKS.cost * costMult(s));
 
 export const isBuilt = (b: Building) => b.progress >= 1;
 export const hpFrac = (b: Building) => Math.max(0, b.hp / b.maxHp);

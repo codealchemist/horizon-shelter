@@ -26,7 +26,7 @@ export interface Theme {
 
 const DEFAULT_COLORS: Record<BuildingType, string> = {
   main_shelter: '#f2c14e', extractor: '#d98c4a', generator: '#ffd93d', warehouse: '#9aa5b1',
-  engineering: '#4ea8de', defense: '#7bd389', detection: '#c77dff', charging_bay: '#ff8fab', repair_shop: '#f4f4f4', drone_pad: '#8ecae6', sewer: '#6c8a9a', robot_factory: '#e0a458',
+  engineering: '#4ea8de', defense: '#7bd389', detection: '#c77dff', charging_bay: '#ff8fab', repair_shop: '#f4f4f4', drone_pad: '#8ecae6', sewer: '#6c8a9a', robot_factory: '#e0a458', truck_depot: '#f28482',
 };
 
 /** The game's defaults: the built-in values with the saved defaults on top. */

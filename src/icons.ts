@@ -51,6 +51,7 @@ import target from '@tabler/icons/outline/target.svg?raw';
 import tool from '@tabler/icons/outline/tool.svg?raw';
 import tornado from '@tabler/icons/outline/tornado.svg?raw';
 import trendingUp from '@tabler/icons/outline/trending-up.svg?raw';
+import truck from '@tabler/icons/outline/truck.svg?raw';
 import upload from '@tabler/icons/outline/upload.svg?raw';
 import user from '@tabler/icons/outline/user.svg?raw';
 import users from '@tabler/icons/outline/users.svg?raw';
@@ -86,6 +87,7 @@ const RAW = {
   'settings-exclamation': settingsExclamation,
   'bed': bed,
   'bolt': bolt,
+  truck,
   'building-factory': buildingFactory,
   'building-skyscraper': buildingSkyscraper,
   'building-warehouse': buildingWarehouse,
@@ -217,6 +219,7 @@ export const EMOJI_ICON: Record<string, IconName> = {
   '☰': 'menu-2',
   '📱': 'device-mobile-rotated',
   '💾': 'device-floppy',
+  '🚚': 'truck',
 };
 
 const SVG = {} as Record<IconName, string>;

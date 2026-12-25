@@ -1,14 +1,15 @@
-import { BATTERY, DRONES, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PEOPLE, PRODUCTION, REPAIR, SectorId, TECHS, TechId, WEAR } from '../config';
+import { BATTERY, DRONES, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PEOPLE, PRODUCTION, REPAIR, SectorId, TECHS, TechId, TRUCKS, WEAR } from '../config';
 import { t } from '../i18n';
-import { bootProgress, canCancelCharge, canSetUntilFlat, carrierOf, helperOf, needPickup, pickupHelpers, repairQueue, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, shelterCounts, workerCap } from '../people';
+import { bootProgress, canCancelCharge, canSetUntilFlat, helperOf, isCarried, needPickup, pickupHelpers, repairQueue, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, shelterCounts, truckFor, workerCap } from '../people';
 import { eventNames } from '../report';
 import { canBuild, canBuildInZone, energy, needsReinforced, regionName, repairCost, techAvailable, underStrike } from '../sim';
 import { goalCard, mountainRule } from './goal';
 import { landPanel, tagLines } from './land';
 import {
   batteryStock, Building, buildingAtPlot, flat, GameState, hasTech, lacksCrew, idleWorkers, isBuilt, lowBattery,
-  operational, padOf, Person, plotAt, regionAt, sectorAt, plotOf, plotBuildCost, protection, regionOf, robotCost, standing, totalPlaces, PLOTS,
+  operational, padOf, Person, plotAt, regionAt, sectorAt, plotOf, plotBuildCost, protection, regionOf, robotCost, standing, totalPlaces, PLOTS, Truck, truckCost,
 } from '../state';
+import { isParked, signalsFor, trucksOf } from '../trucks';
 import { Theme } from '../theme';
 import { bLabel, chip, damageBar, domeRule, energyBar, esc, fmt, hrs, pStatus, r0, STATUS_COLOR, STATUS_ICON, steady, steadyPct } from './helpers';
 import { trendCharts } from './report';
@@ -44,10 +45,12 @@ export function personStatus(s: GameState, p: Person): string {
   let status: string;
   const boot = bootProgress(p);
   const helper = p.injured ? helperOf(s, p) : undefined;
+  const truck = p.injured ? truckFor(s, p) : undefined;
   if (p.inside === 'repair') status = `🔧 ${t(p.injured ? 'ps.treated' : 'ps.inService')} ${name(p.at)}`;
   else if (boot !== null) status = `🔁 ${t('ps.booting')} ${steadyPct(boot)}`;
   else if (p.injured && p.dest.kind === 'queue') status = `⏱ ${t('ps.queued')} ${name(p.dest.uid)}`;
   else if (helper) status = `✚ ${t(helper.hauling ? 'ps.carried' : 'ps.pickupHelp').replace('{n}', String(helper.id))}`;
+  else if (truck) status = `🚚 ${t(truck.hauling ? 'ps.truckCarried' : 'ps.truckComing')}`;
   else if (p.injured) status = `✚ ${t('ps.needsPickup')}`;
   else if (flat(p)) status = s.people.some((q) => q.rescue === p.id) ? `🪫 ${t('ps.flatHelp')}` : `🪫 ${t('ps.flat')}`;
   else if (p.inside === 'work') status = `⛏ ${t('ps.working')} ${name(p.at)}`;
@@ -92,7 +95,7 @@ function waitLine(s: GameState, p: Person): string {
   const patch = t('pick.patch').replace('{t}', fmt(Math.max(0, REPAIR.fieldFixSec - p.injuredFor)));
   if (p.bleedChecked) return patch;
   const left = fmt(Math.max(0, REPAIR.shortSec - p.shortFor));
-  return `<span class="warn">${t(carrierOf(s, p) ? 'pick.shortPaused' : 'pick.short').replace('{c}', String(Math.round(REPAIR.shortChance * 100))).replace('{t}', left)}</span> · ${patch}`;
+  return `<span class="warn">${t(isCarried(s, p) ? 'pick.shortPaused' : 'pick.short').replace('{c}', String(Math.round(REPAIR.shortChance * 100))).replace('{t}', left)}</span> · ${patch}`;
 }
 
 /** The two orders for a damaged robot: send the closest robot, or the closest idle one, with its distance and the job it leaves. */
@@ -109,10 +112,10 @@ function pickupButtons(s: GameState, p: Person): string {
 }
 const noFacility = (s: GameState) => (operational(s, 'repair_shop').length ? '' : `<div class="bad small">⚠ ${t('pick.noFacility')}</div>`);
 
-/** Damaged robots that need pickup, each with the helpers to send; then the ones a helper was already sent for. */
+/** Damaged robots that need pickup, each with the helpers to send; then the ones a helper or truck was already sent for. */
 export function pickupPanel(s: GameState, person: number | null): string {
   const need = needPickup(s);
-  const coming = s.people.filter((p) => p.injured && helperOf(s, p));
+  const coming = s.people.filter((p) => p.injured && (helperOf(s, p) || truckFor(s, p)));
   const row = (p: Person, acts: string) => {
     const reg = regionAt(p.x, p.y);
     return `<div class="pk-row ${p.id === person ? 'on' : ''}">
@@ -207,10 +210,16 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
     const tags = targetPlot?.tags ?? [];
     const forced = needsReinforced(sel.sector, sel.slot);
     const reinf = forced || land.reinforced;
-    const availableFactoryZones = [
-      { region: undefined, label: t('minimap.homeLand') },
-      ...s.regions.map((r) => ({ region: r.id, label: regionName(r) })),
-    ].filter((zone) => PLOTS.some((p) => p.region === zone.region && !buildingAtPlot(s, p.sector, p.slotIndex) && canBuildInZone(s, 'robot_factory', p)));
+    /** Why a one-per-zone building can't go here, and the zones that still have room for one. */
+    const zoneFullHint = (ty: BuildingType) => {
+      const zones = [
+        { region: undefined, label: t('minimap.homeLand') },
+        ...s.regions.map((r) => ({ region: r.id, label: regionName(r) })),
+      ].filter((zone) => PLOTS.some((p) => p.region === zone.region && !buildingAtPlot(s, p.sector, p.slotIndex) && canBuildInZone(s, ty, p)));
+      return `<small class="bad">${t('zone.full').replace('{b}', t('b.' + ty))} ${zones.length
+        ? t('zone.available').replace('{zones}', zones.map((z) => z.label).join(', '))
+        : t('zone.noneAvailable')}</small>`;
+    };
     const toggle = `<div class="reinf ${forced ? 'forced' : ''}">
       <button class="${reinf ? 'toggled' : ''}" data-act="reinforce" ${forced ? 'disabled' : ''}>🏰 ${t('reinf.build')}</button>
       <span class="muted small">${forced ? t('reinf.forced') : t('reinf.hint').replace('{c}', String(Math.round((REINFORCED.costMult - 1) * 100))).replace('{h}', String(Math.round((REINFORCED.hpMult - 1) * 100)))}</span>
@@ -221,15 +230,10 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
       const def = BUILDINGS[ty];
       const bonus = SECTOR_BONUS[ty] === sel.sector || (ty === 'generator' && tags.includes('geothermal')) || (ty === 'extractor' && tags.includes('ore'))
         ? '<span class="good">★</span>' : '';
-      const factoryZoneFull = ty === 'robot_factory' && !!targetPlot && !canBuildInZone(s, ty, targetPlot);
-      const factoryHint = factoryZoneFull
-        ? `<small class="bad">${t('factory.zoneFull')}${availableFactoryZones.length
-          ? ` ${t('factory.zonesAvailable').replace('{zones}', availableFactoryZones.map((z) => z.label).join(', '))}`
-          : ` ${t('factory.noZonesAvailable')}`}</small>`
-        : '';
+      const zoneHint = def.perZone && targetPlot && !canBuildInZone(s, ty, targetPlot) ? zoneFullHint(ty) : '';
       return `<button class="bitem" data-act="build:${ty}" ${canBuild(s, ty, reinf, targetPlot) ? '' : 'disabled'}>
         <span class="dot" style="background:${theme.buildings[ty].color}"></span>
-        <span class="name">${t('b.' + ty)} ${bonus}<small>${t('bd.' + ty)}</small>${factoryHint}</span>
+        <span class="name">${t('b.' + ty)} ${bonus}<small>${t('bd.' + ty)}</small>${zoneHint}</span>
         <span class="meta">🧱${plotBuildCost(s, ty, reinf, targetPlot)} · ⚡${def.energy > 0 ? '+' : ''}${def.energy} · ${def.buildTime}s${def.unique && s.buildings.some((x) => x.type === ty) ? ` · ${t('onlyOne')}` : ''}</span>
       </button>`;
     }).join('');
@@ -279,6 +283,10 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
   }
   if (b.type === 'drone_pad' && built) facts.push([`✈ ${t('cargo.deliveries')}`, droneLine(s)]);
   if (b.type === 'robot_factory' && built) facts.push([`🤖 ${t('factory.production')}`, factoryLine(s, b)]);
+  if (b.type === 'truck_depot' && built) {
+    facts.push([`🚚 ${t('truck.title')}`, truckLine(s, b)]);
+    facts.push([`📡 ${t('truck.signals')}`, `<b>${signalsFor(s, b).length}</b>`]);
+  }
 
   const crew = cap === 0 && b.workers === 0 ? `<div class="muted small">${t('noStaffNeeded')}</div>`
     : `<div class="bc-crew">
@@ -302,6 +310,7 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
     ${crew}
     ${lacksCrew(b) ? `<div class="warn small">⚠ ${t('noCrew')}</div>` : ''}
     ${queueList(s, b)}
+    ${b.type === 'truck_depot' && built ? truckList(s, b) : ''}
     ${crewList(s, b)}
     ${b.emergency && b.repairing ? `<div class="bad small">🚨 ${t('emergencyRisk')}</div>` : ''}
     ${canRepair && strike ? `<div class="warn small">🚨 ${t('emergencyHint').replace('{cost}', String(PRODUCTION.emergencyRepairCostPct)).replace('{time}', String(PRODUCTION.emergencyRepairTimePct))}</div>` : ''}
@@ -336,6 +345,29 @@ export function factoryLine(s: GameState, b: Building): string {
   if (b.make >= 0) return `${t('factory.building')} ${steadyPct(b.make)}${b.present === 0 ? ` · <span class="warn">${t('noCrew')}</span>` : ''}`;
   if (s.people.length >= totalPlaces(s)) return `<span class="warn">${t('factory.full')}</span>`;
   return `<span class="warn">${t('factory.needs').replace('{n}', String(robotCost(s)))}</span>`;
+}
+
+/** A depot's trucks: how many it has, then the next one's progress or why it waits. */
+function truckLine(s: GameState, b: Building): string {
+  const n = trucksOf(s, b).length;
+  const count = `<b>${n}/${TRUCKS.perDepot}</b>`;
+  if (b.make >= 0) return `${count} · ${t('truck.next')} ${steadyPct(b.make)}`;
+  return n >= TRUCKS.perDepot ? count : `${count} · <span class="warn">${t('truck.needs').replace('{n}', String(truckCost(s)))}</span>`;
+}
+
+/** What a truck is doing. */
+function truckStatus(s: GameState, tr: Truck): string {
+  const doing = tr.pickup === null ? t(isParked(s, tr) ? 'truck.parked' : 'truck.back')
+    : t(tr.hauling ? 'truck.haul' : 'truck.pickup').replace('{n}', String(tr.pickup));
+  return tr.waiting ? `${doing} · <span class="warn">${t('truck.waiting')}</span>` : doing;
+}
+
+/** Each of a depot's trucks and what it is doing. */
+function truckList(s: GameState, b: Building): string {
+  const rows = trucksOf(s, b).map((tr, i) => `<div class="small"><b>${t('truck.n').replace('{n}', String(i + 1))}</b> · ${truckStatus(s, tr)}</div>`);
+  return `${operational(s, 'repair_shop').length ? '' : `<div class="bad small">⚠ ${t('truck.noFacility')}</div>`}
+    <h4 class="bc-sec">🚚 ${t('truck.title')}</h4>
+    <div class="rlist">${rows.join('') || `<div class="muted small">${t('truck.none')}</div>`}</div>`;
 }
 
 /**

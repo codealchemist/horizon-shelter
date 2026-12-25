@@ -55,6 +55,7 @@ print(export(root, "water_tower"))       # export(None, name) for a kit of loose
 | `strut(part, mat, p0, p1, w, h=None, bevel=0)` | Box beam between two game points. |
 | `along(a, b)` | `(matrix, length)` standing a shape built along +Z from Blender point `a` to `b` (for round beams: `cyl(r, r, length)`). |
 | `lattice(part, h, rb, rt, mat, x, y, z, levels=4)` | Four-legged braced tower (frustum). |
+| `solar(part, w, d, matrix, cols=3, rows=2)` | A framed solar panel lying flat, bottom centre at the matrix (tilt it with `at(...) @ Rx(a)`). |
 | `light(parent, color, make, matrix, name=None)` | A part the game lights up (sidecar `light`); unnamed lights are `light_1`, `light_2` … per model. Colours: `WARM`, `CYAN`, `RED_LIGHT` or any hex. |
 | `spin(name, parent, location, axis, speed)` | Returns `(part, kw)`: add pieces, then `part.build(**kw)`. `axis` is the game's (`"y"` = vertical). Sidecar `spin`. |
 | `beam(name, parent, location)` | A marker with no mesh where the scan beam starts (sidecar `beam`). `empty(name, parent, location)` is a plain marker. |

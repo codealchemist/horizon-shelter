@@ -5,11 +5,12 @@
  * badges, power lines, coverage, risk, the selection and markers on people.
  */
 import { iconImage, IconName } from './icons';
-import { DisasterId, DRONES, HOME, inRect, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, WORLD } from './config';
+import { DisasterId, DRONES, HOME, inRect, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, TRUCKS, WORLD } from './config';
 import { PlotTag, regionRect } from './regions';
 import { t } from './i18n';
 import { activeEvents, energy, forecast } from './sim';
 import { bootProgress, coverageAt, defenseRadius, insideAt, repairQueue, repairStations, shelterCounts } from './people';
+import { trucksOf } from './trucks';
 import {
   Building, buildingAtPlot, emergencyRepair, flat, GameState, isActive, isBuilt, LAND, lacksCrew, lowBattery, Plot, plotAt, PLOTS, protection,
   sectorRects,
@@ -536,6 +537,7 @@ export class Renderer {
         this.pill(p.x, y, 'home-shield', `${inside}/${cap}${coming > 0 ? ` +${coming}` : ''}`, bg);
         y += 24;
       }
+      if (b.type === 'truck_depot' && isBuilt(b)) this.pill(p.x, y, 'truck', `${trucksOf(s, b).length}/${TRUCKS.perDepot}`, '#f28482');
       const queued = repairQueue(s, b).length;
       if (b.type === 'repair_shop' && isBuilt(b)) this.pill(p.x, y, 'tool', `${insideAt(s, b.uid, 'repair')}/${repairStations(b)}${queued ? ` +${queued}` : ''}`, '#f4f4f4');
       if (b.spares > 0 || b.charging.length > 0) this.pill(p.x, y + (b.type === 'repair_shop' ? 24 : 0), 'battery-charging', `${b.spares}${b.charging.length ? ` +${b.charging.length}` : ''}`, '#c6f68d');

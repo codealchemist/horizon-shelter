@@ -8,7 +8,7 @@
 export type SectorId = 'center' | 'lowlands' | 'north_ridge' | 'perimeter';
 export type BuildingType =
   | 'main_shelter' | 'extractor' | 'generator' | 'warehouse'
-  | 'engineering' | 'defense' | 'detection' | 'charging_bay' | 'repair_shop' | 'drone_pad' | 'sewer' | 'robot_factory';
+  | 'engineering' | 'defense' | 'detection' | 'charging_bay' | 'repair_shop' | 'drone_pad' | 'sewer' | 'robot_factory' | 'truck_depot';
 export type DisasterId =
   | 'earthquake' | 'flood' | 'meteor_shower' | 'lightning_storm' | 'heatwave' | 'blizzard';
 export type TechId = 'det_1' | 'det_2' | 'det_3' | 'eng_1' | 'eng_2' | 'eng_3' | 'pwr_1' | 'pwr_2';
@@ -17,7 +17,7 @@ export type PhaseId = 'prep' | 'alert' | 'impact' | 'recovery';
 export const SECTORS: SectorId[] = ['center', 'lowlands', 'north_ridge', 'perimeter'];
 export const BUILDING_TYPES: BuildingType[] = [
   'main_shelter', 'extractor', 'generator', 'warehouse', 'engineering', 'defense', 'detection', 'charging_bay', 'repair_shop', 'drone_pad',
-  'sewer', 'robot_factory',
+  'sewer', 'robot_factory', 'truck_depot',
 ];
 export const DISASTERS: DisasterId[] = [
   'earthquake', 'flood', 'meteor_shower', 'lightning_storm', 'heatwave', 'blizzard',
@@ -94,6 +94,17 @@ export interface BuildingDef {
  */
 export const FACTORY = { robotH: 16, cost: 80, perZone: 1 };
 
+/**
+ * Truck depot (one per zone): it builds up to `perDepot` solar trucks on its own, one at a time, each `buildH` hours and
+ * paid when it starts. Trucks fetch damaged robots in their zone and take them to a Repair facility (lifting: REPAIR.pickupSec).
+ */
+export const TRUCKS = {
+  perZone: 1, perDepot: 2, cost: 50, buildH: 8,
+  speed: 110,               // world units / game second (robots walk at PEOPLE.walkSpeed)
+  /** Bot allies build a depot in a zone with at least this many buildings (few robots work in emptier ones). */
+  botMinBuildings: 4,
+};
+
 export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   main_shelter: { cost: 0, energy: 10, buildTime: 0, maxWorkers: 2, maxHp: 100, buildable: false }, // [GDD]
   // maxWorkers 0 = runs on its own once built (crews still build and repair it); it can get defects (see DEFECTS).
@@ -108,6 +119,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   drone_pad:    { cost: 95, energy: -6, buildTime: 24, maxWorkers: 0, maxHp: 110, buildable: true, unique: true },
   sewer:        { cost: 70, energy: -4, buildTime: 20, maxWorkers: 0, maxHp: 120, buildable: true },
   robot_factory: { cost: 110, energy: -8, buildTime: 26, maxWorkers: 1, maxHp: 110, buildable: true, perZone: FACTORY.perZone },
+  truck_depot:  { cost: 90, energy: -6, buildTime: 22, maxWorkers: 0, maxHp: 100, buildable: true, perZone: TRUCKS.perZone },
 };
 
 /** Self-running buildings that can break down. Charging bays run on their own too but never break. */
@@ -333,6 +345,7 @@ export const SHELTER: Partial<Record<BuildingType, { places: number; protection:
   sewer: { places: 2, protection: 0.7 },
   charging_bay: { places: 4, protection: 0.6 },
   warehouse: { places: 2, protection: 0.5 },
+  truck_depot: { places: 0, protection: 0 },
 };
 /** Any other finished building: a corner to park in, light protection. */
 export const SHELTER_DEFAULT = { places: 2, protection: 0.3 };

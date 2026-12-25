@@ -32,6 +32,7 @@ export function fromSaveFile(data: unknown): GameState {
     defects: { ...base.defects, ...(st.defects ?? {}) },
     people: st.people ?? base.people,
     buildings: st.buildings ?? base.buildings,
+    trucks: st.trucks ?? [],
     reports: st.reports ?? [],
     log: st.log ?? [],
   };
