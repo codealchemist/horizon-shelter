@@ -416,7 +416,7 @@ export function freeStations(s: GameState): number {
 
 /** Working robots worn past `minWear` with no maintenance order yet, most worn first. */
 export function serviceCandidates(s: GameState, minWear: number = WEAR.safeH): Person[] {
-  return s.people.filter((q) => canWork(q) && !q.service && q.wear >= minWear).sort((a, b) => b.wear - a.wear);
+  return s.people.filter((q) => canWork(q) && !q.localShelter && !q.service && q.wear >= minWear).sort((a, b) => b.wear - a.wear);
 }
 
 function setDest(p: Person, kind: Person['dest']['kind'], uid: string | null) {
@@ -527,11 +527,20 @@ function chooseDest(s: GameState, p: Person) {
   setDest(p, 'loiter', null); // idle: parks by the Main Shelter
 }
 
+export function restartPaused(s: GameState, b: Building): boolean {
+  return s.cover && !emergencyRepair(b) && coverSectors(s).has(b.sector);
+}
+
 /** Spend the restart interval protected. Travel and battery drain begin on the next tick. */
 function waitInShelter(s: GameState, p: Person, dt: number): boolean {
   if (p.inside !== 'shelter' || p.injured || !p.job) return false;
-  if (!p.localShelter && emergencyRepair(s.buildings.find((b) => b.uid === p.job))) restartWorker(p);
-  if (p.restartIn === undefined) return !!p.localShelter;
+  const job = s.buildings.find((b) => b.uid === p.job);
+  if (!p.localShelter) {
+    if (!emergencyRepair(job)) { delete p.restartIn; return false; }
+    restartWorker(p);
+  }
+  else if (job && restartPaused(s, job)) return true;
+  if (p.restartIn === undefined) return true;
   p.restartIn -= dt;
   if (p.restartIn <= 1e-9) {
     const onSite = p.at === p.job;
@@ -653,10 +662,11 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
 }
 
 export const canCancelCharge = (p: Person) => p.chargeOrder || p.dest.kind === 'charge';
-export const canSetUntilFlat = (p: Person) => !p.injured && !flat(p) && p.dest.kind !== 'charge';
+export const canSetUntilFlat = (p: Person) => !p.localShelter && !p.injured && !flat(p) && p.dest.kind !== 'charge';
 
 /** Send a robot to charge (it waits at the station once full), or cancel the order. */
 export function orderCharge(p: Person, on: boolean) {
+  if (on && p.localShelter) return;
   if (!on && canCancelCharge(p)) {
     if (p.dest.kind === 'charge') setDest(p, 'loiter', null);
     p.parked = null;
@@ -692,7 +702,7 @@ function finishService(s: GameState, p: Person) {
 
 /** Order (or cancel) maintenance for a working robot. Needs a standing Repair facility. */
 export function sendForService(s: GameState, p: Person, on: boolean): boolean {
-  if (on && (p.injured || !standing(s, 'repair_shop').length)) return false;
+  if (on && (p.localShelter || p.injured || !standing(s, 'repair_shop').length)) return false;
   p.service = on;
   if (!on && p.inside === 'repair') { p.inside = null; p.at = null; p.heal = 0; }
   return true;

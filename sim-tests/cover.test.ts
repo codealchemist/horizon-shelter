@@ -218,3 +218,47 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   ppl.updatePeople(s, 1, null);
   ok('exposed on emergency duty', p.inside === 'work' && st.emergencyRepair(b));
 }
+
+// Take cover can precede a restart or interrupt its countdown.
+for (const coverFirst of [true, false]) {
+  const s = fresh();
+  const b = sim.build(s, 'extractor', 'lowlands', 0)!;
+  sim.advanceClock(s, 60, false);
+  const [p, q] = s.people.filter((r) => r.job === b.uid);
+  ppl.shelterHere(s, b);
+  sim.triggerManual(s, ['heatwave']);
+  if (coverFirst) sim.setCover(s, true);
+  ppl.restartWorker(p);
+  ppl.restartWorker(q);
+  ppl.updatePeople(s, 1, null);
+  sim.setCover(s, true);
+  for (let i = 0; i < 5; i++) ppl.updatePeople(s, 1, null);
+  const order = coverFirst ? 'before' : 'during';
+  ok(`cover ${order} restart holds both workers in place`, [p, q].every((r) => st.sheltered(r) && r.at === b.uid));
+  b.hp = 60;
+  ok(`emergency after cover ${order} restart`, sim.repair(s, b));
+  ppl.updatePeople(s, 2.9, null);
+  ok(`full emergency delay with cover ${order} restart`, st.sheltered(p) && p.at === b.uid);
+  ppl.updatePeople(s, 0.1, null);
+  ok(`emergency overrides cover ${order} restart`, p.inside === 'work' && p.at === b.uid);
+}
+
+{
+  const s = fresh();
+  const b = sim.build(s, 'extractor', 'lowlands', 0)!;
+  sim.advanceClock(s, 60, false);
+  ppl.shelterHere(s, b);
+  const p = s.people.find((r) => r.job === b.uid)!;
+  const panel = side.personPanel(s, p);
+  ok('local shelter hides charge and service orders', !panel.includes('pcharge:') && !panel.includes('pservice:') && !side.crewList(s, b).includes('bcharge:'));
+  ppl.restartWorker(p);
+  ppl.updatePeople(s, 1, null);
+  sim.setCover(s, true);
+  ppl.updatePeople(s, 4, null);
+  ok('restart visibly paused', side.personPanel(s, p).includes('Waiting for all clear'));
+  sim.setCover(s, false);
+  ppl.updatePeople(s, 1.9, null);
+  ok('remaining restart time preserved', st.sheltered(p));
+  ppl.updatePeople(s, 0.1, null);
+  ok('restart finishes after all clear', p.inside === 'work' && p.at === b.uid);
+}

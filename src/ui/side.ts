@@ -1,6 +1,6 @@
 import { BATTERY, DRONES, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PEOPLE, PRODUCTION, REPAIR, SectorId, TECHS, TechId, WEAR } from '../config';
 import { t } from '../i18n';
-import { canShelterHere, canCancelCharge, canSetUntilFlat, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, shelterCounts, workerCap } from '../people';
+import { restartPaused, canShelterHere, canCancelCharge, canSetUntilFlat, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, shelterCounts, workerCap } from '../people';
 import { eventNames } from '../report';
 import { canBuild, canBuildInZone, energy, needsReinforced, regionName, repairCost, techAvailable, underStrike } from '../sim';
 import { goalCard, mountainRule } from './goal';
@@ -82,7 +82,7 @@ function wearLine(p: Person): string {
 function shelterAction(s: GameState, b: Building, p: Person) {
   if (p.localShelter && p.job === b.uid) return p.restartIn === undefined
     ? `<button data-act="prestart:${p.id}">${t('ps.backToWork')}</button>`
-    : `<small>${Math.ceil(p.restartIn)} s</small>`;
+    : `<small>${restartPaused(s, b) ? t('ps.restartPaused') : Math.ceil(p.restartIn) + ' s'}</small>`;
   return canShelterHere(s, b, p) ? `<button data-act="pshelter:${p.id}">${t('ps.shelterHere')}</button>` : '';
 }
 
@@ -90,10 +90,10 @@ export function personPanel(s: GameState, p: Person): string {
   const job = p.job ? s.buildings.find((b) => b.uid === p.job) : undefined;
   const link = (b: Building) => `<button class="link" data-act="pick:${b.uid}">${bLabel(s, b.uid)}</button>`;
   const shop = standing(s, 'repair_shop').length > 0;
-  const service = p.injured ? ''
+  const service = p.localShelter || p.injured ? ''
     : p.service ? `<button class="toggled" data-act="pservice:${p.id}">🔧 ${t('ps.serviceCancel')}</button>`
     : `<button data-act="pservice:${p.id}" ${shop ? '' : `disabled title="${t('ps.serviceNeeds')}"`}>🔧 ${t('ps.service')}</button>`;
-  const charge = p.injured || flat(p) ? ''
+  const charge = p.localShelter || p.injured || flat(p) ? ''
     : canCancelCharge(p) ? `<button class="toggled" data-act="pcharge:${p.id}">🔌 ${t('ps.chargeCancel')}</button>`
     : p.parked ? `<button class="toggled" data-act="pback:${p.id}">▶ ${t('ps.backToWork')}</button>`
     : `<button data-act="pcharge:${p.id}">🔌 ${t('ps.charge')}</button>`;

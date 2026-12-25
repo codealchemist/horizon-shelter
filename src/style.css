@@ -597,7 +597,8 @@ h4 .ic, .schip .ic, .hstat .ic, .legend .ic, .chip .ic { width: 1.05em; height: 
 .bc-crew b { min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
 .bc-sec { margin: 4px 0 0; display: flex; align-items: center; gap: 6px; }
 .rlist { display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow-y: auto; }
-.rrow { display: flex; align-items: center; gap: 4px; }
+.rrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.rrow > :not(.rr-select, .rr-release) { order: 1; flex-basis: 100%; }
 .rr-select { display: grid; grid-template-columns: 30px 18px minmax(0, 1fr) auto auto 10px; align-items: center; gap: 6px; padding: 6px 8px; text-align: left; min-width: 0; flex: 1; }
 .rr-release { flex: none; width: 32px; height: 32px; padding: 0; }
 .rr-id { font-size: 13px; font-variant-numeric: tabular-nums; }
