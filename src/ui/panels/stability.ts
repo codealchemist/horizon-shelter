@@ -4,7 +4,7 @@ import { coverageAt } from '../../people';
 import { eventNames } from '../../report';
 import { activeEvents, energy, forecast, stabilityRegen, warningLevel } from '../../sim';
 import { isBuilt, operational, plotOf, sewerGuard } from '../../state';
-import { chip, InfoCtx, insight, meter, miniBars, mxFrame, pastReport, r0, ruleCards, sparkline, stackBar, trendDelta } from '../helpers';
+import { chip, domeRule, InfoCtx, insight, meter, miniBars, mxFrame, pastReport, r0, ruleCards, sparkline, stackBar, trendDelta } from '../helpers';
 
 export function stabilityHtml(c: InfoCtx): string {
   const s = c.s;
@@ -33,7 +33,7 @@ export function stabilityHtml(c: InfoCtx): string {
   if (tab === 'overview') {
     const last = s.reports[s.reports.length - 1];
     const housing = operational(s, 'charging_bay').length;
-    const guard = sewerGuard(s);
+    const guard = sewerGuard(s).average;
     const lvl = warningLevel(s);
     body = `<div class="groups">
       <section class="group wide"><h4>🛡 ${t('stability')}</h4>
@@ -65,7 +65,7 @@ export function stabilityHtml(c: InfoCtx): string {
   } else {
     body = ruleCards([
       ['🌪', t('rule.st.1.t'), t('rule.st.1.b')],
-      ['◎', t('rule.st.2.t'), t('rule.st.2.b')],
+      ['◎', t('rule.st.2.t'), `${t('rule.st.2.b')} ${domeRule()}`],
       ['✚', t('rule.st.3.t'), t('rule.st.3.b').replace('{i}', String(PRODUCTION.stabilityPerInjury)).replace('{d}', String(PRODUCTION.stabilityPerDeath))],
       ['📈', t('rule.st.4.t'), t('rule.st.4.b')],
       ['🏚', t('rule.st.5.t'), t('rule.st.5.b')],

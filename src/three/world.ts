@@ -579,7 +579,7 @@ export class World3D {
     this.updateSteam(s, dt);
 
     const foreshadow = fc.revealed && !s.wave.impactTriggered ? s.wave.events : [];
-    this.fx.floodGuard = sewerGuard(s);
+    this.fx.floodGuard = sewerGuard(s).average;
     this.fx.update(dt, time, events, this.fxLevel, foreshadow);
     this.applyMood(s, events);
 
@@ -982,7 +982,7 @@ export class World3D {
     const seen = new Set<string>();
     let i = 0;
     for (const b of s.buildings) {
-      if (b.type !== 'detection' || !isBuilt(b) || b.hp <= 0 || b.present <= 0) continue;
+      if (b.type !== 'detection' || !isActive(b)) continue;
       const e = this.entries.get(b.uid);
       if (!e?.model.beamFrom) continue;
       seen.add(b.uid);

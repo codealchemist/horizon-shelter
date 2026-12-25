@@ -9,7 +9,7 @@ import { DisasterId, DRONES, HOME, inRect, PLOT_SIZE, SECTOR_RECTS, SECTORS, Sec
 import { PlotTag, regionRect } from './regions';
 import { t } from './i18n';
 import { activeEvents, energy, forecast } from './sim';
-import { defenseRadius, insideAt, repairStations, shelterCounts, workingCounts } from './people';
+import { coverageAt, defenseRadius, insideAt, repairStations, shelterCounts, workingCounts } from './people';
 import {
   Building, buildingAtPlot, emergencyRepair, flat, GameState, isActive, isBuilt, LAND, lacksCrew, lowBattery, Plot, plotAt, PLOTS, protection,
   sectorRects,
@@ -497,8 +497,10 @@ export class Renderer {
    * Finished buildings show robots sheltering out of the building's places ("+n" on the way; the colour shows how well
    * it protects) and, where robots work, robots working out of its most workers. Clinic beds,
    * and warnings on buildings nobody is working.
+   * With the coverage layer on, how much damage the domes over a building cut (the bunker needs none).
    */
   private drawBadges(s: GameState) {
+    const ratio = energy(s).ratio;
     for (const b of s.buildings) {
       const p = this.plotOf(b);
       if (!p) continue;
@@ -524,6 +526,9 @@ export class Renderer {
       }
       if (b.type === 'repair_shop' && isBuilt(b)) this.pill(p.x, y, 'tool', `${insideAt(s, b.uid, 'repair')}/${repairStations(b)}`, '#f4f4f4');
       if (b.spares > 0 || b.charging.length > 0) this.pill(p.x, y + (b.type === 'repair_shop' ? 24 : 0), 'battery-charging', `${b.spares}${b.charging.length ? ` +${b.charging.length}` : ''}`, '#c6f68d');
+      // above the other bottom badges: below them, the area's edge would cut it off on the last row of plots
+      const cut = this.theme.layers.coverage && b.type !== 'main_shelter' ? coverageAt(s, p.x, p.y, ratio) : 0;
+      if (cut > 0) this.pill(p.x, p.y + PLOT_SIZE * 0.52 - 24, 'shield', `${Math.round(cut * 100)}%`, '#7bd389');
       // top centre: the corners hold the broken-down and nobody-working badges
       if (emergencyRepair(b)) this.pill(p.x, p.y - PLOT_SIZE * 0.42, 'alert-triangle', '', '#ff5d5d', '#fff');
       if (b.defect) this.pill(p.x - PLOT_SIZE * 0.3, p.y - PLOT_SIZE * 0.42, 'tool', '', '#ff5d5d', '#fff');
