@@ -29,7 +29,9 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   sim.advanceClock(s, 60, false);
   const hitCrew = s.people.filter((p) => p.job === hit.uid);
   sim.triggerManual(s, ['lightning_storm']); // North Ridge and Center
-  // Lightning can injure even off-sector robots. Isolate the cover order from random casualties.
+  // Lightning can injure even off-sector robots, and a damaged robot can't walk to shelter. Isolate the cover order from
+  // random casualties: how much damage each robot takes was already rolled when it was made.
+  for (const p of s.people) p.toughness = 1e9;
   const random = Math.random;
   try {
     Math.random = () => 0.5;
