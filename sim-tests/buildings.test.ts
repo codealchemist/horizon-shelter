@@ -173,3 +173,39 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
   sim.advanceClock(s, 1, true);
   ok('automatic detection research retains two operators worth of output', Math.abs((s.activeResearch?.progress ?? 0) - expected) < 1e-6);
 }
+
+// A repair borrows robots without replacing permanent assignments.
+{
+  const s = fresh();
+  const b = s.buildings[0];
+  const [worker, guest, near, far, other, last] = s.people;
+  const pl = st.plotOf(b);
+  b.hp -= 20;
+  for (const [i, p] of s.people.entries()) Object.assign(p, { x: pl.x + i * 10, y: pl.y });
+  Object.assign(worker, { at: b.uid, inside: 'work', dest: { kind: 'job', uid: b.uid } });
+  Object.assign(guest, { at: b.uid, inside: 'shelter', dest: { kind: 'shelter', uid: b.uid } });
+  other.job = b.uid; last.service = true;
+  other.x = pl.x;
+  ok('insiders, idle by distance, then busy',
+    ppl.repairCandidates(s, b).map(p => p.id).join() === [worker, guest, near, far, other, last].map(p => p.id).join());
+  ok('pick a sheltered individual', sim.repair(s, b, 1, guest.id) && b.workers === 1 && !st.sheltered(guest) && !b.present);
+  ppl.updatePeople(s, 2, null);
+  ppl.syncBuildings(s);
+  ok('no repair during shelter exit', !b.present);
+  ok('add an insider without paying again', sim.repair(s, b, 1, worker.id) && b.present === 1);
+  ppl.assignJob(s, b); ppl.assignJob(s, b);
+  ok('four maximum', b.workers === 4 && !ppl.assignJob(s, b));
+  sim.setCover(s, true);
+  sim.advanceClock(s, 20, false);
+  ok('shelter and job restored', !b.repairing && st.sheltered(guest) && worker.job === b.uid);
+}
+{
+  const s = fresh();
+  const b = sim.build(s, 'warehouse', 'north_ridge', 0)!;
+  sim.advanceClock(s, 40, false);
+  b.hp -= 10;
+  ok('order two', sim.repair(s, b, 2) && b.workers === 2);
+  const crew = s.people.filter(p => p.repairReturn);
+  sim.advanceClock(s, 40, false);
+  ok('idle crew waits nearby', crew.every(p => !p.job && p.dest.kind === 'loiter' && p.dest.uid === b.uid));
+}

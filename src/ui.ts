@@ -366,7 +366,8 @@ export class UI {
       case 'cover': setCover(s, !s.cover); break;
       case 'build': if (sel) build(s, arg as BuildingType, sel.sector, sel.slot, 0, this.reinforced); break;
       case 'workers': if (selB) { if (arg === '+') assignJob(s, selB); else unassignJob(s, selB); } break;
-      case 'repair': if (selB) repair(s, selB); break;
+      case 'repair': if (selB) repair(s, selB, +arg); break;
+      case 'repairRobot': if (selB) repair(s, selB, 1, +arg); break;
       case 'mtab': this.modalTab = arg; this.modalFilter = 'all'; this.renderModal(); break;
       case 'mfilter': this.modalFilter = arg; this.renderModal(); break;
       case 'demolish': if (selB) demolish(s, selB); break;

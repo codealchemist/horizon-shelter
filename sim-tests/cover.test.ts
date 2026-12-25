@@ -128,7 +128,7 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   sim.triggerManual(s, ['heatwave']);
   const theme = { buildings: { warehouse: { color: '#fff' } } } as any;
   const card = side.buildPanel(s, { sector: 'north_ridge', slot: 2 }, theme);
-  ok('emergency price and penalties', card.includes('data-act="repair" class="danger-btn" disabled') && card.includes('🧱9') && card.includes('15%') && card.includes('10%'));
+  ok('emergency price and penalties', [1, 2, 3, 4].every(n => card.includes(`data-act="repair:${n}" class="danger-btn" disabled`)) && card.includes('🧱9') && card.includes('15%') && card.includes('10%'));
   ok('normal price cannot buy an emergency repair', !sim.repair(s, urgent));
   s.resources.materials = 9;
   ok('emergency surcharge rounds only once', sim.repair(s, urgent) && s.resources.materials === 0);

@@ -2,7 +2,7 @@ import { BATTERY, BUILDINGS, BuildingType, CAPS, CLOCK, COOP, DISASTER_DEFS, Dis
 import { setGroundRegions } from './ground';
 import { frontierCells, generateRegion, inMountains, PlotTag, Region, regionRect, regionSlot } from './regions';
 
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 
 export interface Building {
   uid: string;
@@ -49,6 +49,7 @@ export interface Person {
   id: number;
   /** Building uid this person works at, or null (idle). */
   job: string | null;
+  repairReturn?: { job: string | null; dest: Person['dest']; delay: number };
   /** Where they are heading. uid null for 'shelter' means "no free shelter: huddle in place". */
   dest: { kind: DestKind; uid: string | null };
   /** Building uid they are inside, if any. */
