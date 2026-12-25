@@ -169,6 +169,51 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   ok(`drones land at a self-running pad (${s.drones.deliveries} deliveries, staff ${pad.present}, last ${s.drones.last})`, s.drones.deliveries >= 1 && pad.present === 0 && s.resources.materials > 10);
 }
 
+// A flood misses Center but blocks both east and west exits.
+{
+  const s = fresh();
+  const pad = sim.build(s, 'drone_pad', 'center', 0)!;
+  pad.progress = 1;
+  s.drones.nextAt = s.time;
+  sim.triggerManual(s, ['flood']);
+  ok('even an unaffected pad waits', !s.drones.unloading && !st.dronePose(s));
+  s.manualImpact = null;
+  ppl.updateDrones(s, true);
+  s.time += DRONES.approachSec / 2;
+  ok('held drone flies in after clearance', st.dronePose(s)!.alt > 0);
+  s.time += DRONES.approachSec / 2;
+  ppl.updateDrones(s, true);
+  s.time += DRONES.unloadSec - 1;
+  sim.triggerManual(s, ['flood']);
+  ppl.updateDrones(s, false);
+  ok('interruption loses exactly one crate', !pad.cargo.length && !s.drones.deliveries &&
+    s.log.filter(e => e.msg === t('cargo.lost')).length === 1);
+  for (let i = 1; i < DRONES.approachSec; i++) {
+    s.time++;
+    const pose = st.dronePose(s)!;
+    ok('drone climbs clear of flood', pose.alt > 0 && !st.struckSectors(['flood']).has(st.sectorAt(pose.x, pose.y)));
+  }
+}
+
+// A strike after unloading diverts the departing drone without taking back the crate.
+{
+  const s = fresh();
+  const pad = sim.build(s, 'drone_pad', 'center', 0)!;
+  pad.progress = 1;
+  s.drones.nextAt = s.time;
+  ppl.updateDrones(s, true);
+  s.time += DRONES.unloadSec;
+  ppl.updateDrones(s, true);
+  s.time++;
+  const before = st.dronePose(s)!;
+  sim.triggerManual(s, ['flood']);
+  const after = st.dronePose(s)!;
+  ok('diversion starts in place and preserves the completed delivery', before.x === after.x &&
+    before.y === after.y && before.alt === after.alt && pad.cargo.length === 1 && s.drones.deliveries === 1);
+  s.time++;
+  ok('outbound drone turns north away from flooded wings', st.dronePose(s)!.y < before.y);
+}
+
 // 5b. Landings queue crates at an unstaffed pad, pause at three, then resume after a crate is removed.
 {
   const s = fresh();
@@ -177,6 +222,11 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   ppl.trimCrew(s, pad); ppl.syncBuildings(s);
   s.resources.materials = 10;
   s.drones.nextAt = s.time;
+  ppl.updateDrones(s, true);
+  s.time += DRONES.unloadSec - 1;
+  ppl.updateDrones(s, true);
+  ok('no crate before unload finishes', !pad.cargo.length && !s.drones.deliveries && st.dronePose(s)?.alt === 0);
+  s.time++;
   ppl.updateDrones(s, true);
   ok(`an unstaffed pad receives a crate without changing stock (${pad.present} present, ${pad.cargo})`, pad.present === 0 && pad.cargo.length === 1 && s.resources.materials === 10);
   pad.cargo = ['materials', 'batteries', 'repairs'];
@@ -188,6 +238,10 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   ppl.updateDrones(s, true);
   ok(`a full pad stops drone landings (${pad.cargo.length} crates)`, s.drones.deliveries === n && pad.cargo.length === DRONES.maxCrates);
   pad.cargo.shift();
+  ppl.updateDrones(s, true);
+  s.time += DRONES.approachSec;
+  ppl.updateDrones(s, true);
+  s.time += DRONES.unloadSec;
   ppl.updateDrones(s, true);
   ok(`delivery schedule resumes when a crate is cleared (${pad.cargo.length} crates)`, s.drones.deliveries === n + 1 && pad.cargo.length === DRONES.maxCrates);
 }

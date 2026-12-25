@@ -209,12 +209,13 @@ export interface GameState {
   /** Manually triggered disasters (debug) that run outside the wave clock. */
   manualImpact: { events: DisasterId[]; remaining: number; total: number } | null;
   drones: {
-    /** Cargo drones that have landed so far. */
+    /** Crates successfully unloaded. */
     deliveries: number;
     /** Game time (s.time) of the next landing, or null when none is scheduled. */
     nextAt: number | null;
-    /** Game time of the last landing (for the landing, unloading and take-off animation). */
-    landedAt: number | null;
+    held: boolean;
+    unloading: { since: number; cargo: Cargo } | null;
+    departure: { since: number; x: number; y: number; alt: number; dx: number; dy: number } | null;
     /** What the last drone brought. */
     last: Cargo | null;
   };
@@ -314,7 +315,7 @@ export function createState(playersCount: number, botAllies = true): GameState {
     pendingReport: null,
     incomePerSec: 0,
     time: 0, popTimer: 0, botTimer: 0, uidSeq: 0, personSeq: 0, log: [], manualImpact: null,
-    drones: { deliveries: 0, nextAt: null, landedAt: null, last: null },
+    drones: { deliveries: 0, nextAt: null, held: false, unloading: null, departure: null, last: null },
     defects: { periodEnd: null, queue: [] },
     regions: [], frontier: [], claims: 0, regionSeq: 0, salvaged: [], hazards: [],
     holds: {}, victory: null, pendingVictory: false,
@@ -593,24 +594,45 @@ export function personColor(p: Person): string {
   return '#d9dde3';
 }
 
-/**
- * Where the cargo drone is (world x/y, altitude, heading in radians, 0 = east), or null when none is flying:
- * coming in from the east and settling on the pad, unloading on it, then climbing away to the west.
- */
+/** Pick a clear cardinal exit. If already inside a strike, minimize distance to safety. */
+export function departDrone(s: GameState, from: { x: number; y: number; alt: number }) {
+  const { x, y, alt } = from;
+  const hazards = [...struckSectors(activeEvents(s))].flatMap(sectorRects);
+  let dx = 0, dy = 0, best = Infinity;
+  for (const [u, v] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+    let distance = 0;
+    for (const r of hazards) {
+      // Project each rectangle onto the flight axis, ignoring those behind or beside us.
+      const along = u ? (r.x - x) * u : (r.y - y) * v;
+      const end = along + (u ? r.w * u : r.h * v);
+      const beside = u ? y < r.y || y > r.y + r.h : x < r.x || x > r.x + r.w;
+      if (beside || Math.max(along, end) < 0) continue;
+      if (Math.min(along, end) > 0) { distance = Infinity; break; }
+      distance = Math.max(distance, along, end);
+    }
+    if (distance < best) { best = distance; dx = u; dy = v; }
+  }
+  // With every exit blocked, climb vertically.
+  s.drones.departure = { since: s.time, x, y, alt, dx, dy };
+}
+
+/** World coordinates, altitude and heading in radians (0 = east). */
 export function dronePose(s: GameState): { x: number; y: number; alt: number; heading: number } | null {
+  const T = DRONES.approachSec;
+  const D = s.drones;
+  const d = D.departure;
+  if (d && s.time - d.since < T) {
+    const k = (s.time - d.since) / T;
+    const distance = k * k * 900;
+    return { x: d.x + d.dx * distance, y: d.y + d.dy * distance,
+      alt: d.alt + (260 - d.alt) * Math.min(1, k * 1.6) ** 1.3, heading: Math.atan2(d.dy, d.dx) };
+  }
   const pad = padOf(s);
   if (!pad) return null;
   const pl = plotOf(pad);
-  const T = DRONES.approachSec, U = DRONES.unloadSec;
-  const D = s.drones;
   const rx = pl.x, ry = pl.y + 6;
-  if (D.landedAt !== null && s.time - D.landedAt < U + T) {
-    const since = s.time - D.landedAt;
-    if (since < U) return { x: rx, y: ry, alt: 0, heading: Math.PI };
-    const k = (since - U) / T;
-    return { x: rx - k * k * 900, y: ry - k * 60, alt: Math.min(1, k * 1.6) ** 1.3 * 260, heading: Math.PI };
-  }
-  if (D.nextAt !== null && padOpen(s) && !(s.cover && coverSectors(s).has(pad.sector)) && D.nextAt - s.time <= T && D.nextAt - s.time > 0) {
+  if (D.unloading) return { x: rx, y: ry, alt: 0, heading: Math.PI };
+  if (!D.held && !activeEvents(s).length && D.nextAt !== null && padOpen(s) && !(s.cover && coverSectors(s).has(pad.sector)) && D.nextAt - s.time <= T && D.nextAt - s.time > 0) {
     const k = 1 - (D.nextAt - s.time) / T;
     const far = Math.max(0, 1 - k * 1.25); // over the pad for the last part, then straight down
     return { x: rx + far * far * 900, y: ry - far * 60, alt: 40 + (1 - k) ** 1.2 * 220 - (k > 0.8 ? (k - 0.8) * 200 : 0), heading: Math.PI };
