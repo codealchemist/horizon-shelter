@@ -105,6 +105,7 @@ export function personPanel(s: GameState, p: Person): string {
       <div>${wearLine(p)}</div>
       <div>⛏ ${t('ps.job')}: ${job ? link(job) : `<span class="muted">${t('ps.noJob')}</span>`}</div>
       ${p.inside === 'charge' ? `<div>🔌 ${t('ps.fullIn').replace('{h}', left.toFixed(1))}</div>` : ''}
+      ${p.swapOrder ? `<div>🔋 ${t('ps.swapOrdered')}</div>` : ''}
       ${p.chargeOrder ? `<div>🔌 ${t('ps.chargeOrdered')}</div>` : ''}
       ${p.untilFlat ? `<div class="warn">⚡ ${t('ps.untilFlatOn')}</div>` : ''}
       ${p.service && !p.injured ? `<div>🔧 ${t('ps.serviceOrdered')}${p.inside === 'repair' ? ` · ${Math.round((p.heal / REPAIR.serviceSec) * 100)}%` : ''}</div>` : ''}

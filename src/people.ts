@@ -4,7 +4,7 @@ import { BATTERY, BUILDINGS, CLOCK, DEFENSE, DRONES, INJURY, MOUNTAIN, PEOPLE, P
 import { t } from './i18n';
 import {
   batteryStock, Building, canWork, Inside, Cargo, coverSectors, emergencyRepair, flat, GameState, hpEfficiency, hpFrac, isActive, isBuilt, log,
-  lowBattery, materialCap, operational, occupants, padOf, padOpen, performance, Person, places, plotOf, protection, Report, rollToughness, sectorAt, standing,
+  lowBattery, materialCap, operational, occupants, padOf, padOpen, performance, Person, places, plotOf, protection, Report, rescuing, rollToughness, sectorAt, standing,
 } from './state';
 
 const rand = ([a, b]: [number, number]) => a + Math.random() * (b - a);
@@ -59,7 +59,7 @@ export function assignJob(s: GameState, b: Building): boolean {
   const p0 = plotOf(b);
   // Charged robots first, then the nearest.
   const p = s.people
-    .filter((q) => !q.job && canWork(q) && q.rescue === null)
+    .filter((q) => !q.job && canWork(q) && !rescuing(q))
     .sort((a, c) => Number(lowBattery(a)) - Number(lowBattery(c)) || dist(a.x, a.y, p0.x, p0.y) - dist(c.x, c.y, p0.x, p0.y))[0];
   if (!p) return false;
   p.job = b.uid;
@@ -222,7 +222,7 @@ function dispatchRescues(s: GameState) {
     if (!hasSpare(s)) return; // no spare anywhere: wait for one to recharge
     const job = (p: Person) => (p.job ? s.buildings.find((b) => b.uid === p.job) : undefined);
     const helper = s.people
-      .filter((p) => p !== dead && !p.returning && !p.swapOrder && canWork(p) && p.rescue === null && p.battery >= BATTERY.helperMin && !mustCover(s, p)
+      .filter((p) => p !== dead && !rescuing(p) && !p.swapOrder && canWork(p) && p.battery >= BATTERY.helperMin && !mustCover(s, p)
         && p.dest.kind !== 'charge' && p.dest.kind !== 'repair' && !emergencyRepair(job(p)))
       .sort((a, c) => Number(!!a.job) - Number(!!c.job) || dist(a.x, a.y, dead.x, dead.y) - dist(c.x, c.y, dead.x, dead.y))[0];
     if (!helper) return;
@@ -757,6 +757,7 @@ export function kill(s: GameState, p: Person, report: Report | null) {
     return;
   }
   if (p.rescue !== null) dropRescue(s, p);
+  if (p.returning) rechargeSpare(batteryHome(s, p.returning.from), p.returning.charge);
   s.people = s.people.filter((q) => q !== p);
   for (const q of s.people) if (q.rescue === p.id) dropRescue(s, q);
   s.metrics.deaths++;

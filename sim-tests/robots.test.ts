@@ -460,3 +460,26 @@ for (const ordered of [false, true]) {
   for (let i = 0; i < 600 && !main(s).charging.length; i++) ppl.updatePeople(s, 0.1, null);
   ok('returned battery starts proportional recharge', main(s).charging[0] === BATTERY.rechargeH / 2);
 }
+
+{
+  const s = fresh();
+  const target = s.people[0];
+  target.battery = 0;
+  ppl.orderSpare(s, target);
+  ok('pending swap is visible', personPanel(s, target).includes(t('ps.swapOrdered')));
+  const total = () => {
+    const stock = st.batteryStock(s);
+    return stock.charged + stock.charging + s.people.filter(q => q.carrying || q.returning).length;
+  };
+  const initial = total();
+  for (let i = 0; i < 600 && !s.people.some(q => q.returning); i++) ppl.updatePeople(s, 0.1, null);
+  const helper = s.people.find(q => q.returning)!;
+  const { pStatus } = await import('../src/ui/helpers.ts');
+  ok('return trip still counts as rescuing', pStatus(helper) === 'rescuing' && total() === initial);
+  s.shelter.minSurvivors = s.people.length;
+  ppl.kill(s, helper, null);
+  ok('protected survivor keeps the battery', s.people.includes(helper) && !!helper.returning && total() === initial && !main(s).charging.length);
+  s.shelter.minSurvivors = 1;
+  ppl.kill(s, helper, null);
+  ok('destroyed helper returns battery to recharge without losing stock', !s.people.includes(helper) && total() === initial && main(s).charging[0] === BATTERY.rechargeH);
+}

@@ -543,10 +543,11 @@ export const emergencyRepair = (b: Building | undefined) => !!b && b.emergency &
 export const flat = (p: Person) => p.battery <= 0;
 /** Able to move and work: not damaged, battery not empty. */
 export const canWork = (p: Person) => !p.injured && !flat(p);
+export const rescuing = (p: Person) => p.rescue !== null || !!p.returning;
 
 /** Robots free to take a job: no job, working order, not on a rescue. */
 export function idleWorkers(s: GameState): number {
-  return s.people.filter((p) => !p.job && canWork(p) && p.rescue === null).length;
+  return s.people.filter((p) => !p.job && canWork(p) && !rescuing(p)).length;
 }
 
 // ── Clock & batteries ───────────────────────────────────────────────────────
@@ -587,7 +588,7 @@ export const padOpen = (s: GameState) => { const pad = padOf(s); return !!pad &&
 export function personColor(p: Person): string {
   if (p.injured) return '#ff5d5d';
   if (flat(p)) return '#5b616b';
-  if (p.rescue !== null) return '#9b8cff';
+  if (rescuing(p)) return '#9b8cff';
   if (p.dest.kind === 'shelter') return '#4ee1c1';
   if (p.dest.kind === 'charge' || lowBattery(p)) return '#ff8a3d';
   if (p.inside === 'work') return '#ffd36b';
