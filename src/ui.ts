@@ -2,7 +2,7 @@ import { BuildingType, DISASTER_DEFS, DisasterId, PHASES, SECTOR_RECTS, SectorId
 import { getLang, Lang, setLang, t } from './i18n';
 import { ic, iconize } from './icons';
 import { Install } from './install';
-import { restartWorker, shelterHere, assignJob, backToWork, canCancelCharge, canSetUntilFlat, orderCharge, orderSpare, releasePerson, sendForService, serviceWorn, setUntilFlat, shelterCounts, unassignJob } from './people';
+import { cancelRobotOrder, restartWorker, shelterHere, assignJob, backToWork, canCancelCharge, canSetUntilFlat, orderCharge, orderSpare, releasePerson, sendForService, serviceWorn, setUntilFlat, shelterCounts, unassignJob } from './people';
 import { Area, areaKey, AREAS, areaRect, inRect, Renderer } from './render';
 import { regionRect } from './regions';
 import { shareReport } from './report';
@@ -399,6 +399,7 @@ export class UI {
       case 'brestart':
         for (const p of s.people) if (p.localShelter && (act === 'prestart' ? p.id === +arg : p.job === arg)) restartWorker(p);
         break;
+      case 'pcancel': { const p = s.people.find((q) => q.id === +arg); if (p) cancelRobotOrder(s, p); break; }
       case 'prelease': { const p = s.people.find((q) => q.id === +arg); if (p) releasePerson(s, p); break; }
       case 'pspare': { const p = s.people.find((q) => q.id === +arg); if (p) orderSpare(s, p); break; }
       case 'pcharge': { const p = s.people.find((q) => q.id === +arg); if (p) orderCharge(p, !canCancelCharge(p)); break; }
