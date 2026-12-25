@@ -333,9 +333,11 @@ Every robot is an individual on the map, not just a number. (This section still 
 
 ### Injuries & Deaths
 
-Each impact pulse, every person in an affected sector rolls for injury, unless they are inside the Main Shelter:
+Each impact pulse, every person in an affected sector takes some damage, unless they are inside the Main Shelter. The pulse's risk is:
 
 `risk = base × pulse share × severity × heavy × √threat × sector factor × (1 − protection) × (1 − defense coverage)`
+
+**Damage** (`0–100%`) adds up over the pulses: each adds `−ln(1 − risk) ÷ toughness`, where toughness is a random limit each robot gets when built and again after each repair (exponential, mean `1`). This breaks robots as often as rolling the risk on every pulse would. Below `100%` a robot works normally and keeps its damage after the strike, until it is repaired or sent for maintenance. At `100%` it is injured (or destroyed, see below). Breakdowns, and being hurt when a building falls, fill the bar at once.
 
 `protection` is the building's, for people inside its places (at home or sheltering); `0` otherwise.
 
@@ -345,7 +347,7 @@ Each impact pulse, every person in an affected sector rolls for injury, unless t
 | Severity | Disaster HP damage ÷ `75` (meteors `1.25`, floods `1.08`, earthquakes `0.99`, … heatwaves `0.36`) |
 | Heavy events | Severity ≥ `1.05` → risk and death chance ×`1.6` |
 | Death on injury | `15%` × severity × heavy in the open; `5%` inside a building |
-| Already injured and hit again | `50%` death |
+| Already injured and hit again (rolled on every pulse with the same risk) | `50%` death |
 
 Deaths never take the population below `minSurvivors`.
 
@@ -410,9 +412,9 @@ Each robot has a **battery** (`0–100%`).
 ### Repair Facility
 
 * Damaged robots can't work. They walk to a Repair Facility with a free station (`3` at full HP, fewer when damaged).
-* The facility runs on its own (no technicians, like the power buildings) while it is built, powered and not broken. A robot is repaired in `30s` (slower when the facility is damaged: `×50–100%` by HP) and its **wear goes back to 0**.
+* The facility runs on its own (no technicians, like the power buildings) while it is built, powered and not broken. A robot is repaired in `30s` (slower when the facility is damaged: `×50–100%` by HP) and its **wear goes back to 0**. Its damage goes down evenly from `100%` to `0%` meanwhile.
 * **Damaged robots come first:** a damaged robot may take a station held by a robot in maintenance, which waits for the next free one. Robots already inside keep their place over those on their way. When the facility loses HP (fewer stations) or breaks down, the robots beyond its stations give theirs up and look for another.
-* **Maintenance:** the player can send a working robot for maintenance (robot panel, or "Send for maintenance" for every worn robot in the Robots panel, as many as there are free stations; the Robots panel offers it only while a station is free). A robot in maintenance is never picked to bring a spare battery. It finishes a battery swap first, then goes as soon as a station is free (it keeps working meanwhile), and is serviced in `20s`: wear goes back to 0 and it returns to its job. The order is dropped if no Repair Facility stands. Bot allies send one worn robot (`WEAR.botServiceAt` × `72` h ≈ `65` h) at a time, outside strikes and cover orders.
+* **Maintenance:** the player can send a working robot for maintenance (robot panel, or "Send for maintenance" for every worn robot in the Robots panel, as many as there are free stations; the Robots panel offers it only while a station is free). A robot in maintenance is never picked to bring a spare battery. It finishes a battery swap first, then goes as soon as a station is free (it keeps working meanwhile), and is serviced in `20s`: damage and wear go down to 0 and it returns to its job. The order is dropped if no Repair Facility stands. Bot allies send one worn robot (`WEAR.botServiceAt` × `72` h ≈ `65` h) at a time, outside strikes and cover orders.
 * A robot damaged by a disaster and left unrepaired rolls once after `150s` with a `35%` chance of a fatal short circuit. After `360s` any unrepaired robot is patched up at the Main Shelter: the damage is fixed and its wear drops to at most `36` h.
 
 ### Drone Landing Area & Cargo Drones
@@ -433,7 +435,7 @@ Each robot has a **battery** (`0–100%`).
 ### Robot Controls
 
 * **Select a robot** from a building's robot list or the Robots panel (map taps pick buildings only). A ring marks it on the map (dashed around the building when it is inside). Closing the robot panel goes back to the building it was picked from.
-* The **robot panel** shows what it is doing and where, its battery (hours left), its wear, its job (a link), and its orders: **Send to charge** / **Cancel charging** (or **Back to work** while it waits at a station), **Work until flat** / **Charge at 20%**, **Send for maintenance** / **Cancel maintenance** and **Leave job**.
+* The **robot panel** shows what it is doing and where, its battery (hours left), its **Damage** (a red bar with its percentage, which rises pulse by pulse in a strike and goes down in a Repair Facility), its wear (hours of work), its job (a link), and its orders: **Send to charge** / **Cancel charging** (or **Back to work** while it waits at a station), **Work until flat** / **Charge at 20%**, **Send for maintenance** / **Cancel maintenance** and **Leave job**.
 * The **building card**: name, area and plot; an HP bar; chips for HP, power and its state (under construction, repairing, broken down, low output), where changing numbers keep room for their longest value so no chip jumps to another row; its description; a facts box (places and protection, charging plugs in use, repair stations, spare batteries and recharging, defense coverage, deliveries, robot production, take-cover status during an order), label left and value right, with long values under their label at full width; the crew control; then **every robot tied to it** (crew, robots inside: sheltering, under repair, charging, and robots waiting at a charging station), one row each with its status, battery and badges (job, worn, working until flat, maintenance), tap a row to open that robot. Each assigned robot also has a **Leave job** button on its row. Under the list, orders for the crew: **Send all to charge**, **All work until flat** / **All charge at 20%**, and **All back to work** for robots waiting at a station; then Repair and Demolish.
 * Map markers: a damaged robot shows a warning cog, a flat one an empty battery, a low one a low battery, a helper a charging battery. In 3D a flat robot slumps where it stopped and its beacon goes dark; a damaged one tips over.
 

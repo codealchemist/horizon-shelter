@@ -10,7 +10,7 @@ import {
   operational, padOf, Person, plotAt, plotBuildCost, protection, regionOf, robotCost, standing, totalPlaces, PLOTS,
 } from '../state';
 import { Theme } from '../theme';
-import { bLabel, chip, energyBar, esc, fmt, hrs, pStatus, r0, STATUS_COLOR, STATUS_ICON, steady, steadyPct } from './helpers';
+import { bLabel, chip, damageBar, energyBar, esc, fmt, hrs, pStatus, r0, STATUS_COLOR, STATUS_ICON, steady, steadyPct } from './helpers';
 import { trendCharts } from './report';
 import type { Renderer } from '../render';
 type Selection = Renderer['selected'];
@@ -64,19 +64,21 @@ export function personStatus(s: GameState, p: Person): string {
   return reason ? `${status} · ${t(`cover.${reason}`)}` : status;
 }
 
-/** Battery and wear in words, for a robot's panel. */
+/** Battery bar and hours left, for a robot's panel. */
 function batteryLine(p: Person): string {
   const pct = Math.round(p.battery * 100);
   const state = flat(p) ? `<span class="bad">🪫 ${t('ps.flat')}</span>` : lowBattery(p) ? `<span class="warn">🔋 ${t('ps.low')}</span>` : `<span class="good">🔋 ${pct}%</span>`;
   const left = flat(p) ? '' : ` · ${t('ps.batteryLeft').replace('{h}', (p.battery * BATTERY.capacityH).toFixed(1))}`;
   return `${energyBar(p)} ${state}${left}`;
 }
+/** Hours of work since the last repair, in words. */
 function wearLine(p: Person): string {
-  const over = p.wear >= WEAR.safeH;
-  return `⚙ ${t('ps.wear').replace('{h}', p.wear.toFixed(0))} · ${over ? `<span class="warn">${t('ps.worn')}</span>` : `<span class="muted">${t('ps.wearSafe').replace('{h}', (WEAR.safeH - p.wear).toFixed(0))}</span>`}`;
+  const h = Math.floor(p.wear); // rounded down, so it never reads as worn before breakdowns can start
+  const state = p.wear >= WEAR.safeH ? `<span class="warn">${t('ps.worn')}</span>` : `<span class="muted">${t('ps.wearSafe').replace('{h}', String(WEAR.safeH - h))}</span>`;
+  return `⚙ ${t('ps.wear').replace('{h}', String(h))} · ${state}`;
 }
 
-/** One selected robot: what it is doing, its battery, wear and job, and taking it off its job. */
+/** One selected robot: what it is doing, its battery, damage, wear and job, and taking it off its job. */
 export function personPanel(s: GameState, p: Person): string {
   const job = p.job ? s.buildings.find((b) => b.uid === p.job) : undefined;
   const link = (b: Building) => `<button class="link" data-act="pick:${b.uid}">${bLabel(s, b.uid)}</button>`;
@@ -96,13 +98,14 @@ export function personPanel(s: GameState, p: Person): string {
     <h3>${personStatus(s, p)}</h3>
     <div class="stats">
       <div>${batteryLine(p)}</div>
+      ${damageBar(p)}
       <div>${wearLine(p)}</div>
       <div>⛏ ${t('ps.job')}: ${job ? link(job) : `<span class="muted">${t('ps.noJob')}</span>`}</div>
       ${p.inside === 'charge' ? `<div>🔌 ${t('ps.fullIn').replace('{h}', left.toFixed(1))}</div>` : ''}
       ${p.chargeOrder ? `<div>🔌 ${t('ps.chargeOrdered')}</div>` : ''}
       ${p.untilFlat ? `<div class="warn">⚡ ${t('ps.untilFlatOn')}</div>` : ''}
       ${p.service && !p.injured ? `<div>🔧 ${t('ps.serviceOrdered')}${p.inside === 'repair' ? ` · ${Math.round((p.heal / REPAIR.serviceSec) * 100)}%` : ''}</div>` : ''}
-      ${p.injured ? `<div class="bad">✚ ${t('ps.injured')}${p.inside === 'repair' ? ` · ${Math.round((p.heal / REPAIR.fixSec) * 100)}%` : ''}</div>` : ''}
+      ${p.injured ? `<div class="bad">✚ ${t('ps.injured')}</div>` : ''}
       ${s.cover ? `<div>🛡 ${coverSummary(s)}</div>` : ''}
     </div>
     <div class="row wrap">${acts}</div>
