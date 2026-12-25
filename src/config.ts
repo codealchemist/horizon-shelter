@@ -452,5 +452,7 @@ export const DEFENSE = {
   radius: 300,
   perimeterRadiusBonus: 0.2,  // [GDD] perimeter defenses are stronger: bigger area
   reductionPerDefense: 0.35,  // damage reduction for anything under the dome (not floods)
-  reductionCap: 0.8,
+  reductionCap: 0.8,          // most the domes over one spot cut together…
+  stackedDomes: 4,            // …until this many working domes cover it:
+  stackedReductionCap: 0.9,   // then the limit is higher
 };

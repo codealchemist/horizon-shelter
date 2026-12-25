@@ -1,16 +1,16 @@
 import { BATTERY, DRONES, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PEOPLE, PRODUCTION, REPAIR, SectorId, TECHS, TechId, WEAR } from '../config';
 import { t } from '../i18n';
-import { canCancelCharge, canSetUntilFlat, chargeHours, chargePlugs, chargersAt, coverException, defenseRadius, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, shelterCounts, workerCap } from '../people';
+import { canCancelCharge, canSetUntilFlat, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, shelterCounts, workerCap } from '../people';
 import { eventNames } from '../report';
 import { canBuild, canBuildInZone, energy, needsReinforced, regionName, repairCost, techAvailable, underStrike } from '../sim';
 import { goalCard, mountainRule } from './goal';
 import { landPanel, tagLines } from './land';
 import {
   batteryStock, Building, buildingAtPlot, flat, GameState, hasTech, lacksCrew, idleWorkers, isBuilt, lowBattery,
-  operational, padOf, Person, plotAt, plotBuildCost, protection, regionOf, robotCost, standing, totalPlaces, PLOTS,
+  operational, padOf, Person, plotAt, plotOf, plotBuildCost, protection, regionOf, robotCost, standing, totalPlaces, PLOTS,
 } from '../state';
 import { Theme } from '../theme';
-import { bLabel, chip, damageBar, energyBar, esc, fmt, hrs, pStatus, r0, STATUS_COLOR, STATUS_ICON, steady, steadyPct } from './helpers';
+import { bLabel, chip, damageBar, domeRule, energyBar, esc, fmt, hrs, pStatus, r0, STATUS_COLOR, STATUS_ICON, steady, steadyPct } from './helpers';
 import { trendCharts } from './report';
 import type { Renderer } from '../render';
 type Selection = Renderer['selected'];
@@ -209,7 +209,12 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
   if (b.spares > 0 || b.charging.length > 0 || b.type === 'charging_bay') {
     facts.push([`🔋 ${t('spares')}`, `<b>${b.spares}</b>${b.charging.length ? ` · 🔌 ${b.charging.length} ${t('charging')} (${hrs(Math.min(...b.charging) * 30)})` : ''}`]);
   }
-  if (b.type === 'defense') facts.push([`◎ ${t('coverage')}`, String(r0(defenseRadius(b)))]);
+  if (b.type === 'defense') {
+    const { x, y } = plotOf(b);
+    const n = domesOver(s, x, y).length;
+    facts.push([`◎ ${t('coverage')}`, String(r0(defenseRadius(b)))]);
+    facts.push([`🛡 ${t('dome.cut')}`, `<b>${Math.round(coverageAt(s, x, y, energy(s).ratio) * 100)}%</b> · ${t(n === 1 ? 'dome.over1' : 'dome.over').replace('{n}', String(n))}`]);
+  }
   if (b.type === 'drone_pad' && built) facts.push([`✈ ${t('cargo.deliveries')}`, droneLine(s)]);
   if (b.type === 'robot_factory' && built) facts.push([`🤖 ${t('factory.production')}`, factoryLine(s, b)]);
 
@@ -230,7 +235,7 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
     </header>
     <div class="sbar thin bc-hp"><div style="width:${Math.max(0, hpPct) * 100}%;background:${hpPct < 0.35 ? 'var(--bad)' : hpPct < 0.75 ? 'var(--warn)' : 'var(--good)'}"></div></div>
     <div class="bc-chips">${chips}</div>
-    <p class="muted small">${t('bd.' + b.type)}</p>
+    <p class="muted small">${t('bd.' + b.type)}${b.type === 'defense' ? ` ${domeRule()}` : ''}</p>
     ${facts.length ? `<dl class="bc-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}
     ${crew}
     ${lacksCrew(b) ? `<div class="warn small">⚠ ${t('noCrew')}</div>` : ''}

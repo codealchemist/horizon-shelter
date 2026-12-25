@@ -284,15 +284,19 @@ export function defenseRadius(b: Building) {
   return DEFENSE.radius * (b.sector === 'perimeter' ? 1 + DEFENSE.perimeterRadiusBonus : 1);
 }
 
-/** Damage reduction at a world position from working defense domes covering it (useless against floods). */
-export function coverageAt(s: GameState, x: number, y: number, energyRatio: number): number {
-  let red = 0;
-  for (const d of standing(s, 'defense')) {
-    if (!isActive(d)) continue;
+/** Working defense domes covering a world position. */
+export function domesOver(s: GameState, x: number, y: number): Building[] {
+  return standing(s, 'defense').filter((d) => {
     const p = plotOf(d);
-    if (dist(p.x, p.y, x, y) <= defenseRadius(d)) red += DEFENSE.reductionPerDefense * hpFrac(d) * energyRatio;
-  }
-  return Math.min(DEFENSE.reductionCap, red);
+    return isActive(d) && dist(p.x, p.y, x, y) <= defenseRadius(d);
+  });
+}
+
+/** Damage reduction at a world position from the domes over it (useless against floods); the limit is higher where enough overlap. */
+export function coverageAt(s: GameState, x: number, y: number, energyRatio: number): number {
+  const domes = domesOver(s, x, y);
+  const red = domes.reduce((sum, d) => sum + DEFENSE.reductionPerDefense * hpFrac(d) * energyRatio, 0);
+  return Math.min(domes.length >= DEFENSE.stackedDomes ? DEFENSE.stackedReductionCap : DEFENSE.reductionCap, red);
 }
 
 // ── Movement & sheltering ───────────────────────────────────────────────────
