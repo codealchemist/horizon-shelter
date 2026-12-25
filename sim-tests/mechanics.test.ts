@@ -26,30 +26,32 @@ const { pStatus } = await import('../src/ui/helpers.ts');
   ok(`stay inside a damaged shelter (${inside()})`, inside() === 6);
   ok(`the bunker keeps its places and full protection when damaged`, st.places(s, s.buildings[0]) === 20 && st.protection(s.buildings[0]) === 1);
 }
-// 3. A covered damaged robot stays in shelter until the order ends, even when a Repair Facility is available
+// 3. A robot damaged inside a shelter keeps its place until the order ends, then needs pickup
 {
   const s = createState(1); s.resources.materials = 500; s.instantBuild = true;
   const shop = sim.build(s, 'repair_shop', 'center', 0)!;
   sim.advanceClock(s, 20, false); s.instantBuild = false;
   const victim = s.people.find((p) => p.job !== shop.uid)!;
-  victim.injured = true;
   sim.setCover(s, true); sim.advanceClock(s, 30, false);
-  ok(`damaged robot takes cover instead of leaving for repair (${victim.inside})`, victim.inside === 'shelter');
+  victim.injured = true;
+  sim.advanceClock(s, 1, false);
+  ok(`robot damaged in a shelter keeps its place (${victim.inside})`, victim.inside === 'shelter');
   ok(`damaged sheltered robot remains in the Population sheltered count (${pStatus(victim)})`, pStatus(victim) === 'sheltered');
   sim.advanceClock(s, 10, false);
   ok(`damaged robot stays inside while cover is active (${victim.inside})`, victim.inside === 'shelter');
   sim.setCover(s, false); sim.advanceClock(s, 1, false);
-  ok(`damaged robot can leave for repair after cover ends (${victim.dest.kind})`, victim.dest.kind === 'repair');
+  ok(`after the order ends it waits for pickup (${victim.dest.kind})`, !victim.inside && ppl.needPickup(s).includes(victim));
 }
-// 4. Damaged robots go to the Repair Facility (it runs on its own) and get fixed
+// 4. Damaged robots are carried to the Repair Facility (it runs on its own) and get fixed
 {
   const s = createState(1); s.resources.materials = 500; s.instantBuild = true;
   const cl = sim.build(s, 'repair_shop', 'center', 0)!;
   sim.advanceClock(s, 20, false); s.instantBuild = false;
   const victim = s.people.find((p) => !p.job)!;
   victim.injured = true;
-  sim.advanceClock(s, 15, false);
-  ok(`damaged robot walks into the repair facility (${victim.inside})`, victim.inside === 'repair');
+  ppl.sendPickup(s, victim, ppl.pickupHelpers(s, victim).closest);
+  sim.advanceClock(s, 20, false);
+  ok(`damaged robot is carried into the repair facility (${victim.inside})`, victim.inside === 'repair');
   ok(`repair facility needs no staff (${cl.present})`, cl.present === 0);
   sim.advanceClock(s, 60, false);
   ok(`repaired (${victim.injured})`, !victim.injured);

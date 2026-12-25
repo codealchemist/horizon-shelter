@@ -40,9 +40,11 @@ export type Inside = 'work' | 'shelter' | 'repair' | 'charge' | null;
 /**
  * `charge`: to a charging station (Main Shelter or Charging bay) to plug in until full. `fetch`: to a building with
  * a spare, to bring it to a robot whose battery ran out (`rescue`). `deliver`: carrying that spare to it.
- * `loiter`: standing by a building (`uid`), or by the Main Shelter when `uid` is null.
+ * `loiter`: standing by a building (`uid`), or by the Main Shelter when `uid` is null (a damaged robot: lying where it is).
+ * `pickup`: to a damaged robot (`pickup`) to lift it. `haul`: carrying it to a Repair facility. A damaged robot never
+ * walks: it is `carried`, in a facility's `queue`, at a station (`repair`), in a shelter, or lying there (`loiter`).
  */
-export type DestKind = 'job' | 'shelter' | 'repair' | 'loiter' | 'charge' | 'fetch' | 'deliver' | 'cargo';
+export type DestKind = 'job' | 'shelter' | 'repair' | 'loiter' | 'charge' | 'fetch' | 'deliver' | 'cargo' | 'pickup' | 'haul' | 'carried' | 'queue';
 
 /** A robot (the code still calls them people). */
 export interface Person {
@@ -65,7 +67,11 @@ export interface Person {
   injured: boolean;
   /** Seconds damaged without being repaired (see REPAIR.shortSec, fieldFixSec). */
   injuredFor: number;
+  /** The same, without the time it was carried: the clock for the short circuit. */
+  shortFor: number;
   bleedChecked: boolean;
+  /** Game time it joined a Repair facility's queue (its place there). */
+  queuedAt: number;
   /** Seconds of repair work done on it. */
   heal: number;
   /** Battery charge, 0..1 (see BATTERY). At 0 the robot stops where it is. */
@@ -74,6 +80,10 @@ export interface Person {
   wear: number;
   /** Id of the robot with an empty battery this one is bringing a spare to, or null. */
   rescue: number | null;
+  /** Id of the damaged robot this one was sent to carry to a Repair facility, or null. */
+  pickup: number | null;
+  /** It has lifted that robot and is carrying it. */
+  hauling: boolean;
   /** Building uid the spare it carries came from (its empty battery goes back there), or null: carries none. */
   carrying: string | null;
   /** Supply crate carried from the Drone Landing Area to the Main Shelter. */
@@ -416,8 +426,8 @@ export function addPerson(s: GameState, at?: { x: number; y: number }): Person {
     id: ++s.personSeq, job: null, dest: { kind: 'loiter', uid: null }, at: null, inside: null,
     x: at ? at.x + (Math.random() - 0.5) * 30 : home.x + (Math.random() - 0.5) * 60,
     y: at ? at.y + 30 : home.y + 50 + Math.random() * 20,
-    enterT: 0, damage: 0, toughness: rollToughness(), injured: false, injuredFor: 0, bleedChecked: false, heal: 0,
-    battery: 1, wear: 0, rescue: null, carrying: null, cargo: null, service: false, chargeOrder: false, parked: null, untilFlat: false,
+    enterT: 0, damage: 0, toughness: rollToughness(), injured: false, injuredFor: 0, shortFor: 0, bleedChecked: false, queuedAt: 0, heal: 0,
+    battery: 1, wear: 0, rescue: null, pickup: null, hauling: false, carrying: null, cargo: null, service: false, chargeOrder: false, parked: null, untilFlat: false,
   };
   s.people.push(p);
   return p;
@@ -542,9 +552,10 @@ export const flat = (p: Person) => p.battery <= 0;
 /** Able to move and work: not damaged, battery not empty. */
 export const canWork = (p: Person) => !p.injured && !flat(p);
 
-/** Robots free to take a job: no job, working order, not on a rescue. */
+/** Free to take a job: no job, working order, not helping another robot. */
+export const isIdle = (p: Person) => !p.job && canWork(p) && p.rescue === null && p.pickup === null;
 export function idleWorkers(s: GameState): number {
-  return s.people.filter((p) => !p.job && canWork(p) && p.rescue === null).length;
+  return s.people.filter(isIdle).length;
 }
 
 // ── Clock & batteries ───────────────────────────────────────────────────────
@@ -585,7 +596,7 @@ export const padOpen = (s: GameState) => { const pad = padOf(s); return !!pad &&
 export function personColor(p: Person): string {
   if (p.injured) return '#ff5d5d';
   if (flat(p)) return '#5b616b';
-  if (p.rescue !== null) return '#9b8cff';
+  if (p.rescue !== null || p.pickup !== null) return '#9b8cff';
   if (p.dest.kind === 'shelter') return '#4ee1c1';
   if (p.dest.kind === 'charge' || lowBattery(p)) return '#ff8a3d';
   if (p.inside === 'work') return '#ffd36b';
@@ -654,7 +665,7 @@ export function snapshot(s: GameState) {
       sheltered: people.filter((p) => p.inside === 'shelter').length,
       emergencyRepairs: s.buildings.filter((b) => b.emergency && b.repairing).length,
       working: people.filter((p) => p.inside === 'work').length,
-      moving: people.filter((p) => !p.inside && p.dest.kind !== 'loiter').length,
+      moving: people.filter((p) => !p.injured && !p.inside && p.dest.kind !== 'loiter').length,
       damaged: people.filter((p) => p.injured).length,
       lowBattery: people.filter(lowBattery).length,
       flat: people.filter(flat).length,

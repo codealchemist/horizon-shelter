@@ -1,6 +1,6 @@
 import { BATTERY, BUILDINGS, BuildingType, COOP, FACTORY, MOUNTAIN, SectorId, TECHS, TechId, WEAR } from './config';
 import { t } from './i18n';
-import { assignJob, chargePlugs, coverageAt, defenseRadius, freeStations, sendForService, serviceCandidates, unassignJob, workerCap } from './people';
+import { assignJob, chargePlugs, coverageAt, defenseRadius, freeStations, sendForService, sendPickups, serviceCandidates, unassignJob, workerCap } from './people';
 import { build, canBuildInZone, claimLand, energy, forecast, repair, repairCost, setCover, startResearch, techAvailable, underStrike, wavesSurvived } from './sim';
 import {
   activeEvents, buildingAtPlot, GameState, idleWorkers, isBuilt, log, materialCap, Plot, plotBuildCost, plotOf, PLOTS,
@@ -115,7 +115,7 @@ function tryBuild(s: GameState, bot: number, type: BuildingType, at?: Plot): boo
  * What a bot looks after. Allies split the work so they don't trip over each other:
  *   economy  — extractors, power, the drone pad, charging bays, warehouses, the robot factory (and their repairs)
  *   defense  — defense domes over unprotected buildings, sewers, all other repairs
- *   people   — staffing (charging and rescues run on their own)
+ *   people   — staffing, helpers for damaged robots (charging and battery rescues run on their own)
  *   science  — research, detection, engineering, the repair facility
  */
 export type Task = 'economy' | 'defense' | 'people' | 'science';
@@ -163,6 +163,9 @@ export function decide(s: GameState, bot: number, tasks: Task[] = ALL_TASKS): bo
     const r = bestRegion(s);
     if (r && claimLand(s, r.id)) return true;
   }
+
+  // Damaged robots can't walk: send a helper for one of them.
+  if (has('people') && sendPickups(s)) return true;
 
   // 1. Repairs: broken-down buildings first, then the most damaged (outside impact so it's not wasted).
   if ((has('defense') || has('economy')) && (!s.wave.impactTriggered || s.wave.impactEnded)) {

@@ -98,7 +98,7 @@ export const pStatus = (p: Person): PStatus =>
   : p.inside === 'shelter' ? 'sheltered'
   : p.injured ? 'injured'
   : flat(p) ? 'flat'
-  : p.rescue !== null ? 'rescuing'
+  : p.rescue !== null || p.pickup !== null ? 'rescuing'
   : p.inside === 'charge' || p.dest.kind === 'charge' ? 'charging'
   : p.inside === 'work' ? 'working'
   : !p.job ? 'idle'

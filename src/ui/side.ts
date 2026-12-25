@@ -1,13 +1,13 @@
 import { BATTERY, DRONES, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PEOPLE, PRODUCTION, REPAIR, SectorId, TECHS, TechId, WEAR } from '../config';
 import { t } from '../i18n';
-import { canCancelCharge, canSetUntilFlat, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, shelterCounts, workerCap } from '../people';
+import { bootProgress, canCancelCharge, canSetUntilFlat, carrierOf, helperOf, needPickup, pickupHelpers, repairQueue, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, shelterCounts, workerCap } from '../people';
 import { eventNames } from '../report';
 import { canBuild, canBuildInZone, energy, needsReinforced, regionName, repairCost, techAvailable, underStrike } from '../sim';
 import { goalCard, mountainRule } from './goal';
 import { landPanel, tagLines } from './land';
 import {
   batteryStock, Building, buildingAtPlot, flat, GameState, hasTech, lacksCrew, idleWorkers, isBuilt, lowBattery,
-  operational, padOf, Person, plotAt, plotOf, plotBuildCost, protection, regionOf, robotCost, standing, totalPlaces, PLOTS,
+  operational, padOf, Person, plotAt, regionAt, sectorAt, plotOf, plotBuildCost, protection, regionOf, robotCost, standing, totalPlaces, PLOTS,
 } from '../state';
 import { Theme } from '../theme';
 import { bLabel, chip, damageBar, domeRule, energyBar, esc, fmt, hrs, pStatus, r0, STATUS_COLOR, STATUS_ICON, steady, steadyPct } from './helpers';
@@ -25,6 +25,7 @@ function coverSummary(s: GameState): string {
   const reasons = ([
     ['cover.notThreatened', shelter.notThreatened],
     ['cover.emergencyRepair', shelter.emergencyCrews],
+    ['cover.damaged', shelter.damaged],
     ['cover.noShelter', shelter.noRoom],
   ] as const).filter(([, n]) => n > 0).map(([key, n]) => `${t(key)}: ${n}`);
   const summary = t('cover.summary')
@@ -41,9 +42,14 @@ export function personStatus(s: GameState, p: Person): string {
     return b ? t('b.' + b.type) : '';
   };
   let status: string;
+  const boot = bootProgress(p);
+  const helper = p.injured ? helperOf(s, p) : undefined;
   if (p.inside === 'repair') status = `🔧 ${t(p.injured ? 'ps.treated' : 'ps.inService')} ${name(p.at)}`;
+  else if (boot !== null) status = `🔁 ${t('ps.booting')} ${steadyPct(boot)}`;
+  else if (p.injured && p.dest.kind === 'queue') status = `⏱ ${t('ps.queued')} ${name(p.dest.uid)}`;
+  else if (helper) status = `✚ ${t(helper.hauling ? 'ps.carried' : 'ps.pickupHelp').replace('{n}', String(helper.id))}`;
+  else if (p.injured) status = `✚ ${t('ps.needsPickup')}`;
   else if (flat(p)) status = s.people.some((q) => q.rescue === p.id) ? `🪫 ${t('ps.flatHelp')}` : `🪫 ${t('ps.flat')}`;
-  else if (p.injured && !p.inside) status = `✚ ${t('ps.injuredTo')} ${p.dest.kind === 'repair' ? name(p.dest.uid) : t('ps.nowhere')}`;
   else if (p.inside === 'work') status = `⛏ ${t('ps.working')} ${name(p.at)}`;
   else if (p.inside === 'shelter') status = `🛡 ${t('ps.sheltering')} ${name(p.at)}`;
   else if (p.inside === 'charge') status = `🔌 ${t('ps.charging')} ${name(p.at)} · ${Math.round(p.battery * 100)}%`;
@@ -53,7 +59,9 @@ export function personStatus(s: GameState, p: Person): string {
     switch (p.dest.kind) {
       case 'job': status = `🚶 ${t('ps.toWork')} ${to}`; break;
       case 'shelter': status = p.dest.uid ? `🚶 ${t('ps.toShelter')} ${to}` : `⚠ ${t('ps.noShelter')}`; break;
-      case 'repair': status = `🚶 ${t(p.injured ? 'ps.toClinic' : 'ps.toService')} ${to}`; break;
+      case 'repair': status = `🚶 ${t('ps.toService')} ${to}`; break;
+      case 'pickup': status = `🚶 ${t('ps.toPickup')} #${p.pickup}`; break;
+      case 'haul': status = `✚ ${t('ps.hauling').replace('{n}', String(p.pickup))} ${to}`; break;
       case 'charge': status = `🔋 ${t('ps.toCharge')} ${to}`; break;
       case 'fetch': status = `🔌 ${t('ps.toFetch')} ${to}`; break;
       case 'deliver': status = `🔌 ${t('ps.toDeliver')} #${p.rescue}`; break;
@@ -78,6 +86,56 @@ function wearLine(p: Person): string {
   return `⚙ ${t('ps.wear').replace('{h}', String(h))} · ${state}`;
 }
 
+/** What happens to a damaged robot nobody repairs, and when: a possible short circuit, then it patches itself up. */
+function waitLine(s: GameState, p: Person): string {
+  if (bootProgress(p) !== null) return '';
+  const patch = t('pick.patch').replace('{t}', fmt(Math.max(0, REPAIR.fieldFixSec - p.injuredFor)));
+  if (p.bleedChecked) return patch;
+  const left = fmt(Math.max(0, REPAIR.shortSec - p.shortFor));
+  return `<span class="warn">${t(carrierOf(s, p) ? 'pick.shortPaused' : 'pick.short').replace('{c}', String(Math.round(REPAIR.shortChance * 100))).replace('{t}', left)}</span> · ${patch}`;
+}
+
+/** The two orders for a damaged robot: send the closest robot, or the closest idle one, with its distance and the job it leaves. */
+function pickupButtons(s: GameState, p: Person): string {
+  const works = operational(s, 'repair_shop').length > 0;
+  const { closest, idle } = pickupHelpers(s, p);
+  const button = (act: string, label: string, h: Person | undefined, none: string) => {
+    const job = h?.job ? s.buildings.find((b) => b.uid === h.job) : undefined;
+    const info = !h ? t(none) : `#${h.id} · ${Math.round(Math.hypot(h.x - p.x, h.y - p.y))} m · ${job ? t('pick.leaves').replace('{b}', t('b.' + job.type)) : t('pick.idle')}`;
+    return `<button data-act="${act}:${p.id}" ${works && h ? '' : 'disabled'}><b>${t(label)}</b><small>${info}</small></button>`;
+  };
+  return `<div class="pk-acts">${button('psend', 'pick.send', closest, 'pick.noHelper')}${
+    closest && closest === idle ? '' : button('psendidle', 'pick.sendIdle', idle, 'pick.noIdle')}</div>`;
+}
+const noFacility = (s: GameState) => (operational(s, 'repair_shop').length ? '' : `<div class="bad small">⚠ ${t('pick.noFacility')}</div>`);
+
+/** Damaged robots that need pickup, each with the helpers to send; then the ones a helper was already sent for. */
+export function pickupPanel(s: GameState, person: number | null): string {
+  const need = needPickup(s);
+  const coming = s.people.filter((p) => p.injured && helperOf(s, p));
+  const row = (p: Person, acts: string) => {
+    const reg = regionAt(p.x, p.y);
+    return `<div class="pk-row ${p.id === person ? 'on' : ''}">
+      <button class="pk-find" data-act="pfocus:${p.id}" title="${t('pick.find')}"><b>#${p.id}</b><span>${reg ? regionName(reg) : t('s.' + sectorAt(p.x, p.y))}</span><span>◎</span></button>
+      <div class="small muted">${waitLine(s, p)}</div>${acts}</div>`;
+  };
+  return `<div class="row between"><b>✚ ${t('pick.title')} (${need.length})</b><button class="x" data-act="pickclose">✕</button></div>
+    ${noFacility(s)}
+    ${need.length ? '' : `<p class="muted">${t('pick.none')}</p>`}
+    <div class="pk-list">${need.map((p) => row(p, pickupButtons(s, p))).join('')}</div>
+    ${coming.length ? `<h4>${t('pick.coming')}</h4><div class="pk-list">${coming.map((p) => row(p, `<div class="small">${personStatus(s, p)}</div>`)).join('')}</div>` : ''}`;
+}
+
+/** A Repair facility's queue: damaged robots waiting for a station, in order, each with a button to take it out. */
+function queueList(s: GameState, b: Building): string {
+  const queue = repairQueue(s, b);
+  if (!queue.length) return '';
+  return `<h4 class="bc-sec">⏱ ${t('pick.queue')} <span class="muted">${queue.length}</span></h4>
+    <div class="rlist">${queue.map((p, i) => `<div class="rrow"><button class="rr-select rr-queue" data-act="person:${p.id}" title="${t('ps.select')}">
+      <span class="muted">${i + 1}.</span><b class="rr-id">#${p.id}</b><span class="small">${bootProgress(p) === null ? waitLine(s, p) : personStatus(s, p)}</span>
+    </button><button class="rr-release" data-act="pqueue:${p.id}" title="${t('pick.leave')}" aria-label="${t('pick.leave')}">✕</button></div>`).join('')}</div>`;
+}
+
 /** One selected robot: what it is doing, its battery, damage, wear and job, and taking it off its job. */
 export function personPanel(s: GameState, p: Person): string {
   const job = p.job ? s.buildings.find((b) => b.uid === p.job) : undefined;
@@ -92,7 +150,8 @@ export function personPanel(s: GameState, p: Person): string {
     : `<button data-act="pcharge:${p.id}">🔌 ${t('ps.charge')}</button>`;
   const untilFlat = !canSetUntilFlat(p) ? ''
     : `<button class="${p.untilFlat ? 'toggled' : ''}" data-act="pflat:${p.id}" title="${t('ps.untilFlatHint')}">⚡ ${t(p.untilFlat ? 'ps.untilFlatOff' : 'ps.untilFlat')}</button>`;
-  const acts = charge + untilFlat + service + (job ? `<button class="danger-btn" data-act="prelease:${p.id}">${t('ps.leaveJob')}</button>` : '');
+  const queued = p.injured && p.dest.kind === 'queue' ? `<button data-act="pqueue:${p.id}">✕ ${t('pick.leave')}</button>` : '';
+  const acts = charge + untilFlat + service + queued + (job ? `<button class="danger-btn" data-act="prelease:${p.id}">${t('ps.leaveJob')}</button>` : '');
   const left = (1 - p.battery) * chargeHours(s, p);
   return `<div class="row between"><b>🤖 #${p.id}</b><button class="x" data-act="pdeselect">✕</button></div>
     <h3>${personStatus(s, p)}</h3>
@@ -106,8 +165,10 @@ export function personPanel(s: GameState, p: Person): string {
       ${p.untilFlat ? `<div class="warn">⚡ ${t('ps.untilFlatOn')}</div>` : ''}
       ${p.service && !p.injured ? `<div>🔧 ${t('ps.serviceOrdered')}${p.inside === 'repair' ? ` · ${Math.round((p.heal / REPAIR.serviceSec) * 100)}%` : ''}</div>` : ''}
       ${p.injured ? `<div class="bad">✚ ${t('ps.injured')}</div>` : ''}
+      ${p.injured && p.inside !== 'repair' ? `<div class="small muted">${waitLine(s, p)}</div>` : ''}
       ${s.cover ? `<div>🛡 ${coverSummary(s)}</div>` : ''}
     </div>
+    ${needPickup(s).includes(p) ? noFacility(s) + pickupButtons(s, p) : ''}
     <div class="row wrap">${acts}</div>
     <p class="muted small">${t('ps.hint')}</p>`;
 }
@@ -205,7 +266,8 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
   if (s.cover) facts.push([`🛡 ${t('cover.status')}`, coverSummary(s)]);
   const plugs = chargePlugs(b);
   if (plugs > 0) facts.push([`🔌 ${t('plugs')}`, `<b>${insideAt(s, b.uid, 'charge')}/${plugs}</b> ${t('inUse')}${chargersAt(s, b.uid) > insideAt(s, b.uid, 'charge') ? ` · ${chargersAt(s, b.uid) - insideAt(s, b.uid, 'charge')} ${t('incoming')}` : ''}`]);
-  if (b.type === 'repair_shop' && built) facts.push([`🔧 ${t('beds')}`, `<b>${insideAt(s, b.uid, 'repair')}/${repairStations(b)}</b>`]);
+  const queued = repairQueue(s, b).length;
+  if (b.type === 'repair_shop' && built) facts.push([`🔧 ${t('beds')}`, `<b>${insideAt(s, b.uid, 'repair')}/${repairStations(b)}</b>${queued ? ` · ${t('pick.inQueue').replace('{n}', String(queued))}` : ''}`]);
   if (b.spares > 0 || b.charging.length > 0 || b.type === 'charging_bay') {
     facts.push([`🔋 ${t('spares')}`, `<b>${b.spares}</b>${b.charging.length ? ` · 🔌 ${b.charging.length} ${t('charging')} (${hrs(Math.min(...b.charging) * 30)})` : ''}`]);
   }
@@ -239,6 +301,7 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
     ${facts.length ? `<dl class="bc-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}
     ${crew}
     ${lacksCrew(b) ? `<div class="warn small">⚠ ${t('noCrew')}</div>` : ''}
+    ${queueList(s, b)}
     ${crewList(s, b)}
     ${b.emergency && b.repairing ? `<div class="bad small">🚨 ${t('emergencyRisk')}</div>` : ''}
     ${canRepair && strike ? `<div class="warn small">🚨 ${t('emergencyHint').replace('{cost}', String(PRODUCTION.emergencyRepairCostPct)).replace('{time}', String(PRODUCTION.emergencyRepairTimePct))}</div>` : ''}
@@ -280,7 +343,7 @@ export function factoryLine(s: GameState, b: Building): string {
  * waiting at a charging station), each a row to tap and select; then orders for the crew and waiting robots.
  */
 export function crewList(s: GameState, b: Building): string {
-  const here = s.people.filter((p) => p.job === b.uid || p.at === b.uid || p.dest.uid === b.uid || p.parked === b.uid);
+  const here = s.people.filter((p) => p.job === b.uid || p.at === b.uid || (p.dest.uid === b.uid && p.dest.kind !== 'queue') || p.parked === b.uid);
   if (!here.length) return '';
   const rows = here.sort((a, c) => Number(c.job === b.uid) - Number(a.job === b.uid) || a.id - c.id).map((p) => {
     const st = pStatus(p);

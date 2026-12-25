@@ -373,9 +373,11 @@ export const INJURY = {
 export const REPAIR = {
   stations: 3,              // at full HP
   fixSec: 30,               // the facility runs on its own (no technicians); slower when damaged (×50–100% by HP)
-  shortSec: 150,            // a robot damaged by a disaster and left unrepaired this long rolls once for a fatal short circuit
+  pickupSec: 2,             // a helper lifting a damaged robot, or setting it down at the facility
+  shortSec: 150,            // a robot damaged by a disaster and left unrepaired this long rolls once for a fatal short circuit (paused while carried)
   shortChance: 0.35,        // (a worn-out breakdown never destroys a robot: only events do)
-  fieldFixSec: 360,         // unrepaired robots are eventually patched up at the Main Shelter…
+  fieldFixSec: 360,         // unrepaired robots eventually patch themselves up where they stand…
+  bootSec: 10,              // …restarting for this long…
   fieldWearH: 36,           // …which only takes their wear down to this (the Repair facility resets it to 0)
   serviceSec: 20,           // maintenance of a working robot (wear back to 0)
 };

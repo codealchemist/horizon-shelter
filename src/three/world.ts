@@ -11,7 +11,7 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { BuildingType, DISASTER_DEFS, DisasterId, HOME, inRect, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, WORLD } from '../config';
 import { droneTargets } from '../bots';
 import { t } from '../i18n';
-import { defenseRadius } from '../people';
+import { bootProgress, carrierOf, defenseRadius } from '../people';
 import { activeEvents, forecast } from '../sim';
 import {
   Building, emergencyRepair, GameState, hpFrac, isActive, isBuilt, sewerGuard, personColor, dronePose, flat, plotOf, sectorAt, struckSectors,
@@ -41,6 +41,9 @@ const MAX_PEOPLE = 220;
 const MODEL_SCALE = 1.3;
 /** People are exaggerated so you can still tell who is outside from far away. */
 const PERSON_SCALE = 1.8;
+/** How high a helper holds the damaged robot it carries, and how far a damaged one tips over. */
+const CARRY_HEIGHT = 30;
+const FALLEN = Math.PI / 2.4;
 /** Walk cycle radians per world unit walked: one step about every 12 units. */
 const WALK_CYCLE = 0.26;
 const PAD_GEO = new THREE.CylinderGeometry(PLOT_SIZE * 0.47, PLOT_SIZE * 0.5, 6, 8);
@@ -879,9 +882,13 @@ export class World3D {
       let d = this.disp.get(p.id);
       if (!d) { d = new THREE.Vector3(tx, 0, ty); this.disp.set(p.id, d); }
       const k = Math.min(1, dt * 6);
+      // carried: held over the robot carrying it
+      const carrier = p.injured && p.dest.kind === 'carried' ? carrierOf(s, p) : undefined;
+      const at = carrier && this.disp.get(carrier.id);
+      if (at) d.copy(at);
       const mx = (tx - d.x) * k, mz = (ty - d.z) * k;
-      d.x += mx; d.z += mz;
-      const h = heightAt(d.x, d.z);
+      if (!at) { d.x += mx; d.z += mz; }
+      const h = heightAt(d.x, d.z) + (at ? CARRY_HEIGHT : 0);
       // face the way they walk; the legs swing with the distance covered
       let g = this.gait.get(p.id);
       if (!g) { g = { heading: (p.id * 2.4) % (Math.PI * 2), phase: p.id }; this.gait.set(p.id, g); }
@@ -892,15 +899,18 @@ export class World3D {
         g.heading += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 10);
         g.phase += moved * WALK_CYCLE;
       }
+      if (carrier) g.heading = this.gait.get(carrier.id)?.heading ?? g.heading;
       const stride = walking ? Math.sin(g.phase) : 0;
       const bob = walking ? Math.abs(Math.cos(g.phase)) * 0.9 : 0;
       this.dummy.position.set(d.x - OX, h + bob, d.z - OZ);
-      // damaged: tipped over; flat battery: slumped forward where it stopped
-      this.dummy.rotation.set(p.injured ? Math.PI / 2.4 : flat(p) ? 0.45 : walking ? 0.08 : 0, g.heading, 0);
+      // damaged: tipped over (it shakes itself upright while restarting); flat battery: slumped forward where it stopped
+      const boot = bootProgress(p);
+      const tilt = carrier ? Math.PI / 2 : boot === null ? FALLEN : FALLEN * (1 - smooth(0.2, 1, boot)) + Math.sin(time * 22) * 0.06 * (1 - boot);
+      this.dummy.rotation.set(p.injured ? tilt : flat(p) ? 0.45 : walking ? 0.08 : 0, g.heading, 0);
       this.dummy.scale.setScalar(PERSON_SCALE);
       this.dummy.updateMatrix();
       col.set(personColor(p));
-      this.people.add(this.dummy.matrix, col, p.id, stride, !flat(p) && !p.injured, !!p.cargo);
+      this.people.add(this.dummy.matrix, col, p.id, stride, boot !== null ? Math.sin(time * 14) > 0 : !flat(p) && !p.injured, !!p.cargo);
       i++;
       const work = p.inside === 'work' && p.at ? s.buildings.find((x) => x.uid === p.at) : undefined;
       if ((!p.inside || emergencyRepair(work)) && danger.has(sectorAt(d.x, d.z))) {
