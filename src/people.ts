@@ -14,7 +14,8 @@ const rand = ([a, b]: [number, number]) => a + Math.random() * (b - a);
 /** Workers a building can take right now (a bigger crew is allowed while building or repairing). */
 export function workerCap(b: Building): number {
   const max = BUILDINGS[b.type].maxWorkers;
-  if (!isBuilt(b) || b.repairing) return Math.max(max, PEOPLE.buildCrewMax);
+  if (b.repairing) return PEOPLE.buildCrewMax;
+  if (!isBuilt(b)) return Math.max(max, PEOPLE.buildCrewMax);
   return max;
 }
 
@@ -43,10 +44,11 @@ export function shelterCounts(s: GameState, building?: Building) {
   const out = Math.max(0, s.people.length - allSheltered - allIncoming);
   const exceptions = s.people.filter((p) => p.inside !== 'shelter' && p.dest.kind !== 'shelter').map((p) => coverException(s, p));
   const notThreatened = exceptions.filter((reason) => reason === 'notThreatened').length;
+  const selectedCrews = exceptions.filter(reason => reason === 'selectedRepair').length;
   const emergencyCrews = exceptions.filter((reason) => reason === 'emergencyRepair').length;
   return {
     sheltered, incoming, places: placesCount, out,
-    notThreatened, emergencyCrews, noRoom: Math.max(0, out - notThreatened - emergencyCrews),
+    notThreatened, emergencyCrews, selectedCrews, noRoom: Math.max(0, out - notThreatened - emergencyCrews - selectedCrews),
   };
 }
 
@@ -56,15 +58,62 @@ export function shelterCounts(s: GameState, building?: Building) {
  */
 export function workingCounts(b: Building) {
   const staffed = isBuilt(b) && b.hp > 0 && BUILDINGS[b.type].maxWorkers > 0;
-  return staffed ? { working: b.present, max: workerCap(b) } : { working: 0, max: 0 };
+  // Regular workers can stay on site alongside the temporary repair crew.
+  const regular = b.repairing ? b.present - b.repairPresent : 0;
+  return staffed ? { working: b.present, max: regular + workerCap(b) } : { working: 0, max: 0 };
 }
 
 // ── Jobs ────────────────────────────────────────────────────────────────────
 
 function dist(ax: number, ay: number, bx: number, by: number) { return Math.hypot(ax - bx, ay - by); }
 
-export function assignJob(s: GameState, b: Building): boolean {
+export function repairCandidates(s: GameState, b: Building) {
+  const site = plotOf(b);
+  const rank = (p: Person) => p.at === b.uid && p.inside ? 0
+    : !p.job && p.dest.kind === 'loiter' && !p.service && !p.chargeOrder ? 1 : 2;
+  const distance = (p: Person) => dist(p.x, p.y, site.x, site.y);
+  return s.people.filter(p => !p.repairReturn && canWork(p) && !rescuing(p) && !p.swapOrder)
+    .sort((a, c) => rank(a) - rank(c) || distance(a) - distance(c));
+}
+
+export function joinRepair(s: GameState, b: Building, p: Person, playerOrder: boolean) {
+  if (!b.repairing || b.workers >= workerCap(b) || p.repairReturn) return false;
+  const overrideCover = playerOrder && s.cover;
+  p.repairReturn = { job: p.job, dest: p.dest, overrideCover, delay: p.inside === 'shelter' ? PEOPLE.shelterRepairSec : 0 };
+  p.job = b.uid;
+  // Keep the current shelter reservation and protection until cover ends.
+  if (overrideCover || emergencyRepair(b) || !mustCover(s, p)) setDest(p, 'job', b.uid);
+  syncBuildings(s);
+  return true;
+}
+
+function leaveRepair(s: GameState, p: Person) {
+  const prev = p.repairReturn!;
+  const site = p.job;
+  delete p.repairReturn;
+  p.job = prev.job;
+  if (prev.dest.kind === 'shelter' && s.cover) {
+    setDest(p, 'shelter', prev.dest.uid);
+  } else if (prev.dest.kind === 'charge' || prev.dest.kind === 'repair' || prev.dest.kind === 'cargo') {
+    setDest(p, prev.dest.kind, prev.dest.uid);
+  } else if (p.job) setDest(p, 'job', p.job);
+  else setDest(p, 'loiter', site);
+}
+
+export function finishRepair(s: GameState, b: Building) {
+  for (const p of s.people) if (p.job === b.uid && p.repairReturn) leaveRepair(s, p);
+  syncBuildings(s);
+  trimCrew(s, b);
+}
+
+export function assignJob(s: GameState, b: Building, playerOrder = false): boolean {
   if (b.workers >= workerCap(b)) return false;
+  if (b.repairing) {
+    if (!playerOrder && s.cover && emergencyRepair(b)) return false;
+    const next = repairCandidates(s, b)[0];
+    return !!next && joinRepair(s, b, next, playerOrder);
+  }
+  if (b.workers + s.people.filter(p => p.repairReturn?.job === b.uid).length >= workerCap(b)) return false;
   const p0 = plotOf(b);
   // Charged robots first, then the nearest.
   const p = s.people
@@ -78,22 +127,28 @@ export function assignJob(s: GameState, b: Building): boolean {
 
 export function unassignJob(s: GameState, b: Building): boolean {
   // Prefer one that is not on site yet.
-  const crew = s.people.filter((p) => p.job === b.uid);
+  const crew = s.people.filter((p) => p.job === b.uid && (!b.repairing || p.repairReturn));
   const p = crew.find((q) => !(q.at === b.uid && q.inside === 'work')) ?? crew[0];
   if (!p) return false;
-  p.job = null;
-  b.workers--;
+  releasePerson(s, p);
   return true;
 }
 
 /** Drop workers above the building's current cap (e.g. construction crew after completion). */
 export function trimCrew(s: GameState, b: Building) {
+  // Construction can finish while builders are away on a repair.
+  let slots = workerCap(b) - b.workers;
+  for (const p of s.people) {
+    if (p.repairReturn?.job === b.uid && slots-- <= 0) p.repairReturn.job = null;
+  }
   while (b.workers > workerCap(b) && unassignJob(s, b)) { /* loop */ }
 }
 
 /** Free every robot tied to a building that no longer exists. Robots inside are thrown into the open. */
 export function evacuate(s: GameState, b: Building, report: Report | null) {
   for (const p of [...s.people]) {
+    if (p.repairReturn?.job === b.uid) p.repairReturn.job = null;
+    if (p.job === b.uid && p.repairReturn) leaveRepair(s, p);
     if (p.job === b.uid) p.job = null;
     if (p.dest.uid === b.uid) p.dest = { kind: 'loiter', uid: null };
     if (p.at === b.uid) {
@@ -105,22 +160,34 @@ export function evacuate(s: GameState, b: Building, report: Report | null) {
 
 /** Recount crews. `present` = workers on site and able to work; `output` = their summed performance (low batteries do less). */
 export function syncBuildings(s: GameState) {
-  for (const b of s.buildings) { b.workers = 0; b.present = 0; b.output = 0; }
+  for (const b of s.buildings) { b.workers = 0; b.present = 0; b.output = 0; b.repairPresent = 0; b.repairOutput = 0; }
   const byUid = new Map(s.buildings.map((b) => [b.uid, b]));
   for (const p of s.people) {
     if (!p.job) continue;
     const b = byUid.get(p.job);
     if (!b) { p.job = null; continue; }
-    b.workers++;
-    if (canWork(p) && p.at === b.uid && p.inside === 'work') { b.present++; b.output += performance(p.battery); }
+    if (!b.repairing || p.repairReturn) b.workers++;
+    if (!canWork(p) || p.at !== b.uid || p.inside !== 'work') continue;
+    b.present++;
+    const output = performance(p.battery);
+    b.output += output;
+    if (p.repairReturn) {
+      b.repairPresent++;
+      b.repairOutput += output;
+    }
   }
 }
 
 /** Take one robot off its job. */
 export function releasePerson(s: GameState, p: Person) {
+  if (p.repairReturn) {
+    leaveRepair(s, p);
+    syncBuildings(s);
+    return;
+  }
   const b = p.job ? s.buildings.find((x) => x.uid === p.job) : undefined;
   p.job = null;
-  if (b) b.workers = Math.max(0, b.workers - 1);
+  if (b && !b.repairing) b.workers = Math.max(0, b.workers - 1);
 }
 
 // ── Batteries ───────────────────────────────────────────────────────────────
@@ -232,7 +299,7 @@ function dispatchRescues(s: GameState) {
     const job = (p: Person) => (p.job ? s.buildings.find((b) => b.uid === p.job) : undefined);
     const helper = s.people
       .filter((p) => p !== dead && !rescuing(p) && !p.swapOrder && canWork(p) && p.battery >= BATTERY.helperMin && !mustCover(s, p)
-        && p.dest.kind !== 'charge' && p.dest.kind !== 'repair' && !emergencyRepair(job(p)))
+        && p.dest.kind !== 'charge' && p.dest.kind !== 'repair' && !p.repairReturn && !emergencyRepair(job(p)))
       .sort((a, c) => Number(!!a.job) - Number(!!c.job) || dist(a.x, a.y, dead.x, dead.y) - dist(c.x, c.y, dead.x, dead.y))[0];
     if (!helper) return;
     helper.rescue = dead.id;
@@ -385,11 +452,13 @@ export function mustCover(s: GameState, p: Person): boolean {
 }
 
 /** Why a robot remains outside instead of heading to cover under an active order. */
-export function coverException(s: GameState, p: Person): 'notThreatened' | 'emergencyRepair' | null {
+export function coverException(s: GameState, p: Person): 'notThreatened' | 'emergencyRepair' | 'selectedRepair' | null {
   if (!s.cover || p.inside === 'shelter' || p.dest.kind === 'shelter') return null;
   if (!mustCover(s, p)) return 'notThreatened';
   const job = p.job ? s.buildings.find((b) => b.uid === p.job) : undefined;
-  return !p.injured && !flat(p) && emergencyRepair(job) ? 'emergencyRepair' : null;
+  if (!p.repairReturn || !canWork(p)) return null;
+  if (emergencyRepair(job)) return 'emergencyRepair';
+  return p.repairReturn.overrideCover ? 'selectedRepair' : null;
 }
 
 /** Robots holding or heading to a repair station, by Repair facility (one pass over the robots). */
@@ -497,9 +566,8 @@ function chooseDest(s: GameState, p: Person) {
   }
   if (p.service && !standing(s, 'repair_shop').length) p.service = false; // no Repair facility left: order dropped
   const job = byUid(p.job);
-  // An emergency repair crew works through the strike; everyone else in the covered areas takes cover.
-  if (job && emergencyRepair(job)) { setDest(p, 'job', job.uid); return; }
-  if (mustCover(s, p)) {
+  if (job && p.repairReturn && emergencyRepair(job)) { setDest(p, 'job', job.uid); return; }
+  if (!p.repairReturn?.overrideCover && mustCover(s, p)) {
     // A robot caught carrying a delivery loses that crate when it abandons the route to take cover.
     p.cargo = null;
     seekShelter(); return;
@@ -523,7 +591,7 @@ function chooseDest(s: GameState, p: Person) {
     if (b) { setDest(p, 'fetch', b.uid); return; }
   }
   // Idle robots automatically clear pad crates, one robot per unclaimed crate.
-  if (p.cargo) {
+  if (p.cargo && !p.repairReturn) {
     const shelter = byUid(p.dest.uid)?.type === 'main_shelter' ? byUid(p.dest.uid) : s.buildings.find((b) => b.type === 'main_shelter');
     if (shelter) { setDest(p, 'cargo', shelter.uid); return; }
     p.cargo = null;
@@ -547,6 +615,7 @@ function chooseDest(s: GameState, p: Person) {
     const c = findCharger(s, p);
     if (c) { setDest(p, 'charge', c.uid); return; } // every plug busy: it keeps going and tries again
   }
+  if (job && p.repairReturn) { setDest(p, 'job', job.uid); return; }
   // maintenance: to a Repair facility with a free station; while all are busy it keeps working and waits
   if (p.service && seekRepair()) return;
   if (p.parked) {
@@ -555,7 +624,7 @@ function chooseDest(s: GameState, p: Person) {
     p.parked = null; // its station is gone: back to work
   }
   if (job) { setDest(p, 'job', job.uid); return; }
-  setDest(p, 'loiter', null); // idle: parks by the Main Shelter
+  if (p.dest.kind !== 'loiter' || !byUid(p.dest.uid)) setDest(p, 'loiter', null);
 }
 
 export function updatePeople(s: GameState, dt: number, report: Report | null) {
@@ -579,6 +648,10 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
       const a = (p.id * 1.7) % (Math.PI * 2);
       target = { x: pl.x + Math.cos(a) * 70, y: pl.y + 70 + Math.sin(a) * 18 };
     }
+    if (p.repairReturn && p.repairReturn.delay > 0 && p.dest.kind === 'job') {
+      p.repairReturn.delay = Math.max(0, p.repairReturn.delay - dt);
+      if (p.repairReturn.delay > 1e-9) target = null;
+    }
     if (target && !p.inside) {
       const d = dist(p.x, p.y, target.x, target.y);
       const step = PEOPLE.walkSpeed * dt * (p.injured ? 0.5 : 1);
@@ -591,7 +664,8 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
         const k = p.dest.kind;
         if ((b && k !== 'loiter') || dead) {
           p.enterT += dt;
-          const need = k === 'job' ? PEOPLE.jobEntrySec : k === 'fetch' || k === 'deliver' || k === 'cargo' ? BATTERY.swapSec : PEOPLE.shelterEntrySec;
+          const jobEntry = p.repairReturn?.dest.kind === 'shelter' ? 0 : PEOPLE.jobEntrySec;
+          const need = k === 'job' ? jobEntry : k === 'fetch' || k === 'deliver' || k === 'cargo' ? BATTERY.swapSec : PEOPLE.shelterEntrySec;
           if (p.enterT >= need) {
             p.enterT = 0;
             if (k === 'fetch' && b) {

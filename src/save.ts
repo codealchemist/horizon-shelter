@@ -1,3 +1,4 @@
+import { BUILDINGS, PEOPLE } from "./config";
 import { isBuilt, applyRegions, createState, GameState, rollToughness, SAVE_VERSION } from './state';
 
 const FORMAT = 'horizon-shelter-save';
@@ -53,6 +54,14 @@ export function fromSaveFile(data: unknown): GameState {
   }
   // Older saves tracked sensor capacity even before a forecast was revealed.
   if (merged.wave.revealedAt === null) merged.wave.warnLevel = 0;
+  // Legacy repairs used regular workers and temporary overflow helpers.
+  if ((f.version ?? 0) < 8) for (const b of merged.buildings) {
+    if (!b.repairing) continue;
+    const crew = merged.people.filter(p => p.job === b.uid);
+    crew.slice(0, PEOPLE.buildCrewMax).forEach((p, i) => {
+      p.repairReturn = { job: i < BUILDINGS[b.type].maxWorkers ? b.uid : null, dest: p.dest, delay: 0 };
+    });
+  }
   // Older saves staffed completed stations. Keep construction and repair crews.
   for (const b of merged.buildings) {
     if (b.type !== 'detection' || !isBuilt(b) || b.repairing) continue;

@@ -4,7 +4,7 @@ import {
 } from './config';
 import { t } from './i18n';
 import {
-  assignJob, coverageAt, evacuate, rechargeBatteries, strikeRobot, syncBuildings, trimCrew, updateDrones, updatePeople,
+  assignJob, finishRepair, joinRepair, repairCandidates, coverageAt, evacuate, rechargeBatteries, strikeRobot, syncBuildings, trimCrew, updateDrones, updatePeople,
 } from './people';
 import { finalizeReport, startReport } from './report';
 import {
@@ -144,7 +144,7 @@ export function build(s: GameState, type: BuildingType, sector: SectorId, slot: 
 }
 
 export function repairRate(b: Building, speed: number): number {
-  const rate = PRODUCTION.repairHpPerSec * speed * crewFactor(b.output);
+  const rate = PRODUCTION.repairHpPerSec * speed * crewFactor(b.repairOutput);
   return b.emergency ? rate / (1 + PRODUCTION.emergencyRepairTimePct / 100) : rate;
 }
 
@@ -160,15 +160,23 @@ export const underStrike = (s: GameState, b: Building) => struckSectors(activeEv
  * Start repairs. During a strike, a building in a struck area gets an emergency repair: its crew ignores the
  * take-cover order and works through the strike, exposed (see INJURY.emergencyRisk).
  */
-export function repair(s: GameState, b: Building): boolean {
-  if (b.repairing || b.hp >= b.maxHp || !isBuilt(b)) return false;
+export function repair(s: GameState, b: Building, count = 1, selection?: number | 'player'): boolean {
+  if (!Number.isInteger(count) || count < 1 || count > PEOPLE.buildCrewMax) return false;
+  const robotId = selection === 'player' ? undefined : selection;
+  const candidates = repairCandidates(s, b);
+  const crew = robotId === undefined ? candidates.slice(0, count)
+    : candidates.filter(p => p.id === robotId && p.at === b.uid && p.inside);
+  if (!crew.length) return false;
+  if (b.repairing) return robotId !== undefined && joinRepair(s, b, crew[0], true);
+  if (b.hp >= b.maxHp || !isBuilt(b)) return false;
   const emergency = underStrike(s, b);
   const c = repairCost(b, emergency);
   if (s.resources.materials < c) return false;
   s.resources.materials -= c;
   b.repairing = true;
   b.emergency = emergency;
-  if (b.workers === 0) assignJob(s, b); // repairs always need a crew
+  b.workers = 0;
+  for (const p of crew) joinRepair(s, b, p, selection !== undefined);
   if (b.emergency) log(s, `🚨 ${t('emergencyRepairLog')}: ${t('b.' + b.type)} (${t('s.' + b.sector)})`, 'bad');
   return true;
 }
@@ -226,6 +234,9 @@ export function regroup(s: GameState): boolean {
 export function setCover(s: GameState, on: boolean, who = '') {
   if (s.cover === on) return;
   s.cover = on;
+  if (!on) for (const p of s.people) {
+    if (p.repairReturn) p.repairReturn.overrideCover = false;
+  }
   s.coverOrderedAt = on ? s.wave.elapsedSec : null;
   log(s, `${who}${on ? t('coverOrdered') : t('backToWork')}`, on ? 'info' : 'good');
 }
@@ -499,7 +510,7 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
       if (shield >= 1) continue;
       const factor = factorAt(sectorAt(p.x, p.y));
       if (factor <= 0) continue;
-      const emergency = p.inside === 'work' && emergencyRepair(at);
+      const emergency = !!p.repairReturn && p.inside === 'work' && emergencyRepair(at);
       const exposure = !p.inside || emergency ? 'open' : 'building';
       const base = emergency ? INJURY.emergencyRisk : exposure === 'open' ? INJURY.openRisk : INJURY.buildingRisk;
       const localGuard = sewers?.local(regionAt(p.x, p.y)?.id) ?? 0;
@@ -754,14 +765,14 @@ function economy(s: GameState, dt: number) {
         salvage(s, b);
         trimCrew(s, b);
       }
-    } else if (b.repairing && b.present > 0) {
+    } else if (b.repairing && b.repairPresent > 0) {
       const rate = instant ? b.maxHp : repairRate(b, speed);
       b.hp = Math.min(b.maxHp, b.hp + rate * dt);
       if (b.hp >= b.maxHp) {
         b.repairing = false;
         b.emergency = false;
         if (b.defect) { b.defect = false; log(s, `🔧 ${t('b.' + b.type)} ${t('fixed')}`, 'good'); }
-        trimCrew(s, b);
+        finishRepair(s, b);
       }
     }
   }

@@ -530,6 +530,7 @@ for (const ordered of [false, true]) {
   const helper = s.people.find(q => q.returning)!;
   const { pStatus } = await import('../src/ui/helpers.ts');
   ok('return trip still counts as rescuing', pStatus(helper) === 'rescuing' && total() === initial);
+  ok('returning helpers cannot join a repair crew', !ppl.repairCandidates(s, main(s)).includes(helper));
   s.shelter.minSurvivors = s.people.length;
   ppl.kill(s, helper, null);
   ok('protected survivor keeps the battery', s.people.includes(helper) && !!helper.returning && total() === initial && !main(s).charging.length);

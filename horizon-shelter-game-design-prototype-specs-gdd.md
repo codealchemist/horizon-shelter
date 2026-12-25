@@ -239,7 +239,7 @@ All of these live in the **Dev tab**, which exists only in the dev build (`npm r
 | Energy consumption | Self-running buildings draw power whenever they work; staffed buildings only while someone is on site. The base grid (`15`) and the Main Shelter core (`+10`) always produce. |
 | Power shortage | All consumers run at `generated / consumed` efficiency |
 | Construction speed | No crew on site = no progress. Base build time × co-op multiplier × Engineering (`+35%`/staffed hub, `+10%`/hub worker) × crew factor `1 + 0.6 × (crew − 1)`. Crew up to `4` while building or repairing. |
-| Repair | `0.35` Materials per missing HP (paid upfront), `4` HP/s × works speed × crew factor. Needs a crew on site. |
+| Repair | `0.35` Materials per missing HP (paid upfront), `4` HP/s × works speed × crew factor. Choose 1–4 robots on the building card or tap Repair beside an individual inside. Insiders come first, then nearest idle robots, then nearest busy robots. Sheltered robots lose protection immediately and take 3 seconds to start. Crew members resume prior duties or shelter afterwards. Idle helpers wait nearby. |
 | Demolish refund | `30%` of cost × HP fraction |
 | Material cap in co-op | `+50` per extra player, so the co-op starting stock fits |
 | Stability regen | `0.06`%/s + `0.01`%/s per Charging Bay (×2 with `eng_3`), halved below `70%` power, paused during impact. Each damaged robot `−0.5%`, each destroyed robot `−2%`. |
@@ -327,6 +327,8 @@ Every robot is an individual on the map, not just a number. (This section still 
 * While under cover, the covered districts don't work: production, research and construction there stop. This is the core trade-off between speed and safety.
 
 ### Emergency Repairs
+
+* Ordinary crews pause for later take-cover orders and resume when cover ends. Allies can queue ordinary repairs without pulling robots from shelter. Robots assigned by the player during an active order may leave cover for that repair and show this exception in their status. Other staff keep producing.
 
 * During a strike, a damaged building in a struck district can get an **emergency repair** that costs 15% more Materials (round up once) and takes 10% longer during the strike. Repairs already underway keep their original cost and speed. The emergency crew ignores the take-cover order and works through the strike.
 * Emergency crews are the most exposed people in the city: base risk `0.9` over a full impact, and injuries count as in the open.
@@ -444,7 +446,7 @@ Each robot has a **battery** (`0–100%`).
 ## 16\. Self-running Buildings, Defects & Flood Defense
 
 * **Self-running:** Power Plant, Modular Defense, Fortified Warehouse, Sewer System, Detection Station, Charging Bay and Drone Landing Area work without staff once built. Extractors, Engineering Hubs, the Repair Facility, the Robot Factory and the Main Shelter's scavenging still need robots.
-* **Defects:** the city gets `1–2` defects per period of `3–6` waves (the period and its count are random; times inside it are random). Each hits a random working Power Plant, Detection Station, Defense, Warehouse or Sewer: it stops working and loses `15%` HP. A normal repair (needs a crew on site) restores it; the crew goes back to idle when done.
+* **Defects:** the city gets `1–2` defects per period of `3–6` waves (the period and its count are random; times inside it are random). Each hits a random working Power Plant, Detection Station, Defense, Warehouse or Sewer: it stops working and loses `15%` HP. A normal repair (needs a crew on site) restores it; the crew resumes prior duties when done.
 * **Defense domes vs floods:** domes don't stop water. Floods are countered only by Sewer Systems (`75%` with one, `90%` with two or more in the zone), early warning and the bunker vault.
 * **Why this changed (first bot test runs):** before, defense crews ran for cover with everyone else, so defenses never worked during a strike, and stability drained by `10–20` per wave until the city collapsed around wave `5`. With self-running domes and sewers, 3-player bot games reached wave `8` with `0–1` collapses (2 before the airport change); 2-player bot games still collapsed `2–3` times in waves `6–8`.
 

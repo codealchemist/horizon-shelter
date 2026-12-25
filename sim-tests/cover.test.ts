@@ -128,16 +128,16 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   sim.triggerManual(s, ['heatwave']);
   const theme = { buildings: { warehouse: { color: '#fff' } } } as any;
   const card = side.buildPanel(s, { sector: 'north_ridge', slot: 2 }, theme);
-  ok('emergency price and penalties', card.includes('data-act="repair" class="danger-btn" disabled') && card.includes('🧱9') && card.includes('15%') && card.includes('10%'));
+  ok('emergency price and penalties', [1, 2, 3, 4].every(n => card.includes(`data-act="repair:${n}" class="danger-btn" disabled`)) && card.includes('🧱9') && card.includes('15%') && card.includes('10%'));
   ok('normal price cannot buy an emergency repair', !sim.repair(s, urgent));
   s.resources.materials = 9;
   ok('emergency surcharge rounds only once', sim.repair(s, urgent) && s.resources.materials === 0);
-  normal.output = urgent.output = 1;
+  normal.repairOutput = urgent.repairOutput = 1;
   ok('earlier repair keeps its rate', sim.repairRate(normal, 1) === 4);
   ok('emergency repair takes 10% longer', sim.repairRate(urgent, 1) === 4 / 1.1);
   s.manualImpact!.remaining = 0.1;
   sim.advanceClock(s, 1, false);
-  urgent.output = 1;
+  urgent.repairOutput = 1;
   ok('normal rate resumes after impact', urgent.repairing && sim.repairRate(urgent, 1) === 4);
 }
 // 6. Emergency repair: the crew works through the strike under a cover order; the flag clears when it ends
@@ -152,7 +152,7 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   const crew = s.people.filter((p) => p.job === w.uid);
   sim.advanceClock(s, 16, false); // they walk from the bunker in the Center
   const hurtOnSite = crew.filter((p) => p.injured || !s.people.includes(p)).length; // the risk is real: they can be hurt or killed
-  ok(`emergency crew on site under cover (${w.present}/${crew.length}, ${hurtOnSite} hurt or killed)`, s.buildings.includes(w) && w.present + hurtOnSite > 0);
+  ok(`emergency crew on site under cover (${w.repairPresent}/${crew.length}, ${hurtOnSite} hurt or killed)`, s.buildings.includes(w) && w.repairPresent + hurtOnSite > 0);
   s.manualImpact!.remaining = 0.1; sim.advanceClock(s, 1, false);
   ok(`emergency flag cleared after the strike (${w.emergency})`, s.buildings.includes(w) && !w.emergency);
   const b = sim.build(s, 'warehouse', 'north_ridge', 2)!; s.instantBuild = true; sim.advanceClock(s, 30, false);
@@ -184,6 +184,74 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   }
   ok(`emergency crews get hurt (${(crew / 30).toFixed(2)} of each crew per 20 s test strike)`, crew > 0);
 }
+
+// Only an assignment made during the current order overrides ordinary cover.
+{
+  const s = fresh();
+  const b = s.buildings[0];
+  b.hp -= 40;
+  sim.repair(s, b);
+  const p = s.people.find(q => q.repairReturn)!;
+  sim.setCover(s, true);
+  sim.advanceClock(s, 20, false);
+  ok('later cover pauses ordinary repair', st.sheltered(p) && b.repairing && !b.repairPresent);
+  sim.setCover(s, false);
+  ppl.updatePeople(s, 1, null);
+  ok('ordinary crew resumes', p.dest.kind === 'job');
+  p.battery = 0.15;
+  ppl.orderCharge(p, true);
+  ppl.updatePeople(s, 1, null);
+  ok('ordinary crew can charge', p.dest.kind === 'charge');
+}
+{
+  const s = fresh();
+  const b = s.buildings[0];
+  sim.setCover(s, true);
+  sim.advanceClock(s, 20, false);
+  b.hp -= 40;
+  const p = s.people[0];
+  sim.repair(s, b, 1, p.id);
+  ok('explicit repair exception visible', ppl.coverException(s, p) === 'selectedRepair' && ppl.shelterCounts(s).selectedCrews === 1);
+  sim.advanceClock(s, 2, false);
+  ok('sheltered crew is exposed while starting', !st.sheltered(p) && !b.repairPresent);
+  sim.setCover(s, false);
+  sim.setCover(s, true);
+  ppl.updatePeople(s, 1, null);
+  ok('new cover order supersedes exception', p.dest.kind === 'shelter');
+}
+
+// Allies can queue repairs and replace missing crews without cancelling shelter.
+{
+  const s = fresh();
+  const b = sim.build(s, 'warehouse', 'north_ridge', 0)!;
+  sim.advanceClock(s, 60, false);
+  sim.setCover(s, true);
+  sim.advanceClock(s, 40, false);
+  b.hp = b.maxHp * 0.3;
+  const hp = b.hp;
+  bots.decide(s, 1);
+  ok('ally queues a sheltered crew without exposing it', b.repairing && b.workers === 2 && s.people.every(st.sheltered));
+  sim.advanceClock(s, 10, false);
+  ok('ally repair respects cover', b.hp === hp && s.people.every(st.sheltered) && !ppl.shelterCounts(s).selectedCrews);
+  ppl.unassignJob(s, b);
+  ppl.unassignJob(s, b);
+  bots.decide(s, 1, ['people']);
+  sim.advanceClock(s, 10, false);
+  ok('ally replacement also stays sheltered', b.workers === 1 && s.people.every(st.sheltered));
+  sim.setCover(s, false);
+  sim.advanceClock(s, 60, false);
+  ok('ally repair completes after cover ends', b.hp === b.maxHp && !b.repairing);
+}
+{
+  const s = fresh();
+  const b = s.buildings[0];
+  sim.setCover(s, true);
+  sim.advanceClock(s, 20, false);
+  b.hp -= 40;
+  sim.repair(s, b, 2, 'player');
+  ppl.assignJob(s, b, true);
+  ok('player count and plus orders can call out sheltered robots', ppl.shelterCounts(s).selectedCrews === 3);
+}
 // 9. Working and sheltered robots are separate counts, shown only on finished buildings
 {
   const s = fresh();
@@ -213,8 +281,10 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   const store = sim.build(s, 'warehouse', 'lowlands', 1)!; store.progress = 1;
   ok(`a building without workers shows only the sheltered count`, !working(card(store)) && shelteredIn(card(store)) === '0/2');
 
-  ex.hp = 50; ex.repairing = true; ex.present = 4;
+  ex.hp = 50; ex.repairing = true; ex.present = ex.repairPresent = 4;
   ok(`a repair crew never exceeds the working limit (${working(card(ex))})`, working(card(ex)) === '4/4');
+  ex.present += 2;
+  ok('regular workers stay separate from the repair crew', working(card(ex)) === '6/6' && card(ex).includes('4 on site'));
 }
 // 10. A working robot gets no protection from its building, even in the bunker; a sheltering one does
 {

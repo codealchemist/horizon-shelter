@@ -1,6 +1,6 @@
 import { BATTERY, DRONES, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PEOPLE, PRODUCTION, REPAIR, SectorId, TECHS, TechId, WEAR } from '../config';
 import { t } from '../i18n';
-import { canCancelCharge, canSetUntilFlat, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, hasSpare, insideAt, neededCargo, nextDroneIn, repairStations, shelterCounts, workerCap, workingCounts } from '../people';
+import { canCancelCharge, canSetUntilFlat, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, hasSpare, insideAt, neededCargo, nextDroneIn, repairCandidates, repairStations, shelterCounts, workerCap, workingCounts } from '../people';
 import { eventNames } from '../report';
 import { canBuild, canBuildInZone, energy, needsReinforced, regionName, repairCost, RESEARCH_BONUS_MAX, researchBonus, researchSpeed, techAvailable, underStrike } from '../sim';
 import { goalCard, mountainRule } from './goal';
@@ -25,6 +25,7 @@ function coverSummary(s: GameState): string {
   const reasons = ([
     ['cover.notThreatened', shelter.notThreatened],
     ['cover.emergencyRepair', shelter.emergencyCrews],
+    ['cover.selectedRepair', shelter.selectedCrews],
     ['cover.noShelter', shelter.noRoom],
   ] as const).filter(([, n]) => n > 0).map(([key, n]) => `${t(key)}: ${n}`);
   const summary = t('cover.summary')
@@ -186,6 +187,7 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
   const strike = built && underStrike(s, b);
   const rc = repairCost(b, strike);
   const canRepair = built && b.hp < b.maxHp && !b.repairing;
+  const available = canRepair || b.repairing ? repairCandidates(s, b).length : 0;
   const hpPct = b.hp / b.maxHp;
 
   // State chips: HP, power, and what is going on with it
@@ -229,8 +231,8 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
       <span>${crewMode ? t('crew') : t('workers')}</span>
       <button data-act="workers:-" ${b.workers <= 0 ? 'disabled' : ''} aria-label="−">−</button>
       <b>${b.workers}/${cap}</b>
-      <button data-act="workers:+" ${b.workers >= cap || idleWorkers(s) <= 0 ? 'disabled' : ''} aria-label="+">+</button>
-      <span class="muted small">${work.max > 0 ? '' : `${b.present} ${t('onSite')} · `}${idleWorkers(s)} ${t('idleWorkers')}${crewMode ? ` · +${Math.round(PEOPLE.crewSpeedPerExtraWorker * 100)}% / 👷` : ''}</span>
+      <button data-act="workers:+" ${b.workers >= cap || (b.repairing ? !available : idleWorkers(s) <= 0) ? 'disabled' : ''} aria-label="+">+</button>
+      <span class="muted small">${work.max > 0 && !b.repairing ? '' : `${b.repairing ? b.repairPresent : b.present} ${t('onSite')} · `}${idleWorkers(s)} ${t('idleWorkers')}${crewMode ? ` · +${Math.round(PEOPLE.crewSpeedPerExtraWorker * 100)}% / 👷` : ''}</span>
     </div>`;
 
   return `<div class="bcard">
@@ -249,7 +251,7 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
     ${b.emergency && b.repairing ? `<div class="bad small">🚨 ${t('emergencyRisk')}</div>` : ''}
     ${canRepair && strike ? `<div class="warn small">🚨 ${t('emergencyHint').replace('{cost}', String(PRODUCTION.emergencyRepairCostPct)).replace('{time}', String(PRODUCTION.emergencyRepairTimePct))}</div>` : ''}
     <div class="bc-actions">
-      ${canRepair ? `<button data-act="repair" ${strike ? 'class="danger-btn"' : ''} ${s.resources.materials < rc ? 'disabled' : ''}>${strike ? `🚨 ${t('emergencyRepair')}` : `🔧 ${t('repair')}`} (🧱${rc})</button>` : ''}
+      ${canRepair ? `${strike ? `🚨 ${t('emergencyRepair')}` : `🔧 ${t('repair')}`} (🧱${rc}) · ${t('crew')} ${Array.from({ length: PEOPLE.buildCrewMax }, (_, i) => `<button data-act="repair:${i + 1}" ${strike ? 'class="danger-btn"' : ''} ${s.resources.materials < rc || available <= i ? 'disabled' : ''}>${i + 1}</button>`).join('')}` : ''}
       ${b.type !== 'main_shelter' ? `<button class="danger-btn" data-act="demolish">${t('demolish')}</button>` : ''}
     </div>
   </div>`;
@@ -288,6 +290,8 @@ export function factoryLine(s: GameState, b: Building): string {
 export function crewList(s: GameState, b: Building): string {
   const here = s.people.filter((p) => p.job === b.uid || p.at === b.uid || p.dest.uid === b.uid || p.parked === b.uid);
   if (!here.length) return '';
+  const options = isBuilt(b) && b.hp < b.maxHp ? repairCandidates(s, b) : null;
+  const full = b.repairing ? b.workers >= workerCap(b) : s.resources.materials < repairCost(b, underStrike(s, b));
   const rows = here.sort((a, c) => Number(c.job === b.uid) - Number(a.job === b.uid) || a.id - c.id).map((p) => {
     const st = pStatus(p);
     const badges = [
@@ -303,7 +307,7 @@ export function crewList(s: GameState, b: Building): string {
       <span class="rr-bat">${energyBar(p)}<small>${Math.round(p.battery * 100)}%</small></span>
       <span class="rr-badges">${badges}</span>
       <span class="rr-go">›</span>
-    </button>${p.job === b.uid ? `<button class="rr-release" data-act="prelease:${p.id}" title="${t('ps.leaveJob')}" aria-label="${t('ps.leaveJob')}">✕</button>` : ''}</div>`;
+    </button>${options && p.at === b.uid && p.inside && !p.repairReturn ? `<button data-act="repairRobot:${p.id}" ${full || !options.includes(p) ? 'disabled' : ''}>${t('repair')}</button>` : ''}${p.job === b.uid ? `<button class="rr-release" data-act="prelease:${p.id}" title="${t('ps.leaveJob')}" aria-label="${t('ps.leaveJob')}">✕</button>` : ''}</div>`;
   }).join('');
   // Orders for the crew (and for robots waiting here, at a charging station)
   const crew = here.filter((p) => p.job === b.uid && canSetUntilFlat(p));
