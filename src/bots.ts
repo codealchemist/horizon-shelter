@@ -181,10 +181,13 @@ export function decide(s: GameState, bot: number, tasks: Task[] = ALL_TASKS): bo
   }
 
   // 2. Robots: staff idle workers (construction & repairs first, then production).
-  // Nobody free but something needs hands (a site with no crew):
+  // Research stands still without a robot in an Engineering Hub: staffing one then counts as needing hands.
+  const hubs = s.buildings.filter((b) => b.type === 'engineering' && isBuilt(b));
+  const emptyHub = s.activeResearch && hubs.every((b) => b.workers === 0) ? hubs[0] : undefined;
+  // Nobody free but something needs hands (a site with no crew, or that hub):
   // pull someone off Main Shelter scavenging, an extractor with a full crew, Engineering, or one of several extractors.
   if ((has('people') || has('economy')) && idleWorkers(s) === 0) {
-    const needy = s.buildings.find((b) => b.workers === 0 && (!isBuilt(b) || b.repairing || b.type === 'robot_factory'));
+    const needy = s.buildings.find((b) => b.workers === 0 && (!isBuilt(b) || b.repairing || b.type === 'robot_factory')) ?? emptyHub;
     if (needy) {
       if (needy.repairing) return assignJob(s, needy);
       const donor = s.buildings.find((b) => b.type === 'main_shelter' && b.workers > 0)
@@ -197,6 +200,7 @@ export function decide(s: GameState, bot: number, tasks: Task[] = ALL_TASKS): bo
   if ((has('people') || has('economy')) && idleWorkers(s) > 0) {
     const urgent = s.buildings.find((b) => b.repairing ? !b.workers : !isBuilt(b) && b.workers < Math.min(2, workerCap(b)));
     if (urgent && assignJob(s, urgent)) return true;
+    if (emptyHub && assignJob(s, emptyHub)) return true;
     const order: BuildingType[] = has('people')
       ? ['extractor', 'repair_shop', 'robot_factory', 'engineering', 'main_shelter']
       : ['extractor', 'robot_factory'];
@@ -252,8 +256,8 @@ export function decide(s: GameState, bot: number, tasks: Task[] = ALL_TASKS): bo
   if (has('science') && !short) {
     // damaged robots, or robots getting worn: they will break down more and more often without one
     if (s.people.some((p) => p.injured || p.wear > WEAR.safeH * 0.7) && count(s, 'repair_shop') < 1) { if (go('repair_shop')) return true; }
+    if (count(s, 'engineering') < 1) { if (go('engineering')) return true; } // all research happens there
     if (count(s, 'detection') < 1 && s.wave.number >= 2) { if (go('detection')) return true; }
-    if (count(s, 'engineering') < 1) { if (go('engineering')) return true; }
     if (count(s, 'repair_shop') < 1 && s.wave.number >= 3) { if (go('repair_shop')) return true; }
   }
   if (has('economy') && !short) {

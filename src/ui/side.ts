@@ -1,13 +1,13 @@
 import { BATTERY, DRONES, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PEOPLE, PRODUCTION, REPAIR, SectorId, TECHS, TechId, WEAR } from '../config';
 import { t } from '../i18n';
-import { canCancelCharge, canSetUntilFlat, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, insideAt, neededCargo, nextDroneIn, repairCandidates, repairStations, shelterCounts, workerCap } from '../people';
+import { canCancelCharge, canSetUntilFlat, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, insideAt, neededCargo, nextDroneIn, repairCandidates, repairStations, shelterCounts, workerCap, workingCounts } from '../people';
 import { eventNames } from '../report';
-import { canBuild, canBuildInZone, energy, needsReinforced, regionName, repairCost, techAvailable, underStrike } from '../sim';
+import { canBuild, canBuildInZone, energy, needsReinforced, regionName, repairCost, RESEARCH_BONUS_MAX, researchBonus, researchSpeed, techAvailable, underStrike } from '../sim';
 import { goalCard, mountainRule } from './goal';
 import { landPanel, tagLines } from './land';
 import {
   batteryStock, Building, buildingAtPlot, flat, GameState, hasTech, lacksCrew, idleWorkers, isBuilt, lowBattery,
-  operational, padOf, Person, plotAt, plotOf, plotBuildCost, protection, regionOf, robotCost, standing, totalPlaces, PLOTS,
+  padOf, Person, plotAt, plotOf, plotBuildCost, protection, regionOf, robotCost, standing, totalPlaces, PLOTS,
 } from '../state';
 import { Theme } from '../theme';
 import { bLabel, chip, damageBar, domeRule, energyBar, esc, fmt, hrs, pStatus, r0, STATUS_COLOR, STATUS_ICON, steady, steadyPct } from './helpers';
@@ -200,10 +200,12 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
   const facts: [string, string][] = [];
   const shelter = shelterCounts(s, b);
   const pl = shelter.places;
+  const work = workingCounts(b);
   if (pl > 0) {
-    facts.push([`🛏 ${t('places')}`, `<b>${shelter.sheltered}/${pl}</b> ${t('inside')}${shelter.incoming > 0 ? ` · ${shelter.incoming} ${t('incoming')}` : ''}`]);
+    facts.push([`🛏 ${t('sheltered')}`, `<b>${shelter.sheltered}/${pl}</b> ${t('ofPlaces')}${shelter.incoming > 0 ? ` · ${shelter.incoming} ${t('incoming')}` : ''}`]);
     facts.push([`🛡 ${t('protection')}`, `<b>${Math.round(protection(b) * 100)}%</b>`]);
   }
+  if (work.max > 0) facts.push([`⛏ ${t('pop.st.working')}`, `<b>${work.working}/${work.max}</b> ${t('onSite')}`]);
   if (s.cover) facts.push([`🛡 ${t('cover.status')}`, coverSummary(s)]);
   const plugs = chargePlugs(b);
   if (plugs > 0) facts.push([`🔌 ${t('plugs')}`, `<b>${insideAt(s, b.uid, 'charge')}/${plugs}</b> ${t('inUse')}${chargersAt(s, b.uid) > insideAt(s, b.uid, 'charge') ? ` · ${chargersAt(s, b.uid) - insideAt(s, b.uid, 'charge')} ${t('incoming')}` : ''}`]);
@@ -226,7 +228,7 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
       <button data-act="workers:-" ${b.workers <= 0 ? 'disabled' : ''} aria-label="−">−</button>
       <b>${b.workers}/${cap}</b>
       <button data-act="workers:+" ${b.workers >= cap || (b.repairing ? !available : idleWorkers(s) <= 0) ? 'disabled' : ''} aria-label="+">+</button>
-      <span class="muted small">${b.repairing ? b.repairPresent : b.present} ${t('onSite')} · ${idleWorkers(s)} ${t('idleWorkers')}${crewMode ? ` · +${Math.round(PEOPLE.crewSpeedPerExtraWorker * 100)}% / 👷` : ''}</span>
+      <span class="muted small">${work.max > 0 && !b.repairing ? '' : `${b.repairing ? b.repairPresent : b.present} ${t('onSite')} · `}${idleWorkers(s)} ${t('idleWorkers')}${crewMode ? ` · +${Math.round(PEOPLE.crewSpeedPerExtraWorker * 100)}% / 👷` : ''}</span>
     </div>`;
 
   return `<div class="bcard">
@@ -321,13 +323,15 @@ export function researchPanel(s: GameState): string {
   // one list, cheapest first; each tech shows its branch
   const ids = (Object.keys(TECHS) as TechId[]).sort((a, b) => TECHS[a].cost - TECHS[b].cost || a.localeCompare(b));
   const active = s.activeResearch;
-  const station = active && TECHS[active.id].station;
+  const status = s.unlockedTechs.length >= ids.length ? ''
+    : researchSpeed(s) === 0 ? `<div class="warn small">⚠ ${t('researchNeedsHub')}</div>`
+    : `<div class="research-bonus small">${t('researchBonus').replace('{n}', String(r0(researchBonus(s) * 100)))}
+        <div class="muted">${t('researchBonusHint').replace('{max}', String(r0(RESEARCH_BONUS_MAX * 100)))}</div></div>`;
   const top = active
     ? `<div class="research-active">${t('researching')}: <b>${t('t.' + active.id)}</b>
-        ${station && operational(s, station).length === 0 ? `<div class="warn small">⚠ ${t(station === 'detection' ? 'ins.noSensors' : 'noCrew')}</div>` : ''}
         <div class="bar"><div style="width:${(active.progress * 100).toFixed(1)}%"></div></div></div>`
     : '';
-  return top + `
+  return status + top + `
     ${ids.map((id) => {
       const def = TECHS[id];
       const done = hasTech(s, id);
@@ -335,7 +339,10 @@ export function researchPanel(s: GameState): string {
       const prereqOk = !def.requires || hasTech(s, def.requires);
       let note = '';
       if (!done && !prereqOk) note = `${t('needs')}: ${t('t.' + def.requires)}`;
-      else if (!done && !avail) note = `${t('needsStation')} ${t('b.' + def.station)}`;
+      else if (!done && !avail) {
+        const missing = [...new Set<BuildingType>(['engineering', def.station])].filter((type) => !standing(s, type).length);
+        note = `${t('needsStation')} ${missing.map((type) => t('b.' + type)).join(' + ')}`;
+      }
       const btn = done ? `<span class="good">✓ ${t('unlocked')}</span>`
         : `<button data-act="research:${id}" ${!avail || !!active || s.resources.materials < def.cost ? 'disabled' : ''}>🧱${def.cost} · ${def.time}s</button>`;
       return `<div class="tech ${done ? 'done' : ''}"><div><b>${t('t.' + id)}</b> <small class="muted">${t('branch.' + id.split('_')[0])}</small>

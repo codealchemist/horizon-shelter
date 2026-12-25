@@ -3,7 +3,7 @@
 import { BATTERY, BUILDINGS, CLOCK, DEFENSE, DRONES, INJURY, MOUNTAIN, PEOPLE, PRODUCTION, REPAIR, WEAR } from './config';
 import { t } from './i18n';
 import {
-  batteryStock, Building, canWork, Inside, Cargo, coverSectors, emergencyRepair, flat, GameState, hpEfficiency, hpFrac, isActive, isBuilt, log,
+  batteryStock, Building, canWork, Inside, Cargo, coverSectors, departDrone, dronePose, emergencyRepair, flat, GameState, hpEfficiency, hpFrac, isActive, isBuilt, log,
   lowBattery, materialCap, operational, occupants, padOf, padOpen, performance, Person, places, plotOf, protection, Report, rollToughness, sectorAt, standing,
 } from './state';
 
@@ -50,6 +50,17 @@ export function shelterCounts(s: GameState, building?: Building) {
     sheltered, incoming, places: placesCount, out,
     notThreatened, emergencyCrews, selectedCrews, noRoom: Math.max(0, out - notThreatened - emergencyCrews - selectedCrews),
   };
+}
+
+/**
+ * Robots working in a finished building out of the most it can take right now (`max` 0: it takes no workers).
+ * Sheltering robots are never in it (see `shelterCounts`). A repair raises the limit, like the crew's (`workerCap`).
+ */
+export function workingCounts(b: Building) {
+  const staffed = isBuilt(b) && b.hp > 0 && BUILDINGS[b.type].maxWorkers > 0;
+  // Regular workers can stay on site alongside the temporary repair crew.
+  const regular = b.repairing ? b.present - b.repairPresent : 0;
+  return staffed ? { working: b.present, max: regular + workerCap(b) } : { working: 0, max: 0 };
 }
 
 // ── Jobs ────────────────────────────────────────────────────────────────────
@@ -318,24 +329,42 @@ function deliverCargo(s: GameState, cargo: Cargo) {
 
 /**
  * Cargo drones land every few hours while the pad stands, has room, and the sky is clear (`calm`).
- * Each landing stores a crate; stock changes only after a robot carries it to the Main Shelter.
+ * Each completed unload stores a crate; stock changes only after a robot carries it to the Main Shelter.
  */
 export function updateDrones(s: GameState, calm: boolean) {
   const D = s.drones;
   const pad = padOf(s);
-  if (!pad) { D.nextAt = null; return; }
+  if (D.departure && s.time - D.departure.since >= DRONES.approachSec) D.departure = null;
+  if (!pad) { D.nextAt = null; D.unloading = null; D.held = false; return; }
+  if (D.unloading) {
+    const done = s.time - D.unloading.since >= DRONES.unloadSec;
+    if (!done && calm) return;
+    if (done) {
+      pad.cargo.push(D.unloading.cargo);
+      D.last = D.unloading.cargo;
+      D.deliveries++;
+    } else log(s, t('cargo.lost'), 'bad');
+    departDrone(s, dronePose(s)!);
+    D.unloading = null;
+    return;
+  }
   if (D.nextAt === null) {
     if (!padOpen(s)) return;
     D.nextAt = s.time + rand(D.deliveries === 0 ? DRONES.firstH : DRONES.intervalH) * CLOCK.hourSec;
     return;
   }
-  // Drones wait for a clear sky, and for the pad's own area to be out of a take-cover order.
-  if (s.time < D.nextAt || !padOpen(s) || !calm || (s.cover && coverSectors(s).has(pad.sector))) return;
-  const cargo = neededCargo(s);
-  pad.cargo.push(cargo);
-  D.deliveries++;
-  D.landedAt = s.time;
-  D.last = cargo;
+  if (s.time < D.nextAt - DRONES.approachSec) return;
+  if (!padOpen(s) || !calm || (s.cover && coverSectors(s).has(pad.sector))) {
+    D.held = true;
+    return;
+  }
+  if (D.held) {
+    D.nextAt = s.time + DRONES.approachSec;
+    D.held = false;
+    return;
+  }
+  if (s.time < D.nextAt) return;
+  D.unloading = { since: s.time, cargo: neededCargo(s) };
   D.nextAt = s.time + rand(DRONES.intervalH) * CLOCK.hourSec;
 }
 
