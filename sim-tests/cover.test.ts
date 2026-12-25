@@ -219,3 +219,36 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   ppl.updatePeople(s, 1, null);
   ok('new cover order supersedes exception', p.dest.kind === 'shelter');
 }
+
+// Allies can queue repairs and replace missing crews without cancelling shelter.
+{
+  const s = fresh();
+  const b = sim.build(s, 'warehouse', 'north_ridge', 0)!;
+  sim.advanceClock(s, 60, false);
+  sim.setCover(s, true);
+  sim.advanceClock(s, 40, false);
+  b.hp = b.maxHp * 0.3;
+  const hp = b.hp;
+  bots.decide(s, 1);
+  ok('ally queues a sheltered crew without exposing it', b.repairing && b.workers === 2 && s.people.every(st.sheltered));
+  sim.advanceClock(s, 10, false);
+  ok('ally repair respects cover', b.hp === hp && s.people.every(st.sheltered) && !ppl.shelterCounts(s).selectedCrews);
+  ppl.unassignJob(s, b);
+  ppl.unassignJob(s, b);
+  bots.decide(s, 1, ['people']);
+  sim.advanceClock(s, 10, false);
+  ok('ally replacement also stays sheltered', b.workers === 1 && s.people.every(st.sheltered));
+  sim.setCover(s, false);
+  sim.advanceClock(s, 60, false);
+  ok('ally repair completes after cover ends', b.hp === b.maxHp && !b.repairing);
+}
+{
+  const s = fresh();
+  const b = s.buildings[0];
+  sim.setCover(s, true);
+  sim.advanceClock(s, 20, false);
+  b.hp -= 40;
+  sim.repair(s, b, 2, 'player');
+  ppl.assignJob(s, b, true);
+  ok('player count and plus orders can call out sheltered robots', ppl.shelterCounts(s).selectedCrews === 3);
+}

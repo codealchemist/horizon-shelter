@@ -327,7 +327,7 @@ Every robot is an individual on the map, not just a number. (This section still 
 
 ### Emergency Repairs
 
-* Ordinary crews pause for later take-cover orders and resume when cover ends. Robots assigned during an active order may leave cover for that repair and show this exception in their status. Other staff keep producing.
+* Ordinary crews pause for later take-cover orders and resume when cover ends. Allies can queue ordinary repairs without pulling robots from shelter. Robots assigned by the player during an active order may leave cover for that repair and show this exception in their status. Other staff keep producing.
 
 * During a strike, a damaged building in a struck district can get an **emergency repair** that costs 15% more Materials (round up once) and takes 10% longer during the strike. Repairs already underway keep their original cost and speed. The emergency crew ignores the take-cover order and works through the strike.
 * Emergency crews are the most exposed people in the city: base risk `0.9` over a full impact, and injuries count as in the open.

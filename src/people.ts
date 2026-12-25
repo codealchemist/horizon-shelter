@@ -65,11 +65,13 @@ export function repairCandidates(s: GameState, b: Building) {
     .sort((a, c) => rank(a) - rank(c) || distance(a) - distance(c));
 }
 
-export function joinRepair(s: GameState, b: Building, p: Person) {
+export function joinRepair(s: GameState, b: Building, p: Person, playerOrder: boolean) {
   if (!b.repairing || b.workers >= workerCap(b) || p.repairReturn) return false;
-  p.repairReturn = { job: p.job, dest: p.dest, overrideCover: s.cover, delay: p.inside === 'shelter' ? PEOPLE.shelterRepairSec : 0 };
+  const overrideCover = playerOrder && s.cover;
+  p.repairReturn = { job: p.job, dest: p.dest, overrideCover, delay: p.inside === 'shelter' ? PEOPLE.shelterRepairSec : 0 };
   p.job = b.uid;
-  setDest(p, 'job', b.uid);
+  // Keep the current shelter reservation and protection until cover ends.
+  if (overrideCover || emergencyRepair(b) || !mustCover(s, p)) setDest(p, 'job', b.uid);
   syncBuildings(s);
   return true;
 }
@@ -93,11 +95,12 @@ export function finishRepair(s: GameState, b: Building) {
   trimCrew(s, b);
 }
 
-export function assignJob(s: GameState, b: Building): boolean {
+export function assignJob(s: GameState, b: Building, playerOrder = false): boolean {
   if (b.workers >= workerCap(b)) return false;
   if (b.repairing) {
+    if (!playerOrder && s.cover && emergencyRepair(b)) return false;
     const next = repairCandidates(s, b)[0];
-    return !!next && joinRepair(s, b, next);
+    return !!next && joinRepair(s, b, next, playerOrder);
   }
   if (b.workers + s.people.filter(p => p.repairReturn?.job === b.uid).length >= workerCap(b)) return false;
   const p0 = plotOf(b);

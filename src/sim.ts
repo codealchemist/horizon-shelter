@@ -160,13 +160,14 @@ export const underStrike = (s: GameState, b: Building) => struckSectors(activeEv
  * Start repairs. During a strike, a building in a struck area gets an emergency repair: its crew ignores the
  * take-cover order and works through the strike, exposed (see INJURY.emergencyRisk).
  */
-export function repair(s: GameState, b: Building, count = 1, robotId?: number): boolean {
+export function repair(s: GameState, b: Building, count = 1, selection?: number | 'player'): boolean {
   if (!Number.isInteger(count) || count < 1 || count > PEOPLE.buildCrewMax) return false;
+  const robotId = selection === 'player' ? undefined : selection;
   const candidates = repairCandidates(s, b);
   const crew = robotId === undefined ? candidates.slice(0, count)
     : candidates.filter(p => p.id === robotId && p.at === b.uid && p.inside);
   if (!crew.length) return false;
-  if (b.repairing) return robotId !== undefined && joinRepair(s, b, crew[0]);
+  if (b.repairing) return robotId !== undefined && joinRepair(s, b, crew[0], true);
   if (b.hp >= b.maxHp || !isBuilt(b)) return false;
   const emergency = underStrike(s, b);
   const c = repairCost(b, emergency);
@@ -175,7 +176,7 @@ export function repair(s: GameState, b: Building, count = 1, robotId?: number): 
   b.repairing = true;
   b.emergency = emergency;
   b.workers = 0;
-  for (const p of crew) joinRepair(s, b, p);
+  for (const p of crew) joinRepair(s, b, p, selection !== undefined);
   if (b.emergency) log(s, `🚨 ${t('emergencyRepairLog')}: ${t('b.' + b.type)} (${t('s.' + b.sector)})`, 'bad');
   return true;
 }

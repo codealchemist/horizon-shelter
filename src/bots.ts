@@ -170,7 +170,7 @@ export function decide(s: GameState, bot: number, tasks: Task[] = ALL_TASKS): bo
     const mine = (type: BuildingType) => (has('defense') ? has('economy') || !ECONOMY.includes(type) : ECONOMY.includes(type));
     const climbing = !s.victory && wavesSurvived(s) >= MOUNTAIN.waves; // mountain buildings must have no damage at all to win
     const damaged = s.buildings
-      .filter((b) => isBuilt(b) && !b.repairing && (b.defect || b.hp < b.maxHp * (climbing && plotOf(b).mountain ? 1 : 0.7)) && mine(b.type))
+      .filter((b) => isBuilt(b) && !b.repairing && !(s.cover && underStrike(s, b)) && (b.defect || b.hp < b.maxHp * (climbing && plotOf(b).mountain ? 1 : 0.7)) && mine(b.type))
       .sort((a, b) => Number(b.defect) - Number(a.defect) || a.hp / a.maxHp - b.hp / b.maxHp)[0];
     if (damaged && s.resources.materials >= repairCost(damaged, underStrike(s, damaged)) + 10 && repair(s, damaged, 2)) {
       const p = plotOf(damaged);
