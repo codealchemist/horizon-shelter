@@ -28,6 +28,10 @@ export const areaRect = (a: Area) => {
   const r = a.region ? regionById(a.region) : undefined;
   return r ? regionRect(r) : SECTOR_RECTS[a.sector][Math.max(0, a.wing)];
 };
+/** The area a plot lies in: its region, or its sector's rect (one wing of the Perimeter). */
+const plotArea = (p: Plot) => areaRect({ sector: p.sector, wing: SECTOR_RECTS[p.sector].findIndex((r) => inRect(r, p.x, p.y)), region: p.region });
+/** Distance between stacked badges on the map. */
+const BADGE_STEP = 24;
 export const areaKey = (a: Area) => (a.region ? `r:${a.region}` : `${a.sector}:${a.wing}`);
 const TAG_IMG: Record<PlotTag, [IconName, string]> = {
   acid: ['biohazard', '#b6f03c'], geothermal: ['flame', '#ff9a3c'], rockfall: ['mountain', '#e0b07a'], ore: ['diamond', '#8fd3ff'],
@@ -280,9 +284,9 @@ export class Renderer {
     if (this.theme.layers.coverage) this.drawCoverage(s);
     for (const b of s.buildings) this.drawBuilding(b, time);
     if (this.theme.layers.workers) this.drawPeople(s, time);
+    this.drawSelection(time); // under the badges, so its outline never crosses their text
     this.drawBadges(s);
     if (this.theme.layers.labels) this.drawLabels();
-    this.drawSelection(time);
     if (area) ctx.restore();
 
     // screen-space tints: the 3D map has no sky, so the weather's mood shows here
@@ -497,6 +501,7 @@ export class Renderer {
    * Finished buildings show robots sheltering out of the building's places ("+n" on the way; the colour shows how well
    * it protects) and, where robots work, robots working out of its most workers. Clinic beds,
    * and warnings on buildings nobody is working.
+   * They are stacked at the building's bottom edge, always inside the open area.
    * With the coverage layer on, how much damage the domes over a building cut (the bunker needs none).
    */
   private drawBadges(s: GameState) {
@@ -504,31 +509,26 @@ export class Renderer {
     for (const b of s.buildings) {
       const p = this.plotOf(b);
       if (!p) continue;
-      let y = p.y + PLOT_SIZE * 0.52;
-      const shelter = shelterCounts(s, b);
-      const cap = shelter.places;
-      if (b.type === 'drone_pad') {
-        this.pill(p.x, y, 'tool', `${b.cargo.length}/${DRONES.maxCrates}`, b.cargo.length >= DRONES.maxCrates ? '#ffb347' : '#c6f68d');
-        y += 24;
-      }
+      const cut = this.theme.layers.coverage && b.type !== 'main_shelter' ? coverageAt(s, p.x, p.y, ratio) : 0;
+      const stack: [IconName, string, string][] = []; // icon, label, colour; top to bottom
+      if (cut > 0) stack.push(['shield', `${Math.round(cut * 100)}%`, '#7bd389']);
+      if (b.type === 'drone_pad') stack.push(['tool', `${b.cargo.length}/${DRONES.maxCrates}`, b.cargo.length >= DRONES.maxCrates ? '#ffb347' : '#c6f68d']);
+      const { sheltered: inside, incoming: coming, places: cap } = shelterCounts(s, b);
       if (cap > 0) {
-        const inside = shelter.sheltered;
-        const coming = shelter.incoming;
         const pr = protection(b);
         const bg = inside >= cap ? '#ffd93d' : pr >= 0.75 ? '#4ee1c1' : pr >= 0.45 ? '#9fe6d6' : '#d8e1ea';
-        this.pill(p.x, y, 'home-shield', `${inside}/${cap}${coming > 0 ? ` +${coming}` : ''}`, bg);
-        y += 24;
+        stack.push(['home-shield', `${inside}/${cap}${coming > 0 ? ` +${coming}` : ''}`, bg]);
       }
       const work = workingCounts(b);
-      if (work.max > 0) {
-        this.pill(p.x, y, 'pick', `${work.working}/${work.max}`, '#8fcdf0');
-        y += 24;
-      }
-      if (b.type === 'repair_shop' && isBuilt(b)) this.pill(p.x, y, 'tool', `${insideAt(s, b.uid, 'repair')}/${repairStations(b)}`, '#f4f4f4');
-      if (b.spares > 0 || b.charging.length > 0) this.pill(p.x, y + (b.type === 'repair_shop' ? 24 : 0), 'battery-charging', `${b.spares}${b.charging.length ? ` +${b.charging.length}` : ''}`, '#c6f68d');
-      // above the other bottom badges: below them, the area's edge would cut it off on the last row of plots
-      const cut = this.theme.layers.coverage && b.type !== 'main_shelter' ? coverageAt(s, p.x, p.y, ratio) : 0;
-      if (cut > 0) this.pill(p.x, p.y + PLOT_SIZE * 0.52 - 24, 'shield', `${Math.round(cut * 100)}%`, '#7bd389');
+      if (work.max > 0) stack.push(['pick', `${work.working}/${work.max}`, '#8fcdf0']);
+      if (b.type === 'repair_shop' && isBuilt(b)) stack.push(['tool', `${insideAt(s, b.uid, 'repair')}/${repairStations(b)}`, '#f4f4f4']);
+      if (b.spares > 0 || b.charging.length > 0) stack.push(['battery-charging', `${b.spares}${b.charging.length ? ` +${b.charging.length}` : ''}`, '#c6f68d']);
+      // The stack starts at the plot's bottom edge (the domes' badge one step above), and moves up where the area ends too soon
+      const area = plotArea(p);
+      const top = p.y + PLOT_SIZE * 0.52 - (cut > 0 ? BADGE_STEP : 0);
+      const lastFit = area.y + area.h - BADGE_STEP / 2 - 4;
+      const y = Math.min(top, lastFit - (stack.length - 1) * BADGE_STEP);
+      stack.forEach(([icon, label, bg], i) => this.pill(p.x, y + i * BADGE_STEP, icon, label, bg));
       // top centre: the corners hold the broken-down and nobody-working badges
       if (emergencyRepair(b)) this.pill(p.x, p.y - PLOT_SIZE * 0.42, 'alert-triangle', '', '#ff5d5d', '#fff');
       if (b.defect) this.pill(p.x - PLOT_SIZE * 0.3, p.y - PLOT_SIZE * 0.42, 'tool', '', '#ff5d5d', '#fff');
