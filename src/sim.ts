@@ -144,7 +144,7 @@ export function build(s: GameState, type: BuildingType, sector: SectorId, slot: 
 }
 
 export function repairRate(b: Building, speed: number): number {
-  const rate = PRODUCTION.repairHpPerSec * speed * crewFactor(b.output);
+  const rate = PRODUCTION.repairHpPerSec * speed * crewFactor(b.repairOutput);
   return b.emergency ? rate / (1 + PRODUCTION.emergencyRepairTimePct / 100) : rate;
 }
 
@@ -213,6 +213,9 @@ export function regroup(s: GameState): boolean {
 export function setCover(s: GameState, on: boolean, who = '') {
   if (s.cover === on) return;
   s.cover = on;
+  if (!on) for (const p of s.people) {
+    if (p.repairReturn) p.repairReturn.overrideCover = false;
+  }
   s.coverOrderedAt = on ? s.wave.elapsedSec : null;
   log(s, `${who}${on ? t('coverOrdered') : t('backToWork')}`, on ? 'info' : 'good');
 }
@@ -735,7 +738,7 @@ function economy(s: GameState, dt: number) {
         salvage(s, b);
         trimCrew(s, b);
       }
-    } else if (b.repairing && b.present > 0) {
+    } else if (b.repairing && b.repairPresent > 0) {
       const rate = instant ? b.maxHp : repairRate(b, speed);
       b.hp = Math.min(b.maxHp, b.hp + rate * dt);
       if (b.hp >= b.maxHp) {

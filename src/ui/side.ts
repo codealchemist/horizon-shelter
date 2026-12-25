@@ -25,6 +25,7 @@ function coverSummary(s: GameState): string {
   const reasons = ([
     ['cover.notThreatened', shelter.notThreatened],
     ['cover.emergencyRepair', shelter.emergencyCrews],
+    ['cover.selectedRepair', shelter.selectedCrews],
     ['cover.noShelter', shelter.noRoom],
   ] as const).filter(([, n]) => n > 0).map(([key, n]) => `${t(key)}: ${n}`);
   const summary = t('cover.summary')
@@ -225,7 +226,7 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
       <button data-act="workers:-" ${b.workers <= 0 ? 'disabled' : ''} aria-label="−">−</button>
       <b>${b.workers}/${cap}</b>
       <button data-act="workers:+" ${b.workers >= cap || (b.repairing ? !available : idleWorkers(s) <= 0) ? 'disabled' : ''} aria-label="+">+</button>
-      <span class="muted small">${b.present} ${t('onSite')} · ${idleWorkers(s)} ${t('idleWorkers')}${crewMode ? ` · +${Math.round(PEOPLE.crewSpeedPerExtraWorker * 100)}% / 👷` : ''}</span>
+      <span class="muted small">${b.repairing ? b.repairPresent : b.present} ${t('onSite')} · ${idleWorkers(s)} ${t('idleWorkers')}${crewMode ? ` · +${Math.round(PEOPLE.crewSpeedPerExtraWorker * 100)}% / 👷` : ''}</span>
     </div>`;
 
   return `<div class="bcard">

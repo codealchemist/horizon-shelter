@@ -17,6 +17,8 @@ export interface Building {
   /** Workers physically on site and able to work (recomputed every step). */
   present: number;
   repairing: boolean;
+  repairPresent: number;
+  repairOutput: number;
   builtBy: number;  // 0 = human player, 1..3 = bot ally
   /** Sum of the workers' performance on site (low batteries lower it). Recomputed every step. */
   output: number;
@@ -49,7 +51,7 @@ export interface Person {
   id: number;
   /** Building uid this person works at, or null (idle). */
   job: string | null;
-  repairReturn?: { job: string | null; dest: Person['dest']; delay: number };
+  repairReturn?: { job: string | null; dest: Person['dest']; delay: number; overrideCover?: boolean };
   /** Where they are heading. uid null for 'shelter' means "no free shelter: huddle in place". */
   dest: { kind: DestKind; uid: string | null };
   /** Building uid they are inside, if any. */
@@ -338,7 +340,7 @@ export function newBuilding(uid: string, type: BuildingType, sector: SectorId, s
   const def = BUILDINGS[type];
   return {
     uid, type, sector, slotIndex: slot, hp: def.maxHp, maxHp: def.maxHp, progress: 0, workers: 0, present: 0,
-    repairing: false, builtBy: by, output: 0, spares: 0, charging: [], make: -1, defect: false, emergency: false, reinforced: false, cargo: [],
+    repairing: false, repairPresent: 0, repairOutput: 0, builtBy: by, output: 0, spares: 0, charging: [], make: -1, defect: false, emergency: false, reinforced: false, cargo: [],
   };
 }
 
@@ -474,7 +476,7 @@ export function sewerGuard(s: GameState) {
 }
 /** A building that should have workers on site and has none. */
 export const lacksCrew = (b: Building) =>
-  b.type !== 'main_shelter' && b.present === 0 && (!isBuilt(b) || b.repairing || BUILDINGS[b.type].maxWorkers > 0);
+  b.type !== 'main_shelter' && (b.repairing ? !b.repairPresent : b.present === 0 && (!isBuilt(b) || BUILDINGS[b.type].maxWorkers > 0));
 export const operational = (s: GameState, type: BuildingType) => standing(s, type).filter(isActive);
 export const hasTech = (s: GameState, id: TechId) => s.unlockedTechs.includes(id);
 export const popTotal = (s: GameState) => s.people.length;

@@ -44,10 +44,11 @@ export function shelterCounts(s: GameState, building?: Building) {
   const out = Math.max(0, s.people.length - allSheltered - allIncoming);
   const exceptions = s.people.filter((p) => p.inside !== 'shelter' && p.dest.kind !== 'shelter').map((p) => coverException(s, p));
   const notThreatened = exceptions.filter((reason) => reason === 'notThreatened').length;
+  const selectedCrews = exceptions.filter(reason => reason === 'selectedRepair').length;
   const emergencyCrews = exceptions.filter((reason) => reason === 'emergencyRepair').length;
   return {
     sheltered, incoming, places: placesCount, out,
-    notThreatened, emergencyCrews, noRoom: Math.max(0, out - notThreatened - emergencyCrews),
+    notThreatened, emergencyCrews, selectedCrews, noRoom: Math.max(0, out - notThreatened - emergencyCrews - selectedCrews),
   };
 }
 
@@ -66,7 +67,7 @@ export function repairCandidates(s: GameState, b: Building) {
 
 export function joinRepair(s: GameState, b: Building, p: Person) {
   if (!b.repairing || b.workers >= workerCap(b) || p.repairReturn) return false;
-  p.repairReturn = { job: p.job, dest: p.dest, delay: p.inside === 'shelter' ? PEOPLE.shelterRepairSec : 0 };
+  p.repairReturn = { job: p.job, dest: p.dest, overrideCover: s.cover, delay: p.inside === 'shelter' ? PEOPLE.shelterRepairSec : 0 };
   p.job = b.uid;
   setDest(p, 'job', b.uid);
   syncBuildings(s);
@@ -121,6 +122,11 @@ export function unassignJob(s: GameState, b: Building): boolean {
 
 /** Drop workers above the building's current cap (e.g. construction crew after completion). */
 export function trimCrew(s: GameState, b: Building) {
+  // Construction can finish while builders are away on a repair.
+  let slots = workerCap(b) - b.workers;
+  for (const p of s.people) {
+    if (p.repairReturn?.job === b.uid && slots-- <= 0) p.repairReturn.job = null;
+  }
   while (b.workers > workerCap(b) && unassignJob(s, b)) { /* loop */ }
 }
 
@@ -140,15 +146,21 @@ export function evacuate(s: GameState, b: Building, report: Report | null) {
 
 /** Recount crews. `present` = workers on site and able to work; `output` = their summed performance (low batteries do less). */
 export function syncBuildings(s: GameState) {
-  for (const b of s.buildings) { b.workers = 0; b.present = 0; b.output = 0; }
+  for (const b of s.buildings) { b.workers = 0; b.present = 0; b.output = 0; b.repairPresent = 0; b.repairOutput = 0; }
   const byUid = new Map(s.buildings.map((b) => [b.uid, b]));
   for (const p of s.people) {
     if (!p.job) continue;
     const b = byUid.get(p.job);
     if (!b) { p.job = null; continue; }
-    if (b.repairing && !p.repairReturn) continue;
-    b.workers++;
-    if (canWork(p) && p.at === b.uid && p.inside === 'work') { b.present++; b.output += performance(p.battery); }
+    if (!b.repairing || p.repairReturn) b.workers++;
+    if (!canWork(p) || p.at !== b.uid || p.inside !== 'work') continue;
+    b.present++;
+    const output = performance(p.battery);
+    b.output += output;
+    if (p.repairReturn) {
+      b.repairPresent++;
+      b.repairOutput += output;
+    }
   }
 }
 
@@ -385,11 +397,13 @@ export function mustCover(s: GameState, p: Person): boolean {
 }
 
 /** Why a robot remains outside instead of heading to cover under an active order. */
-export function coverException(s: GameState, p: Person): 'notThreatened' | 'emergencyRepair' | null {
+export function coverException(s: GameState, p: Person): 'notThreatened' | 'emergencyRepair' | 'selectedRepair' | null {
   if (!s.cover || p.inside === 'shelter' || p.dest.kind === 'shelter') return null;
   if (!mustCover(s, p)) return 'notThreatened';
   const job = p.job ? s.buildings.find((b) => b.uid === p.job) : undefined;
-  return p.repairReturn && canWork(p) && emergencyRepair(job) ? 'emergencyRepair' : null;
+  if (!p.repairReturn || !canWork(p)) return null;
+  if (emergencyRepair(job)) return 'emergencyRepair';
+  return p.repairReturn.overrideCover ? 'selectedRepair' : null;
 }
 
 /** Robots holding or heading to a repair station, by Repair facility (one pass over the robots). */
@@ -500,9 +514,8 @@ function chooseDest(s: GameState, p: Person) {
   }
   if (p.service && !standing(s, 'repair_shop').length) p.service = false; // no Repair facility left: order dropped
   const job = byUid(p.job);
-  // Selected repair crews leave cover even when the order is still active.
-  if (job && p.repairReturn) { setDest(p, 'job', job.uid); return; }
-  if (mustCover(s, p)) {
+  if (job && p.repairReturn && emergencyRepair(job)) { setDest(p, 'job', job.uid); return; }
+  if (!p.repairReturn?.overrideCover && mustCover(s, p)) {
     // A robot caught carrying a delivery loses that crate when it abandons the route to take cover.
     p.cargo = null;
     seekShelter(); return;
@@ -518,7 +531,7 @@ function chooseDest(s: GameState, p: Person) {
     }
   }
   // Idle robots automatically clear pad crates, one robot per unclaimed crate.
-  if (p.cargo) {
+  if (p.cargo && !p.repairReturn) {
     const shelter = byUid(p.dest.uid)?.type === 'main_shelter' ? byUid(p.dest.uid) : s.buildings.find((b) => b.type === 'main_shelter');
     if (shelter) { setDest(p, 'cargo', shelter.uid); return; }
     p.cargo = null;
@@ -542,6 +555,7 @@ function chooseDest(s: GameState, p: Person) {
     const c = findCharger(s, p);
     if (c) { setDest(p, 'charge', c.uid); return; } // every plug busy: it keeps going and tries again
   }
+  if (job && p.repairReturn) { setDest(p, 'job', job.uid); return; }
   // maintenance: to a Repair facility with a free station; while all are busy it keeps working and waits
   if (p.service && seekRepair()) return;
   if (p.parked) {

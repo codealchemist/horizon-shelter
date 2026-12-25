@@ -132,12 +132,12 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   ok('normal price cannot buy an emergency repair', !sim.repair(s, urgent));
   s.resources.materials = 9;
   ok('emergency surcharge rounds only once', sim.repair(s, urgent) && s.resources.materials === 0);
-  normal.output = urgent.output = 1;
+  normal.repairOutput = urgent.repairOutput = 1;
   ok('earlier repair keeps its rate', sim.repairRate(normal, 1) === 4);
   ok('emergency repair takes 10% longer', sim.repairRate(urgent, 1) === 4 / 1.1);
   s.manualImpact!.remaining = 0.1;
   sim.advanceClock(s, 1, false);
-  urgent.output = 1;
+  urgent.repairOutput = 1;
   ok('normal rate resumes after impact', urgent.repairing && sim.repairRate(urgent, 1) === 4);
 }
 // 6. Emergency repair: the crew works through the strike under a cover order; the flag clears when it ends
@@ -152,7 +152,7 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   const crew = s.people.filter((p) => p.job === w.uid);
   sim.advanceClock(s, 16, false); // they walk from the bunker in the Center
   const hurtOnSite = crew.filter((p) => p.injured || !s.people.includes(p)).length; // the risk is real: they can be hurt or killed
-  ok(`emergency crew on site under cover (${w.present}/${crew.length}, ${hurtOnSite} hurt or killed)`, s.buildings.includes(w) && w.present + hurtOnSite > 0);
+  ok(`emergency crew on site under cover (${w.repairPresent}/${crew.length}, ${hurtOnSite} hurt or killed)`, s.buildings.includes(w) && w.repairPresent + hurtOnSite > 0);
   s.manualImpact!.remaining = 0.1; sim.advanceClock(s, 1, false);
   ok(`emergency flag cleared after the strike (${w.emergency})`, s.buildings.includes(w) && !w.emergency);
   const b = sim.build(s, 'warehouse', 'north_ridge', 2)!; s.instantBuild = true; sim.advanceClock(s, 30, false);
@@ -183,4 +183,39 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
     crew += workers.filter((p) => p.injured || !s.people.includes(p)).length / Math.max(1, workers.length);
   }
   ok(`emergency crews get hurt (${(crew / 30).toFixed(2)} of each crew per 20 s test strike)`, crew > 0);
+}
+
+// Only an assignment made during the current order overrides ordinary cover.
+{
+  const s = fresh();
+  const b = s.buildings[0];
+  b.hp -= 40;
+  sim.repair(s, b);
+  const p = s.people.find(q => q.repairReturn)!;
+  sim.setCover(s, true);
+  sim.advanceClock(s, 20, false);
+  ok('later cover pauses ordinary repair', st.sheltered(p) && b.repairing && !b.repairPresent);
+  sim.setCover(s, false);
+  ppl.updatePeople(s, 1, null);
+  ok('ordinary crew resumes', p.dest.kind === 'job');
+  p.battery = 0.15;
+  ppl.orderCharge(p, true);
+  ppl.updatePeople(s, 1, null);
+  ok('ordinary crew can charge', p.dest.kind === 'charge');
+}
+{
+  const s = fresh();
+  const b = s.buildings[0];
+  sim.setCover(s, true);
+  sim.advanceClock(s, 20, false);
+  b.hp -= 40;
+  const p = s.people[0];
+  sim.repair(s, b, 1, p.id);
+  ok('explicit repair exception visible', ppl.coverException(s, p) === 'selectedRepair' && ppl.shelterCounts(s).selectedCrews === 1);
+  sim.advanceClock(s, 2, false);
+  ok('sheltered crew is exposed while starting', !st.sheltered(p) && !b.repairPresent);
+  sim.setCover(s, false);
+  sim.setCover(s, true);
+  ppl.updatePeople(s, 1, null);
+  ok('new cover order supersedes exception', p.dest.kind === 'shelter');
 }
