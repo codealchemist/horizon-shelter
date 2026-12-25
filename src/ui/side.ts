@@ -1,6 +1,6 @@
 import { BATTERY, DRONES, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PEOPLE, PRODUCTION, REPAIR, SectorId, TECHS, TechId, WEAR } from '../config';
 import { t } from '../i18n';
-import { canCancelCharge, canSetUntilFlat, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, shelterCounts, workerCap, workingCounts } from '../people';
+import { canCancelCharge, canSetUntilFlat, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, hasSpare, insideAt, neededCargo, nextDroneIn, repairStations, shelterCounts, workerCap, workingCounts } from '../people';
 import { eventNames } from '../report';
 import { canBuild, canBuildInZone, energy, needsReinforced, regionName, repairCost, RESEARCH_BONUS_MAX, researchBonus, researchSpeed, techAvailable, underStrike } from '../sim';
 import { goalCard, mountainRule } from './goal';
@@ -55,6 +55,7 @@ export function personStatus(s: GameState, p: Person): string {
       case 'shelter': status = p.dest.uid ? `🚶 ${t('ps.toShelter')} ${to}` : `⚠ ${t('ps.noShelter')}`; break;
       case 'repair': status = `🚶 ${t(p.injured ? 'ps.toClinic' : 'ps.toService')} ${to}`; break;
       case 'charge': status = `🔋 ${t('ps.toCharge')} ${to}`; break;
+      case 'return': status = `🔋 ${t('ps.return')} ${to}`; break;
       case 'fetch': status = `🔌 ${t('ps.toFetch')} ${to}`; break;
       case 'deliver': status = `🔌 ${t('ps.toDeliver')} #${p.rescue}`; break;
       default: status = p.job ? `🚶 ${t('ps.onTheWay')}` : `⏸ ${t('ps.idle')}`;
@@ -92,7 +93,9 @@ export function personPanel(s: GameState, p: Person): string {
     : `<button data-act="pcharge:${p.id}">🔌 ${t('ps.charge')}</button>`;
   const untilFlat = !canSetUntilFlat(p) ? ''
     : `<button class="${p.untilFlat ? 'toggled' : ''}" data-act="pflat:${p.id}" title="${t('ps.untilFlatHint')}">⚡ ${t(p.untilFlat ? 'ps.untilFlatOff' : 'ps.untilFlat')}</button>`;
-  const acts = charge + untilFlat + service + (job ? `<button class="danger-btn" data-act="prelease:${p.id}">${t('ps.leaveJob')}</button>` : '');
+  const available = hasSpare(s);
+  const spare = `<button data-act="pspare:${p.id}" ${available && !p.swapOrder ? '' : 'disabled'}>🔋 ${t('ps.spare')}${available ? '' : ' · ' + t('ps.noSpare')}</button>`;
+  const acts = spare + charge + untilFlat + service + (job ? `<button class="danger-btn" data-act="prelease:${p.id}">${t('ps.leaveJob')}</button>` : '');
   const left = (1 - p.battery) * chargeHours(s, p);
   return `<div class="row between"><b>🤖 #${p.id}</b><button class="x" data-act="pdeselect">✕</button></div>
     <h3>${personStatus(s, p)}</h3>
@@ -102,6 +105,7 @@ export function personPanel(s: GameState, p: Person): string {
       <div>${wearLine(p)}</div>
       <div>⛏ ${t('ps.job')}: ${job ? link(job) : `<span class="muted">${t('ps.noJob')}</span>`}</div>
       ${p.inside === 'charge' ? `<div>🔌 ${t('ps.fullIn').replace('{h}', left.toFixed(1))}</div>` : ''}
+      ${p.swapOrder ? `<div>🔋 ${t('ps.swapOrdered')}</div>` : ''}
       ${p.chargeOrder ? `<div>🔌 ${t('ps.chargeOrdered')}</div>` : ''}
       ${p.untilFlat ? `<div class="warn">⚡ ${t('ps.untilFlatOn')}</div>` : ''}
       ${p.service && !p.injured ? `<div>🔧 ${t('ps.serviceOrdered')}${p.inside === 'repair' ? ` · ${Math.round((p.heal / REPAIR.serviceSec) * 100)}%` : ''}</div>` : ''}
