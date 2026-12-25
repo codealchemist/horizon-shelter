@@ -8,7 +8,7 @@ const { t } = await import('../src/i18n.ts');
 const { defaultTheme } = await import('../src/theme.ts');
 const regions = await import('../src/regions.ts');
 const save = await import('../src/save.ts');
-const { BATTERY, CLOCK, DRONES, FACTORY, WEAR } = await import('../src/config.ts');
+const { BATTERY, CLOCK, DRONES, FACTORY, REPAIR, WEAR } = await import('../src/config.ts');
 const H = CLOCK.hourSec;
 const fresh = () => {
   const s = st.createState(1); s.wave.durationSec = 1e9; s.resources.materials = 2000; s.instantBuild = true; // no disasters
@@ -319,23 +319,86 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
     victim.dest.kind === 'repair' && held <= ppl.repairStations(shop));
   ok(`a robot in maintenance is never sent on a rescue`, s.people.every((q) => !(q.service && q.rescue !== null)));
 }
-// 10. The robot panel shows wear as a bar: full once breakdowns can start, and yellow from then on
+// 10. Damage builds up pulse by pulse in a strike, breaks a robot at 100%, and goes down evenly in the Repair Facility
+{
+  const s = fresh();
+  s.wave.number = 4;
+  const bar = (p: any) => {
+    const m = personPanel(s, p).match(/<div class="meter">.*?<span>(.*?)<\/span><b class="(.*?)">(\d+)%<\/b>.*?width:(\d+)%;background:(.*?)"/s);
+    return { label: m?.[1], cls: m?.[2], pct: Number(m?.[3]), width: Number(m?.[4]), color: m?.[5] };
+  };
+  const [p, safe] = s.people;
+  const main_ = main(s);
+  const none = bar(p);
+  ok(`no damage: an empty bar called ${t('ps.damage')} (${none.label}, ${none.pct}%)`, none.label === `✚ ${t('ps.damage')}` && none.pct === 0 && none.width === 0);
+  for (const q of s.people) q.toughness = 1e9; // only p can get hurt
+  p.toughness = 3; // a tough one, so that it takes several pulses
+  safe.inside = 'shelter'; safe.at = main_.uid; safe.dest = { kind: 'shelter', uid: main_.uid }; safe.toughness = 1e-6;
+  sim.setCover(s, true);
+  sim.triggerManual(s, ['meteor_shower']);
+  const seen: number[] = [];
+  for (let i = 0; i < 200 && s.manualImpact && !p.injured; i++) {
+    p.x = 300; p.y = 500; p.inside = null; p.at = null; p.enterT = 0; // walking in the perimeter
+    sim.advanceClock(s, 0.5, false);
+    if (seen.at(-1) !== p.damage) seen.push(p.damage);
+  }
+  ok(`damage rises step by step in the storm (${seen.slice(0, 5).map((d) => d.toFixed(2)).join(', ')}…)`,
+    seen.length >= 4 && seen.every((d, i) => i === 0 || d > seen[i - 1]) && seen[1] < 0.5);
+  ok(`a robot in the Main Shelter takes none (${safe.damage})`, safe.damage === 0);
+}
 {
   const s = fresh();
   const p = s.people[0];
-  const wearRow = (wear: number) => {
-    p.wear = wear;
-    const row = personPanel(s, p).match(/<div class="meter">.*?<\/b><\/div>\s*<div class="sbar thin">.*?<\/div>/s)?.[0] ?? '';
-    return { row, width: Number(row.match(/width:([\d.]+)%/)?.[1]), worn: row.includes('var(--warn)') };
+  p.toughness = 1;
+  ppl.strikeRobot(s, p, 0.3, 'open', 0, null);
+  const part = p.damage;
+  ok(`below 100% it can still work (${part.toFixed(2)})`, part > 0.3 && part < 0.4 && !p.injured && st.canWork(p));
+  const html = personPanel(s, p);
+  ok('the bar is red and shows the percentage', html.includes('>36%</b>') && html.includes('width:36%;background:var(--bad)') && !html.includes(t('ps.injured')));
+  p.damage = 0.999;
+  ok('it never reads 100% while the robot can work', personPanel(s, p).includes('>99%</b>'));
+  ppl.strikeRobot(s, p, 0.3, 'open', 0, null);
+  ok('at 100% it is damaged and cannot work', p.damage === 1 && p.injured && !st.canWork(p) && personPanel(s, p).includes('>100%</b>') && personPanel(s, p).includes(t('ps.injured')));
+
+  const shop = sim.build(s, 'repair_shop', 'center', 0)!;
+  sim.advanceClock(s, 20, true);
+  const repair = (sec: number) => {
+    const at = st.plotOf(shop);
+    p.x = at.x; p.y = at.y;
+    for (let i = 0; i < 100 && p.inside !== 'repair'; i++) ppl.updatePeople(s, 0.1, null);
+    const d: number[] = [p.damage];
+    for (let i = 0; i < sec * 2 + 4 && p.damage > 0; i++) { ppl.updatePeople(s, 0.5, null); d.push(p.damage); }
+    return d;
   };
-  const half = wearRow(WEAR.safeH / 2), almost = wearRow(WEAR.safeH - 0.1), full = wearRow(WEAR.safeH), past = wearRow(WEAR.safeH + 30);
-  ok(`the wear bar fills with work (${half.width}%, ${almost.width.toFixed(1)}%), no warning yet`,
-    wearRow(0).width === 0 && half.width === 50 && almost.width > 95 && almost.width < 100 && !half.worn && !almost.worn);
-  ok(`it is full and yellow from ${WEAR.safeH} h on (${full.width}%, ${past.width}%)`, full.width === 100 && past.width === 100 && full.worn && past.worn);
-  ok(`the wear text stays with the bar`, half.row.includes(t('ps.wear').replace('{h}', String(WEAR.safeH / 2)))
-    && half.row.includes(t('ps.wearSafe').replace('{h}', String(WEAR.safeH / 2))) && past.row.includes(t('ps.worn')));
-  p.injured = true;
-  ok(`a damaged robot keeps its red line`, personPanel(s, p).includes(`<div class="bad">✚ ${t('ps.injured')}`));
+  const fixed = repair(REPAIR.fixSec);
+  const mid = fixed[Math.round((fixed.length - 1) / 2)] / fixed[0];
+  ok(`repair brings it down evenly (half way ${mid.toFixed(2)}, ${fixed.length} steps)`,
+    fixed.length > 40 && fixed.every((d, i) => i === 0 || d < fixed[i - 1]) && Math.abs(mid - 0.5) < 0.05 && !p.injured && p.damage === 0);
+
+  p.damage = 0.6; p.wear = 10;
+  ppl.sendForService(s, p, true);
+  const served = repair(REPAIR.serviceSec);
+  ok(`maintenance repairs partial damage too (${served.length} steps)`, served.length > 30 && served.every((d, i) => i === 0 || d < served[i - 1]) && p.damage === 0 && p.wear < 1 && !p.service);
+
+  const old = JSON.parse(JSON.stringify(save.toSaveFile(s)));
+  old.state.people[1].injured = true;
+  for (const q of old.state.people) { delete q.damage; delete q.toughness; }
+  const back = save.fromSaveFile(old).people;
+  ok('older saves get damage from the damaged state', back[0].damage === 0 && back[1].damage === 1 && back.every((q) => q.toughness > 0));
+}
+{
+  // Building damage up must break robots as often as rolling each pulse's risk did
+  const s = fresh();
+  const p = s.people[0];
+  const N = 20000, risk = 0.04, pulses = 15;
+  let broke = 0;
+  for (let i = 0; i < N; i++) {
+    p.damage = 0; p.toughness = st.rollToughness(); p.injured = false;
+    for (let k = 0; k < pulses && !p.injured; k++) ppl.strikeRobot(s, p, risk, 'open', 0, null);
+    if (p.injured) broke++;
+  }
+  const want = 1 - (1 - risk) ** pulses;
+  ok(`same odds as a roll per pulse (${(broke / N).toFixed(3)} vs ${want.toFixed(3)})`, Math.abs(broke / N - want) < 0.02);
 }
 
 // Automatic and ordered trips can be cancelled before and after plugging in.

@@ -56,9 +56,9 @@ export function populationHtml(c: InfoCtx): string {
         { label: t('pop.low'), value: low, color: '#ffb347' },
         { label: t('pop.st.flat'), value: dead, color: '#ff6b5a' },
       ])}
-        ${meter(t('spares'), bat.charged, bat.cap, '#4ea8de', bat.charged === 0 ? 'bad' : '')}</section>
+        ${meter(t('spares'), bat.charged, bat.cap, '#4ea8de', bat.charged === 0)}</section>
       <section class="group"><h4>🛏 ${t('places')}</h4>
-        ${meter(t('sheltered'), shelter.sheltered, shelter.places, '#4ea8de', shelter.sheltered > shelter.places ? 'bad' : '')}
+        ${meter(t('sheltered'), shelter.sheltered, shelter.places, '#4ea8de', shelter.sheltered > shelter.places)}
         <div class="legend"><span>${t(ppl.length === 1 ? 'cover.placesForRobot' : 'cover.placesForRobots').replace('{places}', String(shelter.places)).replace('{robots}', String(ppl.length))}</span>
           ${shelter.incoming ? `<span>🚶 ${shelter.incoming} ${t('incoming')}</span>` : ''}</div></section>
       <section class="group"><h4>✈ ${t('pop.arrivals')}</h4>

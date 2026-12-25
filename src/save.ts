@@ -1,4 +1,4 @@
-import { isBuilt, applyRegions, createState, GameState, SAVE_VERSION } from './state';
+import { isBuilt, applyRegions, createState, GameState, rollToughness, SAVE_VERSION } from './state';
 
 const FORMAT = 'horizon-shelter-save';
 const SLOT_KEY = (slot: string) => `hs.save.${slot}`;
@@ -36,7 +36,11 @@ export function fromSaveFile(data: unknown): GameState {
     log: st.log ?? [],
   };
   for (const b of merged.buildings) b.cargo ??= [];
-  for (const p of merged.people) p.cargo ??= null;
+  for (const p of merged.people) {
+    p.cargo ??= null;
+    p.damage ??= p.injured ? 1 : 0; // older saves only knew working or damaged
+    p.toughness ??= rollToughness();
+  }
   if ((f.version ?? 0) < 7) {
     const oldPads = new Set(merged.buildings.filter((b) => b.type === 'drone_pad').map((b) => b.uid));
     for (const b of merged.buildings) if (oldPads.has(b.uid)) { b.workers = 0; b.present = 0; b.output = 0; }

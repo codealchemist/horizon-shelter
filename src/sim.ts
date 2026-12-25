@@ -4,7 +4,7 @@ import {
 } from './config';
 import { t } from './i18n';
 import {
-  assignJob, coverageAt, evacuate, injure, rechargeBatteries, syncBuildings, trimCrew, updateDrones, updatePeople,
+  assignJob, coverageAt, evacuate, rechargeBatteries, strikeRobot, syncBuildings, trimCrew, updateDrones, updatePeople,
 } from './people';
 import { finalizeReport, startReport } from './report';
 import {
@@ -478,7 +478,7 @@ function impactPulse(s: GameState, events: DisasterId[], share: number) {
       const base = emergency ? INJURY.emergencyRisk : exposure === 'open' ? INJURY.openRisk : INJURY.buildingRisk;
       const localGuard = sewers?.local(regionAt(p.x, p.y)?.id) ?? 0;
       const risk = base * pulse * severity * heavy * Math.sqrt(th) * factor * (1 - shield) * (1 - domes(p.x, p.y)) * (1 - localGuard);
-      if (Math.random() < risk) injure(s, p, exposure, severity * heavy, report);
+      strikeRobot(s, p, risk, exposure, severity * heavy, report);
     }
   }
   s.metrics.damageMitigated += mitigated;

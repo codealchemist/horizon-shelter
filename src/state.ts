@@ -57,7 +57,11 @@ export interface Person {
   x: number;
   y: number;
   enterT: number;
-  /** Damaged (by a disaster or a breakdown): can't work until repaired. */
+  /** Damage, 0..1: builds up while a strike hits the robot, goes down in a Repair facility. At 1 it is `injured`. */
+  damage: number;
+  /** How much strike risk it takes before its damage is full (see rollToughness). */
+  toughness: number;
+  /** Damaged too much to work (by a disaster or a breakdown), until repaired. */
   injured: boolean;
   /** Seconds damaged without being repaired (see REPAIR.shortSec, fieldFixSec). */
   injuredFor: number;
@@ -399,6 +403,12 @@ export function landBounds(s: GameState, offered = false) {
 export const plotBuildCost = (s: GameState, type: BuildingType, reinforced: boolean, plot?: Plot) =>
   Math.ceil(buildCost(s, type) * (reinforced ? REINFORCED.costMult : 1) * (plot?.mountain ? MOUNTAIN.costMult : 1));
 
+/**
+ * A robot's random limit for the strike risk it adds up. Drawn from an exponential distribution, so building damage up
+ * to this limit breaks robots exactly as often as rolling the risk on every pulse.
+ */
+export const rollToughness = () => -Math.log(Math.random());
+
 /** Add a robot standing at (x, y), by default next to the Main Shelter, fully charged. */
 export function addPerson(s: GameState, at?: { x: number; y: number }): Person {
   const home = plotOf(s.buildings.find((b) => b.type === 'main_shelter')!);
@@ -406,7 +416,7 @@ export function addPerson(s: GameState, at?: { x: number; y: number }): Person {
     id: ++s.personSeq, job: null, dest: { kind: 'loiter', uid: null }, at: null, inside: null,
     x: at ? at.x + (Math.random() - 0.5) * 30 : home.x + (Math.random() - 0.5) * 60,
     y: at ? at.y + 30 : home.y + 50 + Math.random() * 20,
-    enterT: 0, injured: false, injuredFor: 0, bleedChecked: false, heal: 0,
+    enterT: 0, damage: 0, toughness: rollToughness(), injured: false, injuredFor: 0, bleedChecked: false, heal: 0,
     battery: 1, wear: 0, rescue: null, carrying: null, cargo: null, service: false, chargeOrder: false, parked: null, untilFlat: false,
   };
   s.people.push(p);
