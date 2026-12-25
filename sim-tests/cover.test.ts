@@ -184,3 +184,37 @@ const fresh = () => { const s = st.createState(1); s.resources.materials = 2000;
   }
   ok(`emergency crews get hurt (${(crew / 30).toFixed(2)} of each crew per 20 s test strike)`, crew > 0);
 }
+
+// A local order shares places with incoming robots and keeps the job.
+{
+  const s = fresh();
+  const b = sim.build(s, 'extractor', 'north_ridge', 0)!;
+  sim.advanceClock(s, 60, false);
+  const [p, other] = s.people.filter((q) => q.job === b.uid);
+  const guest = s.people.find((q) => !q.job)!;
+  guest.dest = { kind: 'shelter', uid: b.uid };
+  const battery = p.battery;
+  ok('workplace shelter actions', side.personPanel(s, p).includes('Shelter here') && side.crewList(s, b).includes('Shelter all here'));
+  ppl.shelterHere(s, b);
+  ok('incoming guest leaves one place', ppl.shelterCounts(s, b).sheltered === 1 && other.inside === 'work' && b.present === 1);
+  ok('full workplace hides both orders', !side.personPanel(s, other).includes('Shelter here') && !side.crewList(s, b).includes('Shelter all here'));
+  sim.setCover(s, true);
+  ppl.updatePeople(s, 1, null);
+  sim.setCover(s, false);
+  ppl.updatePeople(s, 1, null);
+  ok('stays protected through all clear', st.sheltered(p) && p.at === b.uid && p.battery === battery);
+  ppl.restartWorker(p);
+  ppl.updatePeople(s, 2.9, null);
+  ok('still sheltered during restart', st.sheltered(p) && p.battery === battery);
+  ppl.updatePeople(s, 0.1, null);
+  ok('working after three seconds', p.battery === battery && p.inside === 'work' && p.at === b.uid);
+  ppl.shelterHere(s, b, [p]);
+  sim.triggerManual(s, ['heatwave']);
+  sim.setCover(s, true);
+  b.hp = 60;
+  ok('emergency called', sim.repair(s, b));
+  ppl.updatePeople(s, 2, null);
+  ok('protected before emergency work', st.sheltered(p));
+  ppl.updatePeople(s, 1, null);
+  ok('exposed on emergency duty', p.inside === 'work' && st.emergencyRepair(b));
+}

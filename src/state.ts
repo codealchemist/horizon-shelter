@@ -46,6 +46,8 @@ export type DestKind = 'job' | 'shelter' | 'repair' | 'loiter' | 'charge' | 'fet
 
 /** A robot (the code still calls them people). */
 export interface Person {
+  localShelter?: boolean;
+  restartIn?: number; // seconds remaining inside shelter before returning to the job
   id: number;
   /** Building uid this person works at, or null (idle). */
   job: string | null;

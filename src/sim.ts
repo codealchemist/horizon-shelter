@@ -4,7 +4,7 @@ import {
 } from './config';
 import { t } from './i18n';
 import {
-  assignJob, coverageAt, evacuate, rechargeBatteries, strikeRobot, syncBuildings, trimCrew, updateDrones, updatePeople,
+  assignJob, restartWorker, coverageAt, evacuate, rechargeBatteries, strikeRobot, syncBuildings, trimCrew, updateDrones, updatePeople,
 } from './people';
 import { finalizeReport, startReport } from './report';
 import {
@@ -169,6 +169,9 @@ export function repair(s: GameState, b: Building): boolean {
   b.repairing = true;
   b.emergency = emergency;
   if (b.workers === 0) assignJob(s, b); // repairs always need a crew
+  if (emergency) {
+    for (const p of s.people) if (p.job === b.uid && p.localShelter) restartWorker(p);
+  }
   if (b.emergency) log(s, `🚨 ${t('emergencyRepairLog')}: ${t('b.' + b.type)} (${t('s.' + b.sector)})`, 'bad');
   return true;
 }

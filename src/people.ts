@@ -72,8 +72,7 @@ export function unassignJob(s: GameState, b: Building): boolean {
   const crew = s.people.filter((p) => p.job === b.uid);
   const p = crew.find((q) => !(q.at === b.uid && q.inside === 'work')) ?? crew[0];
   if (!p) return false;
-  p.job = null;
-  b.workers--;
+  releasePerson(s, p);
   return true;
 }
 
@@ -85,7 +84,7 @@ export function trimCrew(s: GameState, b: Building) {
 /** Free every robot tied to a building that no longer exists. Robots inside are thrown into the open. */
 export function evacuate(s: GameState, b: Building, report: Report | null) {
   for (const p of [...s.people]) {
-    if (p.job === b.uid) p.job = null;
+    if (p.job === b.uid) releasePerson(s, p);
     if (p.dest.uid === b.uid) p.dest = { kind: 'loiter', uid: null };
     if (p.at === b.uid) {
       p.at = null; p.inside = null;
@@ -111,6 +110,8 @@ export function syncBuildings(s: GameState) {
 export function releasePerson(s: GameState, p: Person) {
   const b = p.job ? s.buildings.find((x) => x.uid === p.job) : undefined;
   p.job = null;
+  p.localShelter = false;
+  delete p.restartIn;
   if (b) b.workers = Math.max(0, b.workers - 1);
 }
 
@@ -200,7 +201,7 @@ function dispatchRescues(s: GameState) {
     if (!s.buildings.some((b) => freeSpares(s, b) > 0)) return; // no spare anywhere: wait for one to recharge
     const job = (p: Person) => (p.job ? s.buildings.find((b) => b.uid === p.job) : undefined);
     const helper = s.people
-      .filter((p) => p !== dead && canWork(p) && p.rescue === null && p.battery >= BATTERY.helperMin && !mustCover(s, p)
+      .filter((p) => p !== dead && p.inside !== 'shelter' && canWork(p) && p.rescue === null && p.battery >= BATTERY.helperMin && !mustCover(s, p)
         && p.dest.kind !== 'charge' && p.dest.kind !== 'repair' && !emergencyRepair(job(p)))
       .sort((a, c) => Number(!!a.job) - Number(!!c.job) || dist(a.x, a.y, dead.x, dead.y) - dist(c.x, c.y, dead.x, dead.y))[0];
     if (!helper) return;
@@ -306,6 +307,26 @@ export function guestRoom(s: GameState, b: Building): number {
   return places(s, b) - reservedAt(s, b.uid, 'shelter');
 }
 
+export function canShelterHere(s: GameState, b: Building, p: Person) {
+  return p.job === b.uid && p.at === b.uid && p.inside === 'work' && canWork(p) && guestRoom(s, b) > 0;
+}
+
+/** Reserve each place immediately so a crew order also respects incoming robots. */
+export function shelterHere(s: GameState, b: Building, crew = s.people) {
+  for (const p of crew) {
+    if (!canShelterHere(s, b, p)) continue;
+    setDest(p, 'shelter', b.uid);
+    p.at = b.uid;
+    p.inside = 'shelter';
+    p.localShelter = true;
+  }
+  syncBuildings(s);
+}
+
+export function restartWorker(p: Person) {
+  p.restartIn ??= PEOPLE.shelterRestartSec;
+}
+
 /**
  * Where a robot takes cover: a building with room. The walk is weighed against how much safer the place is
  * (PEOPLE.shelterDetour); a building outside the threatened areas counts as fully safe.
@@ -400,6 +421,8 @@ export function serviceCandidates(s: GameState, minWear: number = WEAR.safeH): P
 
 function setDest(p: Person, kind: Person['dest']['kind'], uid: string | null) {
   if (p.dest.kind === kind && p.dest.uid === uid) return;
+  p.localShelter = false;
+  delete p.restartIn;
   p.dest = { kind, uid };
   p.at = null;
   p.inside = null;
@@ -504,6 +527,20 @@ function chooseDest(s: GameState, p: Person) {
   setDest(p, 'loiter', null); // idle: parks by the Main Shelter
 }
 
+/** Spend the restart interval protected. Travel and battery drain begin on the next tick. */
+function waitInShelter(s: GameState, p: Person, dt: number): boolean {
+  if (p.inside !== 'shelter' || p.injured || !p.job) return false;
+  if (!p.localShelter && emergencyRepair(s.buildings.find((b) => b.uid === p.job))) restartWorker(p);
+  if (p.restartIn === undefined) return !!p.localShelter;
+  p.restartIn -= dt;
+  if (p.restartIn <= 1e-9) {
+    const onSite = p.at === p.job;
+    setDest(p, 'job', p.job);
+    if (onSite) { p.at = p.job; p.inside = 'work'; }
+  }
+  return true;
+}
+
 export function updatePeople(s: GameState, dt: number, report: Report | null) {
   const main = s.buildings.find((b) => b.type === 'main_shelter')!;
   const hrs = dt / CLOCK.hourSec;
@@ -511,6 +548,7 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
   allocateStations(s);
   for (const p of [...s.people]) {
     if (flat(p)) continue; // stands still until a helper brings a spare
+    if (waitInShelter(s, p, dt)) continue;
     chooseDest(s, p);
     let moving = false;
 
