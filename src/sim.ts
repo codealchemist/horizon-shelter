@@ -8,7 +8,7 @@ import {
 } from './people';
 import { finalizeReport, startReport } from './report';
 import {
-  activeEvents, addPerson, Building, buildCost, canWork, Person, buildingAtPlot, coopSpeed, emergencyRepair, eventsForWave, GameState, hasTech,
+  activeEvents, departDrone, dronePose, addPerson, Building, buildCost, canWork, Person, buildingAtPlot, coopSpeed, emergencyRepair, eventsForWave, GameState, hasTech,
   hpEfficiency, hpFrac, isActive, isBuilt, log, materialCap, newBuilding, sewerGuard, operational, phaseAt, plotOf, protection, regionAt, sectorAt, sheltered, standing,
   robotCost, startPopulation, struckSectors, threat, totalPlaces, applyRegions, claimRegion, plotAt, plotBuildCost, refillFrontier, PLOTS,
   type Plot,
@@ -368,6 +368,12 @@ export function triggerManual(s: GameState, events: DisasterId[]) {
 
 /** The strike begins. Nobody runs for shelter on their own: taking cover is the player's order. */
 function beginImpact(s: GameState, events: DisasterId[], manual: boolean) {
+  // Divert an outbound drone from its current position before the first damage pulse.
+  if (s.drones.departure) {
+    const pose = dronePose(s);
+    if (pose) departDrone(s, pose);
+  }
+  updateDrones(s, false);
   if (!s.activeReport) s.activeReport = startReport(s, events, manual, manual ? warningLevel(s) : s.wave.warnLevel);
   log(s, `${t('impactStart')}: ${events.map((e) => t('d.' + e)).join(' + ')}`, 'bad');
 }
