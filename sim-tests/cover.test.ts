@@ -258,6 +258,8 @@ for (const coverFirst of [true, false]) {
   sim.setCover(s, true);
   ppl.updatePeople(s, 4, null);
   ok('restart visibly paused', side.personPanel(s, p).includes('Waiting for all clear'));
+  ok('crew cancellation explains why it is paused',
+    side.crewList(s, b).includes('title="Waiting for all clear" aria-label="Waiting for all clear" disabled'));
   sim.setCover(s, false);
   ppl.updatePeople(s, 1.9, null);
   ok('remaining restart time preserved', st.sheltered(p));
@@ -467,4 +469,37 @@ for (const cover of [false, true]) {
   ppl.updatePeople(s, 0.1, null);
   ok('leaving a repair crew restores prior shelter when there is room',
     ppl.cancelRobotOrder(s, p, 4500) && !p.repairReturn && p.localShelter && st.sheltered(p));
+}
+
+for (const selectRobot of [false, true]) {
+  const s = fresh();
+  const b = sim.build(s, 'extractor', 'lowlands', 0)!;
+  sim.advanceClock(s, 60, false);
+  const crew = s.people.filter((p) => p.job === b.uid);
+  ppl.shelterHere(s, b);
+  sim.setCover(s, true);
+  b.hp = 60;
+  s.instantBuild = false;
+  const selection = selectRobot ? crew[0].id : 'player';
+  const label = selectRobot ? 'individual repair' : 'crew repair';
+  ok(`${label} starts during Take cover without a strike`,
+    sim.repair(s, b, selectRobot ? 1 : crew.length, selection) && !b.emergency);
+  const selected = crew.filter((p) => p.repairReturn);
+  ppl.updatePeople(s, 2.9, null);
+  ok(`${label} keeps selected robots protected for the countdown`,
+    selected.length === (selectRobot ? 1 : crew.length) && selected.every(st.sheltered));
+  ppl.updatePeople(s, 0.1, null);
+  sim.advanceClock(s, 1, false);
+  ok(`${label} overrides Take cover after three seconds`,
+    b.hp > 60 && selected.every((p) => p.inside === 'work') && crew.filter((p) => !selected.includes(p)).every(st.sheltered));
+}
+
+{
+  const s = fresh();
+  const p = s.people[0];
+  ppl.setUntilFlat(p, true);
+  ppl.orderSpare(s, p);
+  ppl.setUntilFlat(p, false);
+  ok('cancelling spare battery leaves an explicitly cleared battery setting off',
+    ppl.cancelRobotOrder(s, p, 0) && !p.swapOrder && !p.untilFlat);
 }

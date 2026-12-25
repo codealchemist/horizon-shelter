@@ -266,7 +266,7 @@ export function cancelRobotOrder(s: GameState, p: Person, now = globalThis.perfo
       p.swapOrder = false;
       if (p.dest.kind === 'fetch' && p.rescue === null) setDest(p, 'loiter', null);
       break;
-    case 'untilFlat': setUntilFlat(p, false); break;
+    case 'untilFlat': p.untilFlat = false; break;
   }
   if (kind !== 'job' && kind !== 'shelter') forgetOrder(p, kind);
   if (order?.battery) {
@@ -745,7 +745,7 @@ function chooseDest(s: GameState, p: Person) {
 }
 
 export function restartPaused(s: GameState, p: Person): boolean {
-  if (!s.cover) return false;
+  if (!s.cover || p.repairReturn?.overrideCover) return false;
   const job = s.buildings.find((b) => b.uid === p.job);
   if (p.repairReturn && emergencyRepair(job)) return false;
   const shelter = s.buildings.find((b) => b.uid === p.at);
@@ -910,11 +910,19 @@ export function orderCharge(p: Person, on: boolean) {
 
 /** Keep working until the battery runs out (skip the trip to charge at 20%), or go back to charging at 20%. */
 export function setUntilFlat(p: Person, on: boolean) {
-  if (p.untilFlat === on) return;
-  if (on) rememberOrder(p, 'untilFlat');
-  else forgetOrder(p, 'untilFlat');
+  if (on) {
+    if (p.untilFlat) return;
+    rememberOrder(p, 'untilFlat');
+    p.chargeOrder = false;
+    p.parked = null;
+  } else {
+    forgetOrder(p, 'untilFlat');
+    // An explicit toggle off also clears the setting saved by later battery orders.
+    for (const order of p.orders ?? []) {
+      if (order.battery) order.battery.untilFlat = false;
+    }
+  }
   p.untilFlat = on;
-  if (on) { p.chargeOrder = false; p.parked = null; }
 }
 
 /** A robot waiting at a charging station goes back to its job (or, with none, to the Main Shelter). */

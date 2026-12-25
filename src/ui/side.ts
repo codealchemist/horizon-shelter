@@ -309,7 +309,9 @@ export function crewList(s: GameState, b: Building): string {
     ].join('');
     const { kind, disabled } = cancelAction(p);
     const canCancel = kind && (kind !== 'job' || p.job === b.uid);
-    const label = p.restartIn !== undefined ? t('ps.restartPending') : kind ? t('ps.cancel.' + kind) : '';
+    const label = p.restartIn !== undefined
+      ? t(restartPaused(s, p) ? 'ps.restartPaused' : 'ps.restartPending')
+      : kind ? t('ps.cancel.' + kind) : '';
     return `<div class="rrow"><button class="rr-select" data-act="person:${p.id}" title="${t('ps.select')}">
       <b class="rr-id">#${p.id}</b>
       <span class="rr-st" style="color:${STATUS_COLOR[st]}">${STATUS_ICON[st]}</span>
