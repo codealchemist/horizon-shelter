@@ -1,6 +1,6 @@
 import { BATTERY, DRONES, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PEOPLE, PRODUCTION, REPAIR, SectorId, TECHS, TechId, WEAR } from '../config';
 import { t } from '../i18n';
-import { canCancelCharge, canSetUntilFlat, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, shelterCounts, workerCap } from '../people';
+import { canCancelCharge, canSetUntilFlat, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, shelterCounts, signalLeft, workerCap } from '../people';
 import { eventNames } from '../report';
 import { canBuild, canBuildInZone, energy, needsReinforced, regionName, repairCost, techAvailable, underStrike } from '../sim';
 import { goalCard, mountainRule } from './goal';
@@ -25,6 +25,7 @@ function coverSummary(s: GameState): string {
   const reasons = ([
     ['cover.notThreatened', shelter.notThreatened],
     ['cover.emergencyRepair', shelter.emergencyCrews],
+    ['cover.noSignal', shelter.noSignal],
     ['cover.noShelter', shelter.noRoom],
   ] as const).filter(([, n]) => n > 0).map(([key, n]) => `${t(key)}: ${n}`);
   const summary = t('cover.summary')
@@ -97,6 +98,7 @@ export function personPanel(s: GameState, p: Person): string {
   return `<div class="row between"><b>🤖 #${p.id}</b><button class="x" data-act="pdeselect">✕</button></div>
     <h3>${personStatus(s, p)}</h3>
     <div class="stats">
+      ${signalLeft(s, p) > 0 ? `<div class="bad">📵 ${t('ps.noSignal').replace('{n}', String(Math.ceil(signalLeft(s, p))))}</div>` : ''}
       <div>${batteryLine(p)}</div>
       ${damageBar(p)}
       <div>${wearLine(p)}</div>
@@ -285,6 +287,7 @@ export function crewList(s: GameState, b: Building): string {
   const rows = here.sort((a, c) => Number(c.job === b.uid) - Number(a.job === b.uid) || a.id - c.id).map((p) => {
     const st = pStatus(p);
     const badges = [
+      signalLeft(s, p) > 0 ? `<span class="bad" title="${t('cover.noSignal')}">📵</span>` : '',
       p.job === b.uid ? `<span title="${t('ps.job')}">⛏</span>` : '',
       p.wear >= WEAR.safeH ? `<span class="warn" title="${t('ps.worn')}">⚙</span>` : '',
       p.untilFlat ? `<span class="warn" title="${t('ps.untilFlatOn')}">⚡</span>` : '',

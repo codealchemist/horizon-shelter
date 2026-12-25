@@ -388,17 +388,17 @@ export class UI {
         break;
       }
       case 'prelease': { const p = s.people.find((q) => q.id === +arg); if (p) releasePerson(s, p); break; }
-      case 'pcharge': { const p = s.people.find((q) => q.id === +arg); if (p) orderCharge(p, !canCancelCharge(p)); break; }
-      case 'pflat': { const p = s.people.find((q) => q.id === +arg); if (p && canSetUntilFlat(p)) setUntilFlat(p, !p.untilFlat); break; }
-      case 'pback': { const p = s.people.find((q) => q.id === +arg); if (p) backToWork(p); break; }
-      case 'bcharge': for (const p of s.people) if (p.job === arg && canSetUntilFlat(p) && !p.parked && !p.chargeOrder) orderCharge(p, true); break;
+      case 'pcharge': { const p = s.people.find((q) => q.id === +arg); if (p) orderCharge(s, p, !canCancelCharge(p)); break; }
+      case 'pflat': { const p = s.people.find((q) => q.id === +arg); if (p && canSetUntilFlat(p)) setUntilFlat(s, p, !p.untilFlat); break; }
+      case 'pback': { const p = s.people.find((q) => q.id === +arg); if (p) backToWork(s, p); break; }
+      case 'bcharge': for (const p of s.people) if (p.job === arg && canSetUntilFlat(p) && !p.parked && !p.chargeOrder) orderCharge(s, p, true); break;
       case 'bflat': {
         const crew = s.people.filter((p) => p.job === arg && canSetUntilFlat(p));
         const on = !crew.every((p) => p.untilFlat);
-        for (const p of crew) setUntilFlat(p, on);
+        for (const p of crew) setUntilFlat(s, p, on);
         break;
       }
-      case 'bback': for (const p of s.people) if (p.parked && (p.job === arg || p.parked === arg)) backToWork(p); break;
+      case 'bback': for (const p of s.people) if (p.parked && (p.job === arg || p.parked === arg)) backToWork(s, p); break;
       case 'pservice': { const p = s.people.find((q) => q.id === +arg); if (p) sendForService(s, p, !p.service); break; }
       case 'serviceworn': serviceWorn(s); if (this.modal) this.renderModal(); break;
       case 'research': startResearch(s, arg as TechId); break;

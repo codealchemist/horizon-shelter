@@ -2,7 +2,7 @@
 // It reads the game state every frame and never changes it. The only input it
 // handles is a tap on a sector in the overview, which the UI turns into "open the map there";
 // on the map, the 2D canvas on top (render.ts) draws the information and takes the taps.
-import { iconize } from '../icons';
+import { iconImage, iconize } from '../icons';
 import * as THREE from 'three';
 import { OutlineEffect } from 'three/examples/jsm/effects/OutlineEffect.js';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
@@ -11,7 +11,7 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { BuildingType, DISASTER_DEFS, DisasterId, HOME, inRect, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, WORLD } from '../config';
 import { droneTargets } from '../bots';
 import { t } from '../i18n';
-import { defenseRadius } from '../people';
+import { defenseRadius, hasSignal } from '../people';
 import { activeEvents, forecast } from '../sim';
 import {
   Building, emergencyRepair, GameState, hpFrac, isActive, isBuilt, sewerGuard, personColor, dronePose, flat, plotOf, sectorAt, struckSectors,
@@ -51,6 +51,24 @@ const PIP_RES = 0.5;
 
 /** The map camera: the map point at the middle of the screen, and CSS pixels per map unit (render.ts `cam`). */
 export interface MapView { x: number; y: number; zoom: number }
+
+/** The no-signal icon on a dark disc, seen through buildings. */
+function noSignalMaterial() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const img = iconImage('antenna-bars-off', '#ff5d5d');
+  const draw = () => {
+    const g = c.getContext('2d')!;
+    g.fillStyle = 'rgba(8,10,14,0.8)';
+    g.beginPath(); g.arc(32, 32, 31, 0, Math.PI * 2); g.fill();
+    g.drawImage(img, 10, 10, 44, 44);
+    map.needsUpdate = true;
+  };
+  if (img.complete) draw(); else img.addEventListener('load', draw, { once: true });
+  return new THREE.SpriteMaterial({ map, transparent: true, depthTest: false, fog: false });
+}
 
 export class World3D {
   readonly canvas: HTMLCanvasElement;
@@ -173,7 +191,7 @@ export class World3D {
     // people: the Blender survivor once loaded, capsules until then
     this.people = new Crowd(MAX_PEOPLE);
     this.people.load();
-    sc.add(this.people.group);
+    sc.add(this.people.group, this.noSignal);
     this.padCrates = new THREE.InstancedMesh(new THREE.BoxGeometry(14, 12, 14), new THREE.MeshLambertMaterial({ color: '#ad713d' }), 3);
     this.padCrates.castShadow = true;
     this.padCrates.count = 0;
@@ -569,6 +587,7 @@ export class World3D {
 
     this.syncBuildings(s, dt, time);
     this.syncPeople(s, dt, time, events);
+    this.syncNoSignal(s);
     this.syncPadCrates(s);
     this.syncDrones(s, dt, time);
     this.syncCargo(s, dt, time);
@@ -691,7 +710,7 @@ export class World3D {
     const fog = this.scene.fog as THREE.FogExp2;
     const density = fog.density;
     fog.density = 0; // haze is for looking across the city; from straight above it only greys the ground
-    const hide = [this.sky.mesh, this.clouds, ...this.beams.values(), ...this.domes.values(), ...(this.showWorkers ? [] : [this.people.group, this.rings, ...this.drones])];
+    const hide = [this.sky.mesh, this.clouds, this.noSignal, ...this.beams.values(), ...this.domes.values(), ...(this.showWorkers ? [] : [this.people.group, this.rings, ...this.drones])];
     for (const o of hide) o.visible = false;
     this.render(c);
     for (const o of hide) o.visible = true;
@@ -854,6 +873,27 @@ export class World3D {
       arr[i * 3] = d.p.x; arr[i * 3 + 1] = d.life > 0 ? d.p.y : -999; arr[i * 3 + 2] = d.p.z;
     });
     a.needsUpdate = true;
+  }
+
+  /** No-signal icons over robots in the overview, one sprite each, reused (on the map the canvas draws them). */
+  private noSignal = new THREE.Group();
+  private noSignalMat: THREE.SpriteMaterial | null = null;
+  private syncNoSignal(s: GameState) {
+    const lost = s.people.filter((p) => !hasSignal(s, p));
+    if (lost.length) this.noSignalMat ??= noSignalMaterial();
+    while (this.noSignal.children.length < lost.length) {
+      const sprite = new THREE.Sprite(this.noSignalMat!);
+      sprite.scale.setScalar(30);
+      this.noSignal.add(sprite);
+    }
+    this.noSignal.children.forEach((sprite, i) => {
+      const p = lost[i];
+      sprite.visible = !!p;
+      if (!p) return;
+      const d = this.disp.get(p.id); // none while it is inside a building and not drawn
+      const x = d?.x ?? p.x, y = d?.z ?? p.y;
+      sprite.position.set(x - OX, heightAt(x, y) + 45, y - OZ);
+    });
   }
 
   private syncPeople(s: GameState, dt: number, time: number, events: DisasterId[]) {

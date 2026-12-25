@@ -9,7 +9,7 @@ import { DisasterId, DRONES, HOME, inRect, PLOT_SIZE, SECTOR_RECTS, SECTORS, Sec
 import { PlotTag, regionRect } from './regions';
 import { t } from './i18n';
 import { activeEvents, energy, forecast } from './sim';
-import { coverageAt, defenseRadius, insideAt, repairStations, shelterCounts } from './people';
+import { coverageAt, defenseRadius, hasSignal, insideAt, repairStations, shelterCounts } from './people';
 import {
   Building, buildingAtPlot, emergencyRepair, flat, GameState, isActive, isBuilt, LAND, lacksCrew, lowBattery, Plot, plotAt, PLOTS, protection,
   sectorRects,
@@ -281,6 +281,7 @@ export class Renderer {
     for (const b of s.buildings) this.drawBuilding(b, time);
     if (this.theme.layers.workers) this.drawPeople(s, time);
     this.drawBadges(s);
+    if (this.theme.layers.workers) this.drawNoSignal(s);
     if (this.theme.layers.labels) this.drawLabels();
     this.drawSelection(time);
     if (area) ctx.restore();
@@ -448,6 +449,20 @@ export class Renderer {
       else if (lowBattery(p)) mark('battery-2', '#ff8a3d', x, y, 12);
     }
     this.drawSelectedPerson(s, time);
+  }
+
+  /** Robots without signal, above the building badges; over its building when the robot is inside and not drawn. */
+  private drawNoSignal(s: GameState) {
+    const { ctx } = this;
+    const img = iconImage('antenna-bars-off', '#ff5d5d');
+    for (const p of s.people) {
+      if (hasSignal(s, p)) continue;
+      const d = this.people.get(p.id);
+      const x = (d?.x ?? p.x) - 13, y = (d?.z ?? p.y) - 13; // left of the robot's other markers
+      ctx.fillStyle = 'rgba(8,10,14,0.8)';
+      ctx.beginPath(); ctx.arc(x, y, 13, 0, Math.PI * 2); ctx.fill();
+      if (img.complete) ctx.drawImage(img, x - 9, y - 9, 18, 18);
+    }
   }
 
   /** A ring on the selected person, or around the building they are inside (people inside aren't drawn). */

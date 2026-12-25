@@ -40,6 +40,7 @@ export function fromSaveFile(data: unknown): GameState {
     p.cargo ??= null;
     p.damage ??= p.injured ? 1 : 0; // older saves only knew working or damaged
     p.toughness ??= rollToughness();
+    p.noSignal ??= null;
   }
   if ((f.version ?? 0) < 7) {
     const oldPads = new Set(merged.buildings.filter((b) => b.type === 'drone_pad').map((b) => b.uid));

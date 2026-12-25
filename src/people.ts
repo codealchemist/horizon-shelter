@@ -1,10 +1,10 @@
 // Robots: jobs, cover, batteries (charging and rescues), wear and breakdowns, repairs, and drone deliveries.
 // The code still calls them people (`Person`, `s.people`).
-import { BATTERY, BUILDINGS, CLOCK, DEFENSE, DRONES, INJURY, MOUNTAIN, PEOPLE, PRODUCTION, REPAIR, WEAR } from './config';
+import { BATTERY, BUILDINGS, CLOCK, DEFENSE, DRONES, INJURY, MOUNTAIN, PEOPLE, PRODUCTION, REPAIR, SIGNAL, WEAR } from './config';
 import { t } from './i18n';
 import {
-  batteryStock, Building, canWork, Inside, Cargo, coverSectors, emergencyRepair, flat, GameState, hpEfficiency, hpFrac, isActive, isBuilt, log,
-  lowBattery, materialCap, operational, occupants, padOf, padOpen, performance, Person, places, plotOf, protection, Report, rollToughness, sectorAt, standing,
+  activeEvents, batteryStock, Building, canWork, Inside, Cargo, coverSectors, emergencyRepair, flat, GameState, hpEfficiency, hpFrac, isActive, isBuilt, log,
+  lowBattery, materialCap, operational, occupants, padOf, padOpen, performance, Person, places, plotOf, protection, Report, rollToughness, sectorAt, standing, struckSectors,
 } from './state';
 
 const rand = ([a, b]: [number, number]) => a + Math.random() * (b - a);
@@ -42,12 +42,31 @@ export function shelterCounts(s: GameState, building?: Building) {
   const allIncoming = s.buildings.reduce((n, b) => n + Math.max(0, reservedAt(s, b.uid, 'shelter') - insideAt(s, b.uid, 'shelter')), 0);
   const out = Math.max(0, s.people.length - allSheltered - allIncoming);
   const exceptions = s.people.filter((p) => p.inside !== 'shelter' && p.dest.kind !== 'shelter').map((p) => coverException(s, p));
-  const notThreatened = exceptions.filter((reason) => reason === 'notThreatened').length;
-  const emergencyCrews = exceptions.filter((reason) => reason === 'emergencyRepair').length;
+  const because = (why: ReturnType<typeof coverException>) => exceptions.filter((reason) => reason === why).length;
+  const notThreatened = because('notThreatened'), emergencyCrews = because('emergencyRepair'), noSignal = because('noSignal');
   return {
     sheltered, incoming, places: placesCount, out,
-    notThreatened, emergencyCrews, noRoom: Math.max(0, out - notThreatened - emergencyCrews),
+    notThreatened, emergencyCrews, noSignal, noRoom: Math.max(0, out - notThreatened - emergencyCrews - noSignal),
   };
+}
+
+// ── Orders ──────────────────────────────────────────────────────────────────
+
+/** Game seconds until a robot that lost signal hears orders again (0: it hears them now). */
+export const signalLeft = (s: GameState, p: Person) => Math.max(0, (p.noSignal?.until ?? 0) - s.time);
+export const hasSignal = (s: GameState, p: Person) => signalLeft(s, p) === 0;
+
+/**
+ * Does an order reach this robot? Every order to a robot, from the player or a bot ally, must pass here once before
+ * it changes anything. In an area a lightning storm is hitting, it may lose signal instead.
+ */
+export function orderArrives(s: GameState, p: Person): boolean {
+  if (!hasSignal(s, p)) return false;
+  const storm = activeEvents(s).includes('lightning_storm') && struckSectors(['lightning_storm']).has(sectorAt(p.x, p.y));
+  if (!storm || Math.random() >= SIGNAL.lossChance) return true;
+  p.noSignal = { until: s.time + SIGNAL.lossSec, cover: s.cover };
+  log(s, `📵 ${t('signalLost').replace('{id}', String(p.id))}`, 'bad');
+  return false;
 }
 
 // ── Jobs ────────────────────────────────────────────────────────────────────
@@ -57,29 +76,39 @@ function dist(ax: number, ay: number, bx: number, by: number) { return Math.hypo
 export function assignJob(s: GameState, b: Building): boolean {
   if (b.workers >= workerCap(b)) return false;
   const p0 = plotOf(b);
-  // Charged robots first, then the nearest.
+  // Charged robots first, then the nearest. The one picked may lose signal: then nobody goes.
   const p = s.people
-    .filter((q) => !q.job && canWork(q) && q.rescue === null)
+    .filter((q) => !q.job && canWork(q) && q.rescue === null && hasSignal(s, q))
     .sort((a, c) => Number(lowBattery(a)) - Number(lowBattery(c)) || dist(a.x, a.y, p0.x, p0.y) - dist(c.x, c.y, p0.x, p0.y))[0];
-  if (!p) return false;
+  if (!p || !orderArrives(s, p)) return false;
   p.job = b.uid;
   b.workers++;
   return true;
 }
 
 export function unassignJob(s: GameState, b: Building): boolean {
-  // Prefer one that is not on site yet.
-  const crew = s.people.filter((p) => p.job === b.uid);
-  const p = crew.find((q) => !(q.at === b.uid && q.inside === 'work')) ?? crew[0];
-  if (!p) return false;
+  const p = nextToLeave(b, s.people.filter((q) => q.job === b.uid && hasSignal(s, q)));
+  return !!p && releasePerson(s, p);
+}
+
+/** Who leaves a building's crew first: one that is not on site yet, if any. */
+const nextToLeave = (b: Building, crew: Person[]): Person | undefined =>
+  crew.find((q) => !(q.at === b.uid && q.inside === 'work')) ?? crew[0];
+
+/** Take a robot off its job without an order (see releasePerson for the order). */
+function dropJob(s: GameState, p: Person) {
+  const b = p.job ? s.buildings.find((x) => x.uid === p.job) : undefined;
   p.job = null;
-  b.workers--;
-  return true;
+  if (b) b.workers = Math.max(0, b.workers - 1);
 }
 
 /** Drop workers above the building's current cap (e.g. construction crew after completion). */
 export function trimCrew(s: GameState, b: Building) {
-  while (b.workers > workerCap(b) && unassignJob(s, b)) { /* loop */ }
+  while (b.workers > workerCap(b)) {
+    const p = nextToLeave(b, s.people.filter((q) => q.job === b.uid));
+    if (!p) return;
+    dropJob(s, p); // the work is over: not an order, so it needs no signal
+  }
 }
 
 /** Free every robot tied to a building that no longer exists. Robots inside are thrown into the open. */
@@ -107,11 +136,11 @@ export function syncBuildings(s: GameState) {
   }
 }
 
-/** Take one robot off its job. */
-export function releasePerson(s: GameState, p: Person) {
-  const b = p.job ? s.buildings.find((x) => x.uid === p.job) : undefined;
-  p.job = null;
-  if (b) b.workers = Math.max(0, b.workers - 1);
+/** Order one robot off its job. */
+export function releasePerson(s: GameState, p: Person): boolean {
+  if (!orderArrives(s, p)) return false;
+  dropJob(s, p);
+  return true;
 }
 
 // ── Batteries ───────────────────────────────────────────────────────────────
@@ -191,7 +220,7 @@ export function rechargeBatteries(s: GameState, dt: number, powerRatio: number) 
 
 /**
  * Send helpers to robots whose battery ran out: an idle robot if there is one, else the nearest worker (not an
- * emergency crew, not under a take-cover order). It fetches a charged spare, carries it over and swaps it in.
+ * emergency crew, not under a take-cover order, not out of signal). It fetches a charged spare, carries it over and swaps it in.
  */
 function dispatchRescues(s: GameState) {
   const taken = new Set(s.people.map((p) => p.rescue).filter((id): id is number => id !== null));
@@ -200,7 +229,7 @@ function dispatchRescues(s: GameState) {
     if (!s.buildings.some((b) => freeSpares(s, b) > 0)) return; // no spare anywhere: wait for one to recharge
     const job = (p: Person) => (p.job ? s.buildings.find((b) => b.uid === p.job) : undefined);
     const helper = s.people
-      .filter((p) => p !== dead && canWork(p) && p.rescue === null && p.battery >= BATTERY.helperMin && !mustCover(s, p)
+      .filter((p) => p !== dead && canWork(p) && p.rescue === null && p.battery >= BATTERY.helperMin && !mustCover(s, p) && hasSignal(s, p)
         && p.dest.kind !== 'charge' && p.dest.kind !== 'repair' && !emergencyRepair(job(p)))
       .sort((a, c) => Number(!!a.job) - Number(!!c.job) || dist(a.x, a.y, dead.x, dead.y) - dist(c.x, c.y, dead.x, dead.y))[0];
     if (!helper) return;
@@ -330,17 +359,25 @@ function dutySector(s: GameState, p: Person) {
   return b ? b.sector : sectorAt(p.x, p.y);
 }
 
-/** Under a take-cover order, does this robot go to shelter? Only in the areas it covers (see coverSectors). */
+/** Do take-cover orders concern this robot? Only in the areas they apply to (see coverSectors). */
+export const inCoverArea = (s: GameState, p: Person): boolean =>
+  p.inside === 'shelter' || p.dest.kind === 'shelter' || coverSectors(s).has(dutySector(s, p));
+
+/**
+ * Does this robot go to (or stay in) shelter? Take cover is a standing order: a robot without signal follows the last
+ * one it heard, and the current one once its signal is back.
+ */
 export function mustCover(s: GameState, p: Person): boolean {
-  return s.cover && (p.inside === 'shelter' || p.dest.kind === 'shelter' || coverSectors(s).has(dutySector(s, p)));
+  return (hasSignal(s, p) ? s.cover : p.noSignal!.cover) && inCoverArea(s, p);
 }
 
 /** Why a robot remains outside instead of heading to cover under an active order. */
-export function coverException(s: GameState, p: Person): 'notThreatened' | 'emergencyRepair' | null {
+export function coverException(s: GameState, p: Person): 'notThreatened' | 'emergencyRepair' | 'noSignal' | null {
   if (!s.cover || p.inside === 'shelter' || p.dest.kind === 'shelter') return null;
-  if (!mustCover(s, p)) return 'notThreatened';
+  if (!inCoverArea(s, p)) return 'notThreatened';
   const job = p.job ? s.buildings.find((b) => b.uid === p.job) : undefined;
-  return !p.injured && !flat(p) && emergencyRepair(job) ? 'emergencyRepair' : null;
+  if (!p.injured && !flat(p) && emergencyRepair(job)) return 'emergencyRepair';
+  return mustCover(s, p) ? null : 'noSignal';
 }
 
 /** Robots holding or heading to a repair station, by Repair facility (one pass over the robots). */
@@ -393,9 +430,9 @@ export function freeStations(s: GameState): number {
   return operational(s, 'repair_shop').reduce((a, b) => a + Math.max(0, repairStations(b) - (held.get(b.uid)?.length ?? 0)), 0);
 }
 
-/** Working robots worn past `minWear` with no maintenance order yet, most worn first. */
+/** Working robots worn past `minWear` with no maintenance order yet and in signal, most worn first. */
 export function serviceCandidates(s: GameState, minWear: number = WEAR.safeH): Person[] {
-  return s.people.filter((q) => canWork(q) && !q.service && q.wear >= minWear).sort((a, b) => b.wear - a.wear);
+  return s.people.filter((q) => canWork(q) && !q.service && q.wear >= minWear && hasSignal(s, q)).sort((a, b) => b.wear - a.wear);
 }
 
 function setDest(p: Person, kind: Person['dest']['kind'], uid: string | null) {
@@ -618,7 +655,8 @@ export const canCancelCharge = (p: Person) => p.chargeOrder || p.dest.kind === '
 export const canSetUntilFlat = (p: Person) => !p.injured && !flat(p) && p.dest.kind !== 'charge';
 
 /** Send a robot to charge (it waits at the station once full), or cancel the order. */
-export function orderCharge(p: Person, on: boolean) {
+export function orderCharge(s: GameState, p: Person, on: boolean) {
+  if (!orderArrives(s, p)) return;
   if (!on && canCancelCharge(p)) {
     if (p.dest.kind === 'charge') setDest(p, 'loiter', null);
     p.parked = null;
@@ -629,13 +667,15 @@ export function orderCharge(p: Person, on: boolean) {
 }
 
 /** Keep working until the battery runs out (skip the trip to charge at 20%), or go back to charging at 20%. */
-export function setUntilFlat(p: Person, on: boolean) {
+export function setUntilFlat(s: GameState, p: Person, on: boolean) {
+  if (!orderArrives(s, p)) return;
   p.untilFlat = on;
   if (on) { p.chargeOrder = false; p.parked = null; }
 }
 
 /** A robot waiting at a charging station goes back to its job (or, with none, to the Main Shelter). */
-export function backToWork(p: Person) {
+export function backToWork(s: GameState, p: Person) {
+  if (!orderArrives(s, p)) return;
   p.parked = null; p.chargeOrder = false;
 }
 
@@ -652,9 +692,10 @@ function finishService(s: GameState, p: Person) {
   log(s, t('serviced'), 'good');
 }
 
-/** Order (or cancel) maintenance for a working robot. Needs a standing Repair facility. */
+/** Order (or cancel) maintenance for a working robot. Needs a standing Repair facility. Returns whether the order was taken. */
 export function sendForService(s: GameState, p: Person, on: boolean): boolean {
   if (on && (p.injured || !standing(s, 'repair_shop').length)) return false;
+  if (!orderArrives(s, p)) return false;
   p.service = on;
   if (!on && p.inside === 'repair') { p.inside = null; p.at = null; p.heal = 0; }
   return true;
