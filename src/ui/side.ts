@@ -1,6 +1,6 @@
 import { BATTERY, DRONES, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PEOPLE, PRODUCTION, REPAIR, SectorId, TECHS, TechId, WEAR } from '../config';
 import { t } from '../i18n';
-import { canCancelCharge, canSetUntilFlat, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, shelterCounts, workerCap } from '../people';
+import { canCancelCharge, canSetUntilFlat, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, insideAt, neededCargo, nextDroneIn, repairStations, shelterCounts, workerCap, workingCounts } from '../people';
 import { eventNames } from '../report';
 import { canBuild, canBuildInZone, energy, needsReinforced, regionName, repairCost, RESEARCH_BONUS_MAX, researchBonus, researchSpeed, techAvailable, underStrike } from '../sim';
 import { goalCard, mountainRule } from './goal';
@@ -198,10 +198,12 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
   const facts: [string, string][] = [];
   const shelter = shelterCounts(s, b);
   const pl = shelter.places;
+  const work = workingCounts(b);
   if (pl > 0) {
-    facts.push([`🛏 ${t('places')}`, `<b>${shelter.sheltered}/${pl}</b> ${t('inside')}${shelter.incoming > 0 ? ` · ${shelter.incoming} ${t('incoming')}` : ''}`]);
+    facts.push([`🛏 ${t('sheltered')}`, `<b>${shelter.sheltered}/${pl}</b> ${t('ofPlaces')}${shelter.incoming > 0 ? ` · ${shelter.incoming} ${t('incoming')}` : ''}`]);
     facts.push([`🛡 ${t('protection')}`, `<b>${Math.round(protection(b) * 100)}%</b>`]);
   }
+  if (work.max > 0) facts.push([`⛏ ${t('pop.st.working')}`, `<b>${work.working}/${work.max}</b> ${t('onSite')}`]);
   if (s.cover) facts.push([`🛡 ${t('cover.status')}`, coverSummary(s)]);
   const plugs = chargePlugs(b);
   if (plugs > 0) facts.push([`🔌 ${t('plugs')}`, `<b>${insideAt(s, b.uid, 'charge')}/${plugs}</b> ${t('inUse')}${chargersAt(s, b.uid) > insideAt(s, b.uid, 'charge') ? ` · ${chargersAt(s, b.uid) - insideAt(s, b.uid, 'charge')} ${t('incoming')}` : ''}`]);
@@ -224,7 +226,7 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
       <button data-act="workers:-" ${b.workers <= 0 ? 'disabled' : ''} aria-label="−">−</button>
       <b>${b.workers}/${cap}</b>
       <button data-act="workers:+" ${b.workers >= cap || idleWorkers(s) <= 0 ? 'disabled' : ''} aria-label="+">+</button>
-      <span class="muted small">${b.present} ${t('onSite')} · ${idleWorkers(s)} ${t('idleWorkers')}${crewMode ? ` · +${Math.round(PEOPLE.crewSpeedPerExtraWorker * 100)}% / 👷` : ''}</span>
+      <span class="muted small">${work.max > 0 ? '' : `${b.present} ${t('onSite')} · `}${idleWorkers(s)} ${t('idleWorkers')}${crewMode ? ` · +${Math.round(PEOPLE.crewSpeedPerExtraWorker * 100)}% / 👷` : ''}</span>
     </div>`;
 
   return `<div class="bcard">
