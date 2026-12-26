@@ -6,13 +6,17 @@ const ios = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/
 const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15';
 const firefox = 'Mozilla/5.0 (Windows NT 10.0; rv:130.0) Gecko/20100101 Firefox/130.0';
 
-function setup(ua = chrome, platform = 'Win32', touches = 0, standalone = false) {
+function setup(ua = chrome, platform = 'Win32', touches = 0, standalone = false, fullscreen = false, getInstalledRelatedApps?: () => Promise<object[]>) {
   const win = new EventTarget();
   const media = Object.assign(new EventTarget(), { matches: false });
-  const nav = { userAgent: ua, platform, maxTouchPoints: touches, standalone };
-  Object.assign(win, { matchMedia: () => media });
+  const nav = { userAgent: ua, platform, maxTouchPoints: touches, standalone, getInstalledRelatedApps };
+  const full = { matches: fullscreen };
+  Object.assign(win, {
+    document: { fullscreenElement: null },
+    matchMedia: (query: string) => query === '(display-mode: fullscreen)' ? full : media,
+  });
   const install = new Install(win as unknown as Window, nav as Navigator);
-  return { win, media, nav, install };
+  return { win, full, media, nav, install };
 }
 
 function offer(win: EventTarget, outcome: 'accepted' | 'dismissed') {
@@ -57,3 +61,26 @@ ok('Safari 17 on macOS offers Dock instructions', setup(mac, 'MacIntel').install
 ok('older macOS Safari has no option', setup(mac.replace('Version/17', 'Version/16'), 'MacIntel').install.kind === null);
 ok('Firefox has no option', setup(firefox).install.kind === null);
 ok('Chrome on iOS is not mistaken for Safari', setup(ios.replace('Version/17.0', 'CriOS/130.0'), 'iPhone').install.kind === null);
+
+ok('fullscreen launch hides installation', setup(mac, 'MacIntel', 0, false, true).install.kind === null);
+safari.nav.standalone = false;
+safari.full.matches = true;
+ok('entering fullscreen in a tab keeps installation', safari.install.kind === 'ios');
+
+let installedApps = [{ platform: 'webapp' }];
+const visit = () => setup(mac, 'MacIntel', 0, false, false, async () => installedApps);
+const tab = visit();
+let updates = 0;
+tab.install.onChange = () => updates++;
+offer(tab.win, 'dismissed');
+await Promise.resolve();
+ok('installed web app overrides an early prompt and updates the menu', tab.install.kind === null && updates === 2);
+const reload = visit();
+await Promise.resolve();
+ok('reload detects installation again', reload.install.kind === null);
+installedApps = [{ platform: 'play' }];
+const later = visit();
+const failed = setup(mac, 'MacIntel', 0, false, false, async () => { throw new Error('blocked'); });
+await Promise.resolve();
+ok('after uninstall unrelated native apps do not hide steps', later.install.kind === 'mac');
+ok('failed queries preserve the fallback', failed.install.kind === 'mac');
