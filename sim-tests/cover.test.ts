@@ -506,6 +506,50 @@ for (const selectRobot of [false, true]) {
     ppl.cancelRobotOrder(s, p, 0) && !p.swapOrder && !p.untilFlat);
 }
 
+// Crew labels follow the individual robot through travel, work and completion.
+{
+  const { populationHtml } = await import('../src/ui/panels/population.ts');
+  const { t, setLang } = await import('../src/i18n.ts');
+  const s = fresh();
+  s.instantBuild = false;
+  const b = sim.build(s, 'extractor', 'north_ridge', 0)!;
+  let p = s.people.find(q => q.job === b.uid)!;
+  function labels(en: string, es: string) {
+    for (const [lang, label] of [['en', en], ['es', es]] as const) {
+      setLang(lang);
+      const rows = populationHtml({ s, tab: 'people', filter: 'all' });
+      const short = label[0].toUpperCase() + label.slice(1);
+      const site = s.buildings.find(q => q.uid === p.job)!;
+      const row = rows.split(`#${p.id} · `)[1]?.split('</small>')[0];
+      ok(label, side.personStatus(s, p).includes(label + ' ' + t('b.' + site.type)) &&
+        row?.endsWith('<small>' + short));
+    }
+    setLang('en');
+  }
+  sim.advanceClock(s, 0.1, false);
+  labels('going to build', 'yendo a construir');
+  for (let i = 0; i < 60 && p.inside !== 'work'; i++) sim.advanceClock(s, 1, false);
+  labels('building', 'construyendo');
+  sim.advanceClock(s, 60, false);
+  ok('builder resumes production', side.personStatus(s, p).includes('working at'));
+  b.hp = 50;
+  sim.repair(s, b, 1, p.id);
+  labels('repairing', 'reparando');
+  const worker = s.people.find(q => q.job === b.uid && q !== p)!;
+  ok('production worker keeps normal label', side.personStatus(s, worker).includes('working at'));
+  sim.advanceClock(s, 30, false);
+  ok('repairer resumes production', side.personStatus(s, p).includes('working at'));
+  s.instantBuild = true;
+  const other = sim.build(s, 'warehouse', 'lowlands', 0)!;
+  sim.advanceClock(s, 60, false);
+  s.instantBuild = false;
+  other.hp -= 40;
+  sim.repair(s, other);
+  p = s.people.find(q => q.repairReturn)!;
+  sim.advanceClock(s, 0.1, false);
+  labels('going to repair', 'yendo a reparar');
+}
+
 for (const reinforced of [false, true]) {
   const s = fresh();
   const b = sim.build(s, 'warehouse', 'north_ridge', 0, 0, reinforced)!;
