@@ -13,6 +13,11 @@ export class Install {
 
   constructor(win: Window, nav: Navigator) {
     this.displayMode = win.matchMedia('(display-mode: standalone)');
+    // A tab can already be fullscreen at load. Only the manifest launch URL identifies the app.
+    this.installed = win.matchMedia('(display-mode: fullscreen)').matches
+      && new URLSearchParams(win.location.search).get('launch') === 'pwa'
+      && !win.document.fullscreenElement;
+    if (!this.installed) void this.checkInstalled(nav);
     const ua = nav.userAgent;
     const ios = /iPhone|iPad|iPod/.test(ua) || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1);
     const safari = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|Chrome|Chromium|Edg|OPR/.test(ua);
@@ -26,13 +31,29 @@ export class Install {
       this.dismissed = false;
       this.onChange();
     });
-    win.addEventListener('appinstalled', () => {
-      this.installed = true;
-      this.promptEvent = null;
-      this.onChange();
-    });
+    win.addEventListener('appinstalled', () => this.markInstalled());
     this.displayMode.addEventListener('change', () => this.onChange());
     this.isIosStandalone = () => !!(nav as Navigator & { standalone?: boolean }).standalone;
+  }
+
+  private markInstalled() {
+    this.installed = true;
+    this.promptEvent = null;
+    this.onChange();
+  }
+
+  private async checkInstalled(nav: Navigator) {
+    type RelatedApp = { platform: string };
+    const browser = nav as Navigator & { getInstalledRelatedApps?: () => Promise<RelatedApp[]> };
+    if (!browser.getInstalledRelatedApps) return;
+    let apps;
+    try {
+      apps = await browser.getInstalledRelatedApps();
+    } catch {
+      return; // Restricted tabs can reject the query.
+    }
+    // The manifest lists only this game as a related web app.
+    if (apps.some(app => app.platform === 'webapp')) this.markInstalled();
   }
 
   private isIosStandalone: () => boolean;
