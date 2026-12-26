@@ -72,10 +72,10 @@ header {
 .switch:hover i, .switch[aria-checked="true"] i { border-color: var(--accent); }
 .switch[aria-checked="true"] i { background: var(--accent); }
 .switch[aria-checked="true"] i::before { background: #0b1a17; transform: translateX(16px); }
-/* A setting's keyboard shortcut, as a key cap after its name; hidden on touch screens */
-:is(.switch, #forecast) kbd { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px;
+/* A control's keyboard shortcut, as a key cap after its name; hidden on touch screens */
+kbd { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px;
   background: var(--panel2); color: var(--muted); font: inherit; font-size: 11px; line-height: 16px; text-align: center; }
-@media (hover: none) and (pointer: coarse) { :is(.switch, #forecast) kbd { display: none; } }
+@media (hover: none) and (pointer: coarse) { kbd { display: none; } }
 
 /* ── Main layout ────────────────────────────── */
 main { flex: 1; display: flex; min-height: 0; }
@@ -347,10 +347,13 @@ table.kv td:last-child { text-align: right; font-variant-numeric: tabular-nums; 
 /* Map view: the view bar becomes the area switcher, bottom-left */
 .map-wrap.view-map #viewbar { top: auto; right: auto; bottom: 10px; left: 10px; max-width: calc(100% - 70px); overflow-x: auto; scrollbar-width: none; }
 .map-wrap.view-map #viewbar button { white-space: nowrap; }
+/* With a mouse there is no swipe to scroll the bar: it wraps instead */
+@media (hover: hover), (pointer: fine) { .map-wrap.view-map #viewbar { flex-wrap: wrap; border-radius: 18px; } }
+#viewbar kbd { background: none; border-color: currentColor; color: inherit; opacity: 0.75; }
 #viewbar button.risk { color: #ffb0a6; }
 #viewbar button.risk.on { background: #ff6b5a; color: #1a0b09; }
 #viewbar .sep { width: 1px; background: rgba(255, 255, 255, 0.15); margin: 4px 2px; flex: none; }
-.map-wrap.view-map #ticker { bottom: 56px; }
+.map-wrap.view-map #ticker { bottom: var(--bar-inset, 56px); }
 
 /* Overview preview at the top of the side panel while on the map */
 #pip-slot { display: none; position: relative; margin: 10px 12px 4px; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden;
@@ -606,7 +609,14 @@ h4 .ic, .schip .ic, .hstat .ic, .legend .ic, .chip .ic { width: 1.05em; height: 
 .rr-bat small { width: 30px; text-align: right; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .rr-badges { display: flex; gap: 2px; font-size: 12px; }
 .rr-go { color: var(--muted); }
-.bc-orders, .bc-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.bc-repair > div { flex-wrap: nowrap; align-items: center; }
+.bc-repair > .bc-crew { justify-content: flex-start; column-gap: 6px; }
+.demolish-btn { background: #b32936; border-color: #ec5964; color: white; }
+.bcard > .demolish-btn, .bc-confirm { margin-top: 6px; }
+.bcard > .demolish-btn, .bc-confirm button { width: 46%; font-size: 14px; }
+.bc-confirm { padding: 12px; gap: 6px; }
+.bc-confirm > div { margin-top: 8px; }
+.bc-orders { display: flex; flex-wrap: wrap; gap: 6px; }
 .bc-orders button { font-size: 13px; }
 button.toggled { border-color: var(--accent); background: rgba(78, 225, 193, 0.14); }
 
@@ -658,6 +668,9 @@ button.toggled { border-color: var(--accent); background: rgba(78, 225, 193, 0.1
 .pk-acts button { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; text-align: left; font-size: 13px; }
 .pk-acts small { color: var(--muted); }
 .rr-select.rr-queue { grid-template-columns: auto auto minmax(0, 1fr); }
+.rr-queue .wait-rows { grid-column: 1 / -1; }
+.wait-rows { display: grid; gap: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wait-rows > span { display: flex; justify-content: space-between; align-items: center; height: 18px; }
 
 /* Robots without signal: shown where #ticker is hidden (the overview, and phones in either view) */
 #signal-note { position: absolute; left: 10px; bottom: 46px; z-index: 5; max-width: calc(100% - 250px); pointer-events: none; font-size: 13px; color: var(--bad); }

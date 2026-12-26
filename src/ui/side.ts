@@ -2,7 +2,7 @@ import { BATTERY, DRONES, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, D
 import { t } from '../i18n';
 import { bootProgress, helperOf, isCarried, needPickup, pickupHelpers, repairQueue, truckFor, cancelAction, restartPaused, canShelterHere, canCancelCharge, canSetUntilFlat, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, hasSpare, insideAt, neededCargo, nextDroneIn, repairCandidates, repairStations, shelterCounts, signalLeft, workerCap, workingCounts } from '../people';
 import { eventNames } from '../report';
-import { canBuild, canBuildInZone, energy, needsReinforced, regionName, repairCost, RESEARCH_BONUS_MAX, researchBonus, researchSpeed, techAvailable, underStrike } from '../sim';
+import { canBuild, canBuildInZone, demolitionRefund, energy, needsReinforced, regionName, repairCost, RESEARCH_BONUS_MAX, researchBonus, researchSpeed, techAvailable, underStrike } from '../sim';
 import { mountainRule } from './goal';
 import { landPanel, tagLines } from './land';
 import {
@@ -11,7 +11,7 @@ import {
 } from '../state';
 import { isParked, signalsFor, trucksOf } from '../trucks';
 import { Theme } from '../theme';
-import { bLabel, chip, damageBar, domeRule, energyBar, esc, fmt, hrs, pStatus, r0, STATUS_COLOR, STATUS_ICON, steady, steadyPct } from './helpers';
+import { bLabel, chip, crewActivity, damageBar, domeRule, energyBar, esc, fmt, hrs, keyAttrs, keyCap, pStatus, r0, STATUS_COLOR, STATUS_ICON, steady, steadyPct } from './helpers';
 import { trendCharts } from './report';
 import type { Renderer } from '../render';
 type Selection = Renderer['selected'];
@@ -55,14 +55,18 @@ export function personStatus(s: GameState, p: Person): string {
   else if (truck) status = `🚚 ${t(truck.hauling ? 'ps.truckCarried' : 'ps.truckComing')}`;
   else if (p.injured) status = `✚ ${t('ps.needsPickup')}`;
   else if (flat(p)) status = s.people.some((q) => q.rescue === p.id) ? `🪫 ${t('ps.flatHelp')}` : `🪫 ${t('ps.flat')}`;
-  else if (p.inside === 'work') status = `⛏ ${t('ps.working')} ${name(p.at)}`;
+  else if (p.inside === 'work') {
+    const activity = crewActivity(s, p) ?? 'working';
+    const icon = activity === 'repairing' ? '🔧' : activity === 'building' ? '🏗' : '⛏';
+    status = `${icon} ${t('ps.' + activity)} ${name(p.at)}`;
+  }
   else if (p.inside === 'shelter') status = `🛡 ${t('ps.sheltering')} ${name(p.at)}`;
   else if (p.inside === 'charge') status = `🔌 ${t('ps.charging')} ${name(p.at)} · ${Math.round(p.battery * 100)}%`;
   else if (p.parked && p.dest.kind === 'loiter') status = `⏸ ${t('ps.parked')} ${name(p.parked)}`;
   else {
     const to = name(p.dest.uid);
     switch (p.dest.kind) {
-      case 'job': status = `🚶 ${t('ps.toWork')} ${to}`; break;
+      case 'job': status = `🚶 ${t('ps.' + (crewActivity(s, p) ?? 'toWork'))} ${to}`; break;
       case 'shelter': status = p.dest.uid ? `🚶 ${t('ps.toShelter')} ${to}` : `⚠ ${t('ps.noShelter')}`; break;
       case 'repair': status = `🚶 ${t('ps.toService')} ${to}`; break;
       case 'pickup': status = `🚶 ${t('ps.toPickup')} #${p.pickup}`; break;
@@ -103,12 +107,14 @@ function wearLine(p: Person): string {
 }
 
 /** What happens to a damaged robot nobody repairs, and when: a possible short circuit, then it patches itself up. */
-function waitLine(s: GameState, p: Person): string {
-  if (bootProgress(p) !== null) return '';
-  const patch = t('pick.patch').replace('{t}', fmt(Math.max(0, REPAIR.fieldFixSec - p.injuredFor)));
-  if (p.bleedChecked) return patch;
-  const left = fmt(Math.max(0, REPAIR.shortSec - p.shortFor));
-  return `<span class="warn">${t(isCarried(s, p) ? 'pick.shortPaused' : 'pick.short').replace('{c}', String(Math.round(REPAIR.shortChance * 100))).replace('{t}', left)}</span> · ${patch}`;
+function waitRows(s: GameState, p: Person): string {
+  if (!p.injured || p.inside === 'repair' || bootProgress(p) !== null) return '';
+  const chance = t('pick.short').replace('{c}', String(Math.round(REPAIR.shortChance * 100)));
+  const risk = p.bleedChecked
+    ? `<span>${t('pick.safe')}</span>`
+    : `<span class="warn">${chance}<span>${isCarried(s, p) ? '⏸ ' : ''}${fmt(REPAIR.shortSec - p.shortFor)}</span></span>`;
+  return `<span class="wait-rows small muted">${risk}
+    <span>${t('pick.patch')}<span>${fmt(REPAIR.fieldFixSec - p.injuredFor)}</span></span></span>`;
 }
 
 /** The two orders for a damaged robot: send the closest robot, or the closest idle one, with its distance and the job it leaves. */
@@ -133,7 +139,7 @@ export function pickupPanel(s: GameState, person: number | null): string {
     const reg = regionAt(p.x, p.y);
     return `<div class="pk-row ${p.id === person ? 'on' : ''}">
       <button class="pk-find" data-act="pfocus:${p.id}" title="${t('pick.find')}"><b>#${p.id}</b><span>${reg ? regionName(reg) : t('s.' + sectorAt(p.x, p.y))}</span><span>◎</span></button>
-      <div class="small muted">${waitLine(s, p)}</div>${acts}</div>`;
+      ${waitRows(s, p)}${acts}</div>`;
   };
   return `<div class="row between"><b>✚ ${t('pick.title')} (${need.length})</b><button class="x" data-act="pickclose">✕</button></div>
     ${noFacility(s)}
@@ -148,7 +154,7 @@ function queueList(s: GameState, b: Building): string {
   if (!queue.length) return '';
   return `<h4 class="bc-sec">⏱ ${t('pick.queue')} <span class="muted">${queue.length}</span></h4>
     <div class="rlist">${queue.map((p, i) => `<div class="rrow"><button class="rr-select rr-queue" data-act="person:${p.id}" title="${t('ps.select')}">
-      <span class="muted">${i + 1}.</span><b class="rr-id">#${p.id}</b><span class="small">${bootProgress(p) === null ? waitLine(s, p) : personStatus(s, p)}</span>
+      <span class="muted">${i + 1}.</span><b class="rr-id">#${p.id}</b>${waitRows(s, p) || `<span class="small">${personStatus(s, p)}</span>`}
     </button><button class="rr-release" data-act="pqueue:${p.id}" title="${t('pick.leave')}" aria-label="${t('pick.leave')}">✕</button></div>`).join('')}</div>`;
 }
 
@@ -179,6 +185,7 @@ export function personPanel(s: GameState, p: Person): string {
   const acts = (job ? shelterAction(s, job, p) : '') + spare + charge + untilFlat + service + queued + (job ? `<button class="danger-btn" data-act="prelease:${p.id}">${t('ps.leaveJob')}</button>` : '');
   const left = (1 - p.battery) * chargeHours(s, p);
   return `<div class="row between"><b>🤖 #${p.id}</b><button class="x" data-act="pdeselect">✕</button></div>
+    ${waitRows(s, p)}
     <h3>${personStatus(s, p)}</h3>
     <div class="stats">
       ${signalLeft(s, p) > 0 ? `<div class="bad">📵 ${t('ps.noSignal').replace('{n}', String(Math.ceil(signalLeft(s, p))))}</div>` : ''}
@@ -192,7 +199,6 @@ export function personPanel(s: GameState, p: Person): string {
       ${p.untilFlat ? `<div class="warn">⚡ ${t('ps.untilFlatOn')}</div>` : ''}
       ${p.service && !p.injured ? `<div>🔧 ${t('ps.serviceOrdered')}${p.inside === 'repair' ? ` · ${Math.round((p.heal / REPAIR.serviceSec) * 100)}%` : ''}</div>` : ''}
       ${p.injured ? `<div class="bad">✚ ${t('ps.injured')}</div>` : ''}
-      ${p.injured && p.inside !== 'repair' ? `<div class="small muted">${waitLine(s, p)}</div>` : ''}
       ${s.cover ? `<div>🛡 ${coverSummary(s)}</div>` : ''}
     </div>
     ${needPickup(s).includes(p) ? noFacility(s) + pickupButtons(s, p) : ''}
@@ -210,7 +216,7 @@ function plotTitle(s: GameState, sel: NonNullable<Selection>): string {
   return reg ? `${regionName(reg)} · #${reg.plots.findIndex((q) => q.x === p!.x && q.y === p!.y) + 1}` : `${t('s.' + sel.sector)} · #${sel.slot + 1}`;
 }
 
-export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: number | null = null, land: LandOpts = { reinforced: false, offer: null }): string {
+export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: number | null = null, land: LandOpts = { reinforced: false, offer: null }, confirmUid: string | null = null): string {
   const picked = person !== null ? s.people.find((p) => p.id === person) : undefined;
   if (picked) return personPanel(s, picked);
   if (!sel) {
@@ -340,11 +346,19 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
     ${b.type === 'truck_depot' && built ? truckList(s, b) : ''}
     ${crewList(s, b)}
     ${b.emergency && b.repairing ? `<div class="bad small">🚨 ${t('emergencyRisk')}</div>` : ''}
-    ${canRepair && strike ? `<div class="warn small">🚨 ${t('emergencyHint').replace('{cost}', String(PRODUCTION.emergencyRepairCostPct)).replace('{time}', String(PRODUCTION.emergencyRepairTimePct))}</div>` : ''}
-    <div class="bc-actions">
-      ${canRepair ? `${strike ? `🚨 ${t('emergencyRepair')}` : `🔧 ${t('repair')}`} (🧱${rc}) · ${t('crew')} ${Array.from({ length: PEOPLE.buildCrewMax }, (_, i) => `<button data-act="repair:${i + 1}" ${strike ? 'class="danger-btn"' : ''} ${s.resources.materials < rc || available <= i ? 'disabled' : ''}>${i + 1}</button>`).join('')}` : ''}
-      ${b.type !== 'main_shelter' ? `<button class="danger-btn" data-act="demolish">${t('demolish')}</button>` : ''}
-    </div>
+    ${canRepair ? `<section class="bc-facts bc-repair">
+      <div><b>${strike ? `🚨 ${t('emergencyRepair')}` : `🔧 ${t('repair')}`}</b><span>🧱${rc}</span></div>
+      ${strike ? `<div class="warn small">🚨 ${t('emergencyHint').replace('{cost}', String(PRODUCTION.emergencyRepairCostPct)).replace('{time}', String(PRODUCTION.emergencyRepairTimePct))}</div>` : ''}
+      <div class="bc-crew">${t('crew')} ${Array.from({ length: PEOPLE.buildCrewMax }, (_, i) => `<button data-act="repair:${i + 1}" ${strike ? 'class="danger-btn"' : ''} ${s.resources.materials < rc || available <= i ? 'disabled' : ''}>${i + 1}</button>`).join('')}</div>
+    </section>` : ''}
+    ${b.type === 'main_shelter' ? '' : confirmUid === b.uid ? `<section class="bc-facts bc-confirm">
+      <b>${t('demolishAsk').replace('{name}', t('b.' + b.type))}</b>
+      <span>${t('demolishRefund').replace('{n}', String(demolitionRefund(s, b)))}
+        ${s.people.some(p => p.at === b.uid && p.inside) ? t('demolishRisk') : ''}
+        ${t('demolishFinal')}</span>
+      <div><button data-act="cancelDemolish">${t('cancel')}</button>
+        <button class="demolish-btn" data-act="confirmDemolish">${t('demolish')}</button></div>
+    </section>` : `<button class="demolish-btn" data-act="demolish">${t('demolish')}</button>`}
   </div>`;
 }
 
@@ -509,26 +523,20 @@ export function devLive(s: GameState): string {
     <div class="row wrap">${chip('instant', t('instantBuild'), s.instantBuild)}${chip('collapse', t('forceCollapse'))}</div>`;
 }
 
-export type LayerId = keyof Theme['layers'];
-/** Keys that switch a layer in the map view (`UI.onKey`); its Graphics row shows the key. */
-export const LAYER_KEYS: Partial<Record<LayerId, string>> = { badges: 'B' };
+/** The key that switches the building badges in the map view (`UI.onKey`); the Graphics row shows it. */
+export const BADGES_KEY = 'B';
 
-/** Graphics settings for players: overview quality, layers, effect strength. */
+/** Graphics settings for players: overview quality, building badges, effect strength. */
 export function graphicsPanel(th: Theme): string {
   const toggle = (act: string, label: string, on: boolean, key?: string) =>
-    `<button class="switch" role="switch" aria-checked="${on}" data-act="${act}"${key ? ` aria-keyshortcuts="${key}" title="${t('shortcut').replace('{key}', key)}"` : ''}>`
-    + `<span>${label}${key ? ` <kbd aria-hidden="true">${key}</kbd>` : ''}</span><i></i></button>`;
-  const layer = (k: LayerId, label: string) => toggle(`layer:${k}`, label, th.layers[k], LAYER_KEYS[k]);
+    `<button class="switch" role="switch" aria-checked="${on}" data-act="${act}"${keyAttrs(key)}>`
+    + `<span>${label}${keyCap(key)}</span><i></i></button>`;
   return `
     <h4>${t('view.section')}</h4>
     ${toggle('quality', t('view.highQuality'), th.view.quality === 'high')}
     ${toggle('autooverview', t('view.auto'), th.view.autoOverview)}
     <h4>${t('layers')}</h4>
-    ${layer('grid', t('grid'))}
-    ${layer('labels', t('labels'))}
-    ${layer('workers', t('showWorkers'))}
-    ${layer('coverage', t('coverage'))}
-    ${layer('badges', t('buildingBadges'))}
+    ${toggle('badges', t('buildingBadges'), th.layers.badges, BADGES_KEY)}
     <label class="row between">${t('fxIntensity')} <input type="range" min="0" max="2" step="0.1" value="${th.fxIntensity}" data-theme="fx"></label>`;
 }
 

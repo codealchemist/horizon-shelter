@@ -13,15 +13,15 @@ import {
 } from './sim';
 import { addPerson, buildingAtPlot, clock, flat, fmtClock, GameState, idleWorkers, lowBattery, materialCap, plotOf, snapshot, coverSectors } from './state';
 import { defaultTheme, defaultsDiff, mergeTheme, saveTheme, Theme } from './theme';
-import { esc, fmt, InfoCtx, r0 } from './ui/helpers';
 import { goalCard, goalSummary, victoryHtml } from './ui/goal';
+import { esc, fmt, InfoCtx, keyAttrs, keyCap, r0 } from './ui/helpers';
 import { energyHtml } from './ui/panels/energy';
 import { materialsHtml } from './ui/panels/materials';
 import { populationHtml } from './ui/panels/population';
 import { stabilityHtml } from './ui/panels/stability';
 import { waveHtml } from './ui/panels/wave';
 import { reportHtml } from './ui/report';
-import { buildPanel, camLabel, devLive, devPanel, graphicsPanel, LAYER_KEYS, LayerId, logPanel, pickupPanel, reportsPanel, researchPanel, signalNote } from './ui/side';
+import { BADGES_KEY, buildPanel, camLabel, devLive, devPanel, graphicsPanel, logPanel, pickupPanel, reportsPanel, researchPanel, signalNote } from './ui/side';
 
 type Tab = 'build' | 'research' | 'reports' | 'log' | 'graphics' | 'dev';
 /** The Dev tab exists only in the dev build (`npm run dev`). */
@@ -45,6 +45,8 @@ export function readSections() {
   }
 }
 
+/** The number key that opens the area at this position in the bottom bar; only the first nine have one. */
+const areaShortcut = (i: number) => (i < 9 ? String(i + 1) : undefined);
 /** A phone held upright: the game asks to be turned sideways and pauses. */
 const portraitPhone = matchMedia('(orientation: portrait) and (max-width: 600px) and (pointer: coarse)');
 /** Fields that take typed text; sliders, colour pickers and checkboxes keep focus after use but don't. */
@@ -79,6 +81,7 @@ export class UI {
   /** Active tab and filter inside the open modal (reset when another modal opens). */
   modalTab = '';
   modalFilter = 'all';
+  private confirmUid: string | null = null;
   private pointerBusy = false;
   private graphicsDirty = true;
   gameStarted = false;
@@ -126,6 +129,7 @@ export class UI {
     // Map taps pick plots; robots are picked from a building's list (or the Robots panel).
     renderer.onTap = (plot) => {
       if (this.modal) return;
+      this.confirmUid = null;
       renderer.selectedPerson = null;
       renderer.selected = plot ? { sector: plot.sector, slot: plot.slotIndex } : null;
       this.offer = null;
@@ -174,6 +178,7 @@ export class UI {
 
   /** Show one area on the map (switching to the map view if needed). */
   openArea(a: Area) {
+    this.confirmUid = null;
     this.renderer.selected = null;
     this.setView('map');
     this.renderer.setArea(a);
@@ -191,13 +196,12 @@ export class UI {
     return areas.reduce((best, a) => (off(a) < off(best) ? a : best));
   }
 
-  /** Centre the map on a robot, ringed, leaving the pickup list open. */
+  /** Show the robot’s area and ring the robot, leaving the pickup list open. */
   private focusRobot(id: number) {
     const p = this.getState().people.find((q) => q.id === id);
     if (!p) return;
     this.openArea(this.areaAt(p.x, p.y));
     this.renderer.selectedPerson = id;
-    requestAnimationFrame(() => this.renderer.centerOn(p.x, p.y)); // after openArea's own framing
     this.drawer(false);
   }
 
@@ -210,10 +214,10 @@ export class UI {
     const fc = forecast(s);
     const risk = new Set([...(fc.revealed && !s.wave.impactEnded ? fc.riskSectors : []), ...activeEvents(s).flatMap((e) => DISASTER_DEFS[e].sectors)]);
     const cur = this.renderer.area;
-    const chips = AREAS.map((a) => {
+    const chips = AREAS.map((a, i) => {
       const on = cur !== null && areaKey(cur) === areaKey(a);
       const label = t(a.sector === 'perimeter' ? `area.perimeter.${a.wing}` : `area.${a.sector}`);
-      return `<button class="${on ? 'on' : ''} ${risk.has(a.sector) ? 'risk' : ''}" data-act="${areaAction(a)}">${risk.has(a.sector) ? '⚠ ' : ''}${label}</button>`;
+      return `<button class="${on ? 'on' : ''} ${risk.has(a.sector) ? 'risk' : ''}" data-act="${areaAction(a)}"${keyAttrs(areaShortcut(i))}>${risk.has(a.sector) ? '⚠ ' : ''}${label}${keyCap(areaShortcut(i))}</button>`;
     }).join('');
     return `<button data-act="view:overview" title="${t('view.overview')}">🌍</button><span class="sep"></span>${chips}`;
   }
@@ -223,7 +227,13 @@ export class UI {
 
   /** Landscape phones show the side panel as a drawer from the right (CSS); elsewhere the class does nothing. */
   drawer(open: boolean) {
+    if (!open) this.confirmUid = null;
     document.getElementById('app')!.classList.toggle('drawer-open', open);
+  }
+
+  /** Whether the open drawer covers the game. The class alone isn't enough: only small landscape screens have a drawer. */
+  private drawerCovers() {
+    return getComputedStyle(document.getElementById('drawer-scrim')!).display !== 'none';
   }
 
   /** The "turn your phone sideways" screen, shown by CSS on upright phones. */
@@ -235,6 +245,7 @@ export class UI {
   }
 
   setTab(tab: Tab) {
+    this.confirmUid = null;
     this.tab = tab;
     if (tab === 'graphics' || tab === 'dev') this.graphicsDirty = true;
   }
@@ -338,6 +349,7 @@ export class UI {
     this.gameStarted = true;
     this.flash = '';
     this.compactSection = null;
+    this.confirmUid = null;
     this.onLoadState(st);
     goLandscape();
     this.renderer.selected = null;
@@ -347,19 +359,28 @@ export class UI {
   // ── Keyboard ──────────────────────────────────────────────────────────────
 
   private onKey(e: KeyboardEvent) {
-    if (e.key === 'Escape') { if (this.modal) this.closeModal(); else if (this.gameStarted) this.openModal({ kind: 'menu' }); return; }
+    if (e.key === 'Escape') {
+      if (this.modal) this.closeModal();
+      else if (this.confirmUid !== null) this.confirmUid = null;
+      else if (this.gameStarted) this.openModal({ kind: 'menu' });
+      return;
+    }
+    // Shortcuts: only in a running game, and never while typing or as part of a browser shortcut.
     if (!this.gameStarted || this.paused) return;
-    if (matchMedia('(orientation: landscape) and (max-height: 500px)').matches && document.querySelector('#app.drawer-open')) return;
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || isTextField(e.target as HTMLElement)) return;
     const key = e.key.toUpperCase();
-    if (key === 'F' || key === 'G') return this.toggleSection(key === 'F' ? 'forecast' : 'goals');
-    if (this.view !== 'map') return;
-    const layer = (Object.keys(LAYER_KEYS) as LayerId[]).find((k) => LAYER_KEYS[k] === key);
-    if (layer) this.toggleLayer(layer);
+    if (key === 'F' || key === 'G') {
+      if (matchMedia('(orientation: landscape) and (max-height: 500px)').matches && document.querySelector('#app.drawer-open')) return;
+      return this.toggleSection(key === 'F' ? 'forecast' : 'goals');
+    }
+    const area = AREAS.find((_, i) => areaShortcut(i) === e.key);
+    if (area && !this.drawerCovers()) this.openArea(area);
+    if (this.view !== 'map') return; // the badges only show on the map
+    if (key === BADGES_KEY) this.toggleBadges();
   }
 
-  private toggleLayer(k: LayerId) {
-    this.theme.layers[k] = !this.theme.layers[k];
+  private toggleBadges() {
+    this.theme.layers.badges = !this.theme.layers.badges;
     saveTheme(this.theme);
     this.graphicsDirty = true;
   }
@@ -380,6 +401,7 @@ export class UI {
         this.gameStarted = true;
         this.flash = '';
         this.compactSection = null;
+        this.confirmUid = null;
         this.onNewGame(+arg, bots);
         goLandscape();
         this.closeModal();
@@ -441,8 +463,15 @@ export class UI {
       case 'repairRobot': if (selB) repair(s, selB, 1, +arg); break;
       case 'mtab': this.modalTab = arg; this.modalFilter = 'all'; this.renderModal(); break;
       case 'mfilter': this.modalFilter = arg; this.renderModal(); break;
-      case 'demolish': if (selB) demolish(s, selB); break;
-      case 'deselect': this.renderer.selected = null; break;
+      case 'demolish':
+        if (selB && selB.type !== 'main_shelter') this.confirmUid = selB.uid;
+        break;
+      case 'cancelDemolish': this.confirmUid = null; break;
+      case 'confirmDemolish':
+        if (selB && this.confirmUid === selB.uid) demolish(s, selB);
+        this.confirmUid = null;
+        break;
+      case 'deselect': this.confirmUid = null; this.renderer.selected = null; break;
       // one robot: select (from a building's list or the robots list), deselect, take off its job
       // a robot picked from a building's list keeps the building selected: closing the robot goes back to it
       case 'person': this.pickups = false; this.renderer.selectedPerson = +arg; this.closeModal(); this.setTab('build'); this.drawer(true); break;
@@ -519,7 +548,7 @@ export class UI {
       case 'instant': s.instantBuild = !s.instantBuild; break;
       case 'copy': navigator.clipboard?.writeText(JSON.stringify(snapshot(s), null, 2)); break;
       // graphics
-      case 'layer': this.toggleLayer(arg as LayerId); break;
+      case 'badges': this.toggleBadges(); break;
       case 'fx': this.renderer.previewFx = arg === 'combo' ? ['earthquake', 'flood'] : arg === 'stop' ? [] : [arg as DisasterId]; this.graphicsDirty = true; break;
       case 'theme-export': this.exportTheme(); break;
       case 'theme-import': (document.getElementById('theme-file') as HTMLInputElement).click(); break;
@@ -670,12 +699,25 @@ export class UI {
       if (pre) pre.textContent = JSON.stringify(snapshot(s), null, 2);
       return;
     }
+    const sel = this.renderer.selected;
+    if (this.confirmUid !== null && (!sel || this.renderer.selectedPerson !== null ||
+        buildingAtPlot(s, sel.sector, sel.slot)?.uid !== this.confirmUid)) this.confirmUid = null;
+    const panel = this.els.panel;
+    const buttonTop = this.confirmUid === null ? undefined : panel.querySelector('[data-act="demolish"]')?.getBoundingClientRect().top;
     const html = this.tab === 'build' && this.pickups ? pickupPanel(s, this.renderer.selectedPerson)
-      : this.tab === 'build' ? buildPanel(s, this.renderer.selected, this.theme, this.renderer.selectedPerson, { reinforced: this.reinforced, offer: this.offer })
+      : this.tab === 'build' ? buildPanel(s, sel, this.theme, this.renderer.selectedPerson, { reinforced: this.reinforced, offer: this.offer }, this.confirmUid)
       : this.tab === 'research' ? researchPanel(s)
       : this.tab === 'reports' ? reportsPanel(s)
       : logPanel(s);
     this.set('panel', html);
+    // Keep Cancel under the opening tap as the warning expands above it.
+    if (buttonTop !== undefined) {
+      const cancel = panel.querySelector('[data-act="cancelDemolish"]');
+      if (cancel) {
+        panel.scrollTop += cancel.getBoundingClientRect().top - buttonTop;
+        cancel.scrollIntoView({ block: 'nearest' });
+      }
+    }
   }
 
   private renderHud(s: GameState) {
