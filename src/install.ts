@@ -13,8 +13,10 @@ export class Install {
 
   constructor(win: Window, nav: Navigator) {
     this.displayMode = win.matchMedia('(display-mode: standalone)');
-    // Sample launch mode before goLandscape can put a browser tab in fullscreen.
-    this.installed = win.matchMedia('(display-mode: fullscreen)').matches && !win.document.fullscreenElement;
+    // A tab can already be fullscreen at load. Only the manifest launch URL identifies the app.
+    this.installed = win.matchMedia('(display-mode: fullscreen)').matches
+      && new URLSearchParams(win.location.search).get('launch') === 'pwa'
+      && !win.document.fullscreenElement;
     if (!this.installed) void this.checkInstalled(nav);
     const ua = nav.userAgent;
     const ios = /iPhone|iPad|iPod/.test(ua) || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1);

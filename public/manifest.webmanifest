@@ -4,7 +4,7 @@
   "short_name": "Horizon",
   "description": "Survive waves of disasters, shelter your robots and claim new land. A survival strategy game, solo or co-op with bot allies.",
   "lang": "en",
-  "start_url": "/",
+  "start_url": "/?launch=pwa",
   "related_applications": [
     { "platform": "webapp", "url": "/manifest.webmanifest", "id": "/" }
   ],
