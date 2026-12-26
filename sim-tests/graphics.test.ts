@@ -8,7 +8,7 @@ try {
   (globalThis as any).matchMedia = () => ({ matches: false });
   const { UI } = await server.ssrLoadModule('/src/ui.ts');
   const { graphicsPanel } = await server.ssrLoadModule('/src/ui/side.ts');
-  const { defaultTheme } = await server.ssrLoadModule('/src/theme.ts');
+  const { defaultTheme, mergeTheme } = await server.ssrLoadModule('/src/theme.ts');
 
   const theme = defaultTheme();
   let saved: any = null;
@@ -28,8 +28,9 @@ try {
     'layer:labels': (th) => th.layers.labels,
     'layer:workers': (th) => th.layers.workers,
     'layer:coverage': (th) => th.layers.coverage,
+    'layer:badges': (th) => th.layers.badges,
   };
-  ok(`Graphics shows six switches in order (${Object.keys(switches())})`, Object.keys(switches()).join() === Object.keys(settings).join());
+  ok(`Graphics shows seven switches in order (${Object.keys(switches())})`, Object.keys(switches()).join() === Object.keys(settings).join());
   for (const [act, read] of Object.entries(settings)) {
     const before = read(theme);
     const flips = [!before, before].every((want) => {
@@ -40,6 +41,37 @@ try {
     ok(`Graphics switch ${act} flips both ways, shows it and saves it`, flips);
   }
   ok(`The quality switch applies the new quality (${applied})`, applied.join() === 'low,high');
+  // The B key: the same setting, only on the map of a running game
+  Object.assign(ui, { gameStarted: true, modal: null, view: 'map' });
+  const body = { tagName: 'BODY' };
+  /** Whether the key flipped the badges and the Graphics switch with them; puts the setting back on. */
+  const flips = (key: any = {}, on: any = {}) => {
+    const before = { modal: ui.modal, view: ui.view, gameStarted: ui.gameStarted };
+    saved = null;
+    Object.assign(ui, on).onKey({ key: 'b', target: body, ...key });
+    const off = !theme.layers.badges && !switches()['layer:badges'] && saved?.layers.badges === false;
+    theme.layers.badges = true;
+    Object.assign(ui, before);
+    return off;
+  };
+  ok('B hides the building badges, moves the switch and saves it', flips() && flips({ key: 'B' }));
+  theme.layers.badges = false;
+  ui.onKey({ key: 'b', target: body });
+  ok('B shows them again', theme.layers.badges && saved.layers.badges);
+  ok('B works with a slider focused', flips({ target: { tagName: 'INPUT', type: 'range' } }));
+  const ignored: [string, any, any?][] = [
+    ['in a modal', {}, { modal: { kind: 'menu' } }], ['in the overview', {}, { view: 'overview' }], ['before a game', {}, { gameStarted: false }],
+    ['in a text field', { target: { tagName: 'INPUT', type: 'text' } }], ['in a text area', { target: { tagName: 'TEXTAREA' } }],
+    ['with Ctrl', { ctrlKey: true }], ['with Cmd', { metaKey: true }], ['with Alt', { altKey: true }], ['held down', { repeat: true }], ['as another key', { key: 'n' }],
+  ];
+  for (const [when, key, on] of ignored) ok(`B does nothing ${when}`, !flips(key, on) && saved === null);
+  ok('Only the badges row shows a shortcut', [...graphicsPanel(theme).matchAll(/<kbd[^>]*>([^<]*)<\/kbd>/g)].map((m) => m[1]).join() === 'B');
+
+  const old = JSON.parse(JSON.stringify(theme));
+  delete old.layers.badges;
+  ok('A saved theme without the badges layer loads with badges on', mergeTheme(defaultTheme(), old).layers.badges === true);
+  old.layers.badges = false;
+  ok('A saved theme keeps the badges off', mergeTheme(defaultTheme(), old).layers.badges === false);
   ok('FX intensity stays a slider', /type="range"[^>]*data-theme="fx"/.test(graphicsPanel(theme)));
 } finally {
   localStorage.setItem = setItem;

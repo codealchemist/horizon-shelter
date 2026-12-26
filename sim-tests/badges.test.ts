@@ -38,14 +38,17 @@ try {
 
   const home = s.buildings[0]; // the Main Shelter
   const free = PLOTS.filter((p: any) => p.sector !== home.sector || p.slotIndex !== home.slotIndex);
+  const nearest = (p: any) => {
+    const dist = (q: any) => Math.hypot(q.x - p.x, q.y - p.y);
+    return free.filter((q: any) => q !== p).sort((q: any, r: any) => dist(q) - dist(r))[0];
+  };
   const reset = () => { s.buildings = [home]; for (const p of s.people) p.job = null; };
   for (const [type, badges] of [['extractor', 2], ['charging_bay', 2], ['repair_shop', 2], ['drone_pad', 2]] as const) {
     const bad: string[] = [];
     for (const p of free) {
       reset();
       const b = build(s, type, p.sector, p.slotIndex, 0, true);
-      const dist = (q: any) => Math.hypot(q.x - p.x, q.y - p.y);
-      const near = free.filter((q: any) => q !== p).sort((q: any, r: any) => dist(q) - dist(r))[0];
+      const near = nearest(p);
       const dome = build(s, 'defense', near.sector, near.slotIndex, 0, true);
       b.progress = dome.progress = 1;
       if (type === 'charging_bay') b.spares = 1;
@@ -62,6 +65,29 @@ try {
     }
     ok(`${type}: every badge inside the area on all ${free.length} plots, coverage on and off (${bad.join(', ') || 'all in'})`, !bad.length);
   }
+
+  // The badges layer hides the whole stack, the coverage % included, and keeps the red warnings
+  const { emergencyRepair, lacksCrew } = await load('/src/state.ts');
+  reset();
+  const spot = free[0];
+  const next = nearest(spot);
+  const b = build(s, 'extractor', spot.sector, spot.slotIndex, 0, true);
+  const dome = build(s, 'defense', next.sector, next.slotIndex, 0, true);
+  b.progress = dome.progress = 1;
+  Object.assign(b, { defect: true, hp: b.maxHp / 2, repairing: true, emergency: true });
+  renderer.plotOf = (x: any) => (x === b ? spot : undefined);
+  theme.layers.coverage = true;
+  const drawn = (badges: boolean) => {
+    theme.layers.badges = badges;
+    pills.length = 0;
+    renderer.drawBadges(s);
+    return { warnings: pills.filter((q) => q.y < spot.y - 20).length, stack: pills.filter((q) => q.y >= spot.y - 20).length };
+  };
+  const warnings = 1 + +emergencyRepair(b) + +lacksCrew(b);
+  const on = drawn(true), off = drawn(false);
+  ok(`badges layer off: no stack (${on.stack} → ${off.stack})`, on.stack === 3 && off.stack === 0);
+  ok(`badges layer off: red warnings kept (${on.warnings} → ${off.warnings} of ${warnings})`, warnings > 1 && on.warnings === warnings && off.warnings === warnings);
+  theme.layers.badges = true;
   delete renderer.plotOf;
 
   // The selection outline goes under the badges

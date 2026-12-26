@@ -537,6 +537,7 @@ export class Renderer {
    * and warnings on buildings nobody is working.
    * They are stacked at the building's bottom edge, always inside the open area.
    * With the coverage layer on, how much damage the domes over a building cut (the bunker needs none).
+   * The badges layer hides the stack; the red warnings along the top edge always show, they ask the player to act.
    */
   private drawBadges(s: GameState) {
     const ratio = energy(s).ratio;
@@ -564,7 +565,7 @@ export class Renderer {
       const top = p.y + PLOT_SIZE * 0.52 - (cut > 0 ? BADGE_STEP : 0);
       const lastFit = area.y + area.h - BADGE_STEP / 2 - 4;
       const y = Math.min(top, lastFit - (stack.length - 1) * BADGE_STEP);
-      stack.forEach(([icon, label, bg], i) => this.pill(p.x, y + i * BADGE_STEP, icon, label, bg));
+      if (this.theme.layers.badges) stack.forEach(([icon, label, bg], i) => this.pill(p.x, y + i * BADGE_STEP, icon, label, bg));
       // top centre: the corners hold the broken-down and nobody-working badges
       if (emergencyRepair(b)) this.pill(p.x, p.y - PLOT_SIZE * 0.42, 'alert-triangle', '', '#ff5d5d', '#fff');
       if (b.defect) this.pill(p.x - PLOT_SIZE * 0.3, p.y - PLOT_SIZE * 0.42, 'tool', '', '#ff5d5d', '#fff');
