@@ -99,8 +99,6 @@ export class World3D {
   } | null = null;
   /** Canvas size in CSS pixels. */
   private size = { w: 1, h: 1 };
-  /** Draw people and drones on the map (Graphics → Layers → Workers). */
-  showWorkers = true;
   /**
    * Overview framing. `pitch`: degrees the camera looks down; `yaw`: degrees turned off the front; `fov`: vertical lens angle.
    * `sky`: share of the screen height above the horizon. The horizon lands at that height when tan(pitch) / tan(fov / 2) = 1 - 2 * sky,
@@ -721,7 +719,7 @@ export class World3D {
     const fog = this.scene.fog as THREE.FogExp2;
     const density = fog.density;
     fog.density = 0; // haze is for looking across the city; from straight above it only greys the ground
-    const hide = [this.sky.mesh, this.clouds, this.noSignal, ...this.beams.values(), ...this.domes.values(), ...(this.showWorkers ? [] : [this.people.group, this.rings, ...this.drones, ...[...this.trucks.values()].map((tr) => tr.g)])];
+    const hide = [this.sky.mesh, this.clouds, this.noSignal, ...this.beams.values(), ...this.domes.values()];
     for (const o of hide) o.visible = false;
     this.render(c);
     for (const o of hide) o.visible = true;
