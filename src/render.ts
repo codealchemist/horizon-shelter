@@ -112,6 +112,7 @@ export class Renderer {
     };
     const changed = Math.abs(next.top - this.insets.top) > 2 || Math.abs(next.bottom - this.insets.bottom) > 2;
     this.insets = next;
+    if (changed) this.canvas.parentElement?.style.setProperty('--bar-inset', `${next.bottom}px`); // keeps the ticker above a wrapped bar
     if (changed && refit && !this.userMoved) this.fit();
   }
 

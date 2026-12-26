@@ -13,7 +13,7 @@ import {
 } from './sim';
 import { addPerson, buildingAtPlot, clock, flat, fmtClock, GameState, idleWorkers, lowBattery, materialCap, plotOf, snapshot, coverSectors } from './state';
 import { defaultTheme, defaultsDiff, mergeTheme, saveTheme, Theme } from './theme';
-import { esc, fmt, InfoCtx, r0 } from './ui/helpers';
+import { esc, fmt, InfoCtx, keyAttrs, keyCap, r0 } from './ui/helpers';
 import { goalChip, victoryHtml } from './ui/goal';
 import { energyHtml } from './ui/panels/energy';
 import { materialsHtml } from './ui/panels/materials';
@@ -32,6 +32,8 @@ type Modal = { kind: 'menu' } | { kind: 'info'; key: InfoKey } | { kind: 'report
 export type View = 'overview' | 'map';
 
 const areaAction = (a: Area) => `area:${a.sector}.${a.wing}`;
+/** The number key that opens the area at this position in the bottom bar; only the first nine have one. */
+const areaShortcut = (i: number) => (i < 9 ? String(i + 1) : undefined);
 /** A phone held upright: the game asks to be turned sideways and pauses. */
 const portraitPhone = matchMedia('(orientation: portrait) and (max-width: 600px) and (pointer: coarse)');
 /** Fields that take typed text; sliders, colour pickers and checkboxes keep focus after use but don't. */
@@ -188,10 +190,10 @@ export class UI {
     const fc = forecast(s);
     const risk = new Set([...(fc.revealed && !s.wave.impactEnded ? fc.riskSectors : []), ...activeEvents(s).flatMap((e) => DISASTER_DEFS[e].sectors)]);
     const cur = this.renderer.area;
-    const chips = AREAS.map((a) => {
+    const chips = AREAS.map((a, i) => {
       const on = cur !== null && areaKey(cur) === areaKey(a);
       const label = t(a.sector === 'perimeter' ? `area.perimeter.${a.wing}` : `area.${a.sector}`);
-      return `<button class="${on ? 'on' : ''} ${risk.has(a.sector) ? 'risk' : ''}" data-act="${areaAction(a)}">${risk.has(a.sector) ? '⚠ ' : ''}${label}</button>`;
+      return `<button class="${on ? 'on' : ''} ${risk.has(a.sector) ? 'risk' : ''}" data-act="${areaAction(a)}"${keyAttrs(areaShortcut(i))}>${risk.has(a.sector) ? '⚠ ' : ''}${label}${keyCap(areaShortcut(i))}</button>`;
     }).join('');
     return `<button data-act="view:overview" title="${t('view.overview')}">🌍</button><span class="sep"></span>${chips}`;
   }
@@ -203,6 +205,11 @@ export class UI {
   drawer(open: boolean) {
     if (!open) this.confirmUid = null;
     document.getElementById('app')!.classList.toggle('drawer-open', open);
+  }
+
+  /** Whether the open drawer covers the game. The class alone isn't enough: only small landscape screens have a drawer. */
+  private drawerCovers() {
+    return getComputedStyle(document.getElementById('drawer-scrim')!).display !== 'none';
   }
 
   /** The "turn your phone sideways" screen, shown by CSS on upright phones. */
@@ -333,9 +340,12 @@ export class UI {
       else if (this.gameStarted) this.openModal({ kind: 'menu' });
       return;
     }
-    // The building badges shortcut: only on the map of a running game, and never while typing or as part of a browser shortcut.
-    if (!this.gameStarted || this.paused || this.view !== 'map') return;
+    // Shortcuts: only in a running game, and never while typing or as part of a browser shortcut.
+    if (!this.gameStarted || this.paused) return;
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || isTextField(e.target as HTMLElement)) return;
+    const area = AREAS.find((_, i) => areaShortcut(i) === e.key);
+    if (area && !this.drawerCovers()) this.openArea(area);
+    if (this.view !== 'map') return; // the badges only show on the map
     if (e.key.toUpperCase() === BADGES_KEY) this.toggleBadges();
   }
 
