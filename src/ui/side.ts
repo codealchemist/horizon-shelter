@@ -11,7 +11,7 @@ import {
 } from '../state';
 import { isParked, signalsFor, trucksOf } from '../trucks';
 import { Theme } from '../theme';
-import { bLabel, chip, damageBar, domeRule, energyBar, esc, fmt, hrs, pStatus, r0, STATUS_COLOR, STATUS_ICON, steady, steadyPct } from './helpers';
+import { bLabel, chip, damageBar, domeRule, energyBar, esc, fmt, hrs, keyAttrs, keyCap, pStatus, r0, STATUS_COLOR, STATUS_ICON, steady, steadyPct } from './helpers';
 import { trendCharts } from './report';
 import type { Renderer } from '../render';
 type Selection = Renderer['selected'];
@@ -516,8 +516,8 @@ export const LAYER_KEYS: Partial<Record<LayerId, string>> = { badges: 'B' };
 /** Graphics settings for players: overview quality, layers, effect strength. */
 export function graphicsPanel(th: Theme): string {
   const toggle = (act: string, label: string, on: boolean, key?: string) =>
-    `<button class="switch" role="switch" aria-checked="${on}" data-act="${act}"${key ? ` aria-keyshortcuts="${key}" title="${t('shortcut').replace('{key}', key)}"` : ''}>`
-    + `<span>${label}${key ? ` <kbd aria-hidden="true">${key}</kbd>` : ''}</span><i></i></button>`;
+    `<button class="switch" role="switch" aria-checked="${on}" data-act="${act}"${keyAttrs(key)}>`
+    + `<span>${label}${keyCap(key)}</span><i></i></button>`;
   const layer = (k: LayerId, label: string) => toggle(`layer:${k}`, label, th.layers[k], LAYER_KEYS[k]);
   return `
     <h4>${t('view.section')}</h4>
