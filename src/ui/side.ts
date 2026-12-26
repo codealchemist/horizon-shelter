@@ -11,7 +11,7 @@ import {
 } from '../state';
 import { isParked, signalsFor, trucksOf } from '../trucks';
 import { Theme } from '../theme';
-import { bLabel, chip, damageBar, domeRule, energyBar, esc, fmt, hrs, pStatus, r0, STATUS_COLOR, STATUS_ICON, steady, steadyPct } from './helpers';
+import { bLabel, chip, crewActivity, damageBar, domeRule, energyBar, esc, fmt, hrs, pStatus, r0, STATUS_COLOR, STATUS_ICON, steady, steadyPct } from './helpers';
 import { trendCharts } from './report';
 import type { Renderer } from '../render';
 type Selection = Renderer['selected'];
@@ -55,14 +55,18 @@ export function personStatus(s: GameState, p: Person): string {
   else if (truck) status = `🚚 ${t(truck.hauling ? 'ps.truckCarried' : 'ps.truckComing')}`;
   else if (p.injured) status = `✚ ${t('ps.needsPickup')}`;
   else if (flat(p)) status = s.people.some((q) => q.rescue === p.id) ? `🪫 ${t('ps.flatHelp')}` : `🪫 ${t('ps.flat')}`;
-  else if (p.inside === 'work') status = `⛏ ${t('ps.working')} ${name(p.at)}`;
+  else if (p.inside === 'work') {
+    const activity = crewActivity(s, p) ?? 'working';
+    const icon = activity === 'repairing' ? '🔧' : activity === 'building' ? '🏗' : '⛏';
+    status = `${icon} ${t('ps.' + activity)} ${name(p.at)}`;
+  }
   else if (p.inside === 'shelter') status = `🛡 ${t('ps.sheltering')} ${name(p.at)}`;
   else if (p.inside === 'charge') status = `🔌 ${t('ps.charging')} ${name(p.at)} · ${Math.round(p.battery * 100)}%`;
   else if (p.parked && p.dest.kind === 'loiter') status = `⏸ ${t('ps.parked')} ${name(p.parked)}`;
   else {
     const to = name(p.dest.uid);
     switch (p.dest.kind) {
-      case 'job': status = `🚶 ${t('ps.toWork')} ${to}`; break;
+      case 'job': status = `🚶 ${t('ps.' + (crewActivity(s, p) ?? 'toWork'))} ${to}`; break;
       case 'shelter': status = p.dest.uid ? `🚶 ${t('ps.toShelter')} ${to}` : `⚠ ${t('ps.noShelter')}`; break;
       case 'repair': status = `🚶 ${t('ps.toService')} ${to}`; break;
       case 'pickup': status = `🚶 ${t('ps.toPickup')} #${p.pickup}`; break;

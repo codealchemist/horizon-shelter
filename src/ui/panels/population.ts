@@ -3,7 +3,7 @@ import { t } from '../../i18n';
 import { coverException, freeStations, needPickup, nextDroneIn, serviceCandidates, shelterCounts } from '../../people';
 import { batteryStock, flat, lowBattery, operational, padOf, Person } from '../../state';
 import {
-  chip, energyBar, filterRow, hrs, InfoCtx, insight, meter, mxFrame, PStatus, pStatus, ruleCards, sparkline, stackBar, STATUS_COLOR,
+  chip, crewActivity, energyBar, filterRow, hrs, InfoCtx, insight, meter, mxFrame, PStatus, pStatus, ruleCards, sparkline, stackBar, STATUS_COLOR,
   STATUS_ICON,
 } from '../helpers';
 
@@ -86,10 +86,11 @@ export function populationHtml(c: InfoCtx): string {
       .map(([id, fn]) => [id, label[id], ppl.filter(fn).length]), f)
       + (rows.length ? `<div class="plist">${rows.map((p) => {
         const st = pStatus(p);
+        const activity = st === 'working' || st === 'walking' ? crewActivity(s, p) : undefined;
         const reason = coverException(s, p);
         return `<div class="prow">
           <span class="pdot" style="background:${STATUS_COLOR[st]}" title="${t('pop.st.' + st)}">${STATUS_ICON[st]}</span>
-          <span class="pname"><span>#${p.id} · ${bName(p.job)}</span><small>${t('pop.st.' + st)}${reason ? ` · <span class="warn">${t(`cover.${reason}`)}</span>` : ''}${p.wear >= WEAR.safeH ? ` · <span class="warn">${t('pop.worn')}</span>` : ''}</small></span>
+          <span class="pname"><span>#${p.id} · ${bName(p.job)}</span><small>${t('pop.st.' + (activity ?? st))}${reason ? ` · <span class="warn">${t(`cover.${reason}`)}</span>` : ''}${p.wear >= WEAR.safeH ? ` · <span class="warn">${t('pop.worn')}</span>` : ''}</small></span>
           <span class="pfat">${energyBar(p)}<small>${t('pop.left').replace('{h}', `${(p.battery * BATTERY.capacityH).toFixed(1)} ${t('h')}`)}</small></span>
           <button class="chip" data-act="person:${p.id}" title="${t('ps.select')}">◎</button>
         </div>`;
