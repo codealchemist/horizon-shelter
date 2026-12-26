@@ -21,7 +21,7 @@ import { populationHtml } from './ui/panels/population';
 import { stabilityHtml } from './ui/panels/stability';
 import { waveHtml } from './ui/panels/wave';
 import { reportHtml } from './ui/report';
-import { buildPanel, camLabel, devLive, devPanel, graphicsPanel, LAYER_KEYS, LayerId, logPanel, pickupPanel, reportsPanel, researchPanel, signalNote } from './ui/side';
+import { BADGES_KEY, buildPanel, camLabel, devLive, devPanel, graphicsPanel, logPanel, pickupPanel, reportsPanel, researchPanel, signalNote } from './ui/side';
 
 type Tab = 'build' | 'research' | 'reports' | 'log' | 'graphics' | 'dev';
 /** The Dev tab exists only in the dev build (`npm run dev`). */
@@ -345,13 +345,12 @@ export class UI {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || isTextField(e.target as HTMLElement)) return;
     const area = AREAS.find((_, i) => areaShortcut(i) === e.key);
     if (area && !this.drawerCovers()) this.openArea(area);
-    if (this.view !== 'map') return; // layers only show on the map
-    const layer = (Object.keys(LAYER_KEYS) as LayerId[]).find((k) => LAYER_KEYS[k] === e.key.toUpperCase());
-    if (layer) this.toggleLayer(layer);
+    if (this.view !== 'map') return; // the badges only show on the map
+    if (e.key.toUpperCase() === BADGES_KEY) this.toggleBadges();
   }
 
-  private toggleLayer(k: LayerId) {
-    this.theme.layers[k] = !this.theme.layers[k];
+  private toggleBadges() {
+    this.theme.layers.badges = !this.theme.layers.badges;
     saveTheme(this.theme);
     this.graphicsDirty = true;
   }
@@ -518,7 +517,7 @@ export class UI {
       case 'instant': s.instantBuild = !s.instantBuild; break;
       case 'copy': navigator.clipboard?.writeText(JSON.stringify(snapshot(s), null, 2)); break;
       // graphics
-      case 'layer': this.toggleLayer(arg as LayerId); break;
+      case 'badges': this.toggleBadges(); break;
       case 'fx': this.renderer.previewFx = arg === 'combo' ? ['earthquake', 'flood'] : arg === 'stop' ? [] : [arg as DisasterId]; this.graphicsDirty = true; break;
       case 'theme-export': this.exportTheme(); break;
       case 'theme-import': (document.getElementById('theme-file') as HTMLInputElement).click(); break;
