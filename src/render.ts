@@ -61,7 +61,6 @@ export class Renderer {
   people: ReadonlyMap<number, { x: number; z: number }> = new Map();
 
   private fxLevel = 0; // smoothed 0..1
-  private centred = false; // on a point picked in a panel, even near an area's edge, until the player pans/zooms
   private userMoved = false; // auto-fit on resize until the player pans/zooms
   private pointers = new Map<number, { x: number; y: number }>();
   private drag: { x: number; y: number; moved: boolean; pinch?: number } | null = null;
@@ -133,7 +132,7 @@ export class Renderer {
   }
 
   fit() {
-    this.userMoved = this.centred = false;
+    this.userMoved = false;
     const v = this.viewBox();
     if (v.W < 2) return;
     this.cam.zoom = this.fitZoom();
@@ -141,15 +140,6 @@ export class Renderer {
     // centre the area inside the free view box, not the whole canvas
     this.cam.x = r.x + r.w / 2 - ((v.left + v.right) / 2 - v.W / 2) / this.cam.zoom;
     this.cam.y = r.y + r.h / 2 - ((v.top + v.bottom) / 2 - v.H / 2) / this.cam.zoom;
-  }
-
-  /** Put a map point in the middle of the view, close up. */
-  centerOn(x: number, y: number) {
-    const v = this.viewBox();
-    this.userMoved = this.centred = true;
-    this.cam.zoom = Math.min(3, this.fitZoom() * 2);
-    this.cam.x = x - ((v.left + v.right) / 2 - v.W / 2) / this.cam.zoom;
-    this.cam.y = y - ((v.top + v.bottom) / 2 - v.H / 2) / this.cam.zoom;
   }
 
   /** Show only one area of the map (null = the whole map). */
@@ -164,7 +154,7 @@ export class Renderer {
 
   /** Keep the camera inside the current area: no zooming out past it, no panning away from it. */
   clampCam() {
-    if (!this.area || this.centred) return;
+    if (!this.area) return;
     const v = this.viewBox();
     if (v.W < 2) return;
     const r = areaRect(this.area);
@@ -186,7 +176,6 @@ export class Renderer {
     const px = sx ?? r.width / 2;
     const py = sy ?? r.height / 2;
     this.userMoved = true;
-    this.centred = false;
     const before = this.toWorld(px, py);
     this.cam.zoom = Math.max(0.2, Math.min(3, this.cam.zoom * f));
     const after = this.toWorld(px, py);
@@ -235,7 +224,6 @@ export class Renderer {
       if (!this.drag.moved && Math.hypot(dx, dy) < (e.pointerType === 'touch' ? 12 : 6)) return;
       this.drag.moved = true;
       this.userMoved = true;
-      this.centred = false;
       this.cam.x -= dx / this.cam.zoom;
       this.cam.y -= dy / this.cam.zoom;
       this.drag.x = e.clientX; this.drag.y = e.clientY;
@@ -500,7 +488,9 @@ export class Renderer {
     const d = this.people.get(id);
     ctx.strokeStyle = '#4ee1c1'; ctx.lineWidth = 3;
     if (d) {
-      ctx.beginPath(); ctx.arc(d.x, d.z, 14 + pulse, 0, Math.PI * 2); ctx.stroke();
+      const scale = p.injured ? Math.max(1, 1 / this.cam.zoom) : 1;
+      ctx.lineWidth *= scale;
+      ctx.beginPath(); ctx.arc(d.x, d.z, (14 + pulse) * scale, 0, Math.PI * 2); ctx.stroke();
       return;
     }
     const b = p.at ? s.buildings.find((x) => x.uid === p.at) : undefined;
