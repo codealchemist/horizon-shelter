@@ -613,7 +613,14 @@ h4 .ic, .schip .ic, .hstat .ic, .legend .ic, .chip .ic { width: 1.05em; height: 
 .rr-bat small { width: 30px; text-align: right; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .rr-badges { display: flex; gap: 2px; font-size: 12px; }
 .rr-go { color: var(--muted); }
-.bc-orders, .bc-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.bc-repair > div { flex-wrap: nowrap; align-items: center; }
+.bc-repair > .bc-crew { justify-content: flex-start; column-gap: 6px; }
+.demolish-btn { background: #b32936; border-color: #ec5964; color: white; }
+.bcard > .demolish-btn, .bc-confirm { margin-top: 6px; }
+.bcard > .demolish-btn, .bc-confirm button { width: 46%; font-size: 14px; }
+.bc-confirm { padding: 8px 0 0; }
+.bc-confirm > b, .bc-confirm > span { padding: 0 10px; }
+.bc-orders { display: flex; flex-wrap: wrap; gap: 6px; }
 .bc-orders button { font-size: 13px; }
 button.toggled { border-color: var(--accent); background: rgba(78, 225, 193, 0.14); }
 
