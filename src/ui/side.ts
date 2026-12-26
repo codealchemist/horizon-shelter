@@ -509,19 +509,26 @@ export function devLive(s: GameState): string {
     <div class="row wrap">${chip('instant', t('instantBuild'), s.instantBuild)}${chip('collapse', t('forceCollapse'))}</div>`;
 }
 
+export type LayerId = keyof Theme['layers'];
+/** Keys that switch a layer in the map view (`UI.onKey`); its Graphics row shows the key. */
+export const LAYER_KEYS: Partial<Record<LayerId, string>> = { badges: 'B' };
+
 /** Graphics settings for players: overview quality, layers, effect strength. */
 export function graphicsPanel(th: Theme): string {
-  const toggle = (act: string, label: string, on: boolean) =>
-    `<button class="switch" role="switch" aria-checked="${on}" data-act="${act}"><span>${label}</span><i></i></button>`;
+  const toggle = (act: string, label: string, on: boolean, key?: string) =>
+    `<button class="switch" role="switch" aria-checked="${on}" data-act="${act}"${key ? ` aria-keyshortcuts="${key}" title="${t('shortcut').replace('{key}', key)}"` : ''}>`
+    + `<span>${label}${key ? ` <kbd aria-hidden="true">${key}</kbd>` : ''}</span><i></i></button>`;
+  const layer = (k: LayerId, label: string) => toggle(`layer:${k}`, label, th.layers[k], LAYER_KEYS[k]);
   return `
     <h4>${t('view.section')}</h4>
     ${toggle('quality', t('view.highQuality'), th.view.quality === 'high')}
     ${toggle('autooverview', t('view.auto'), th.view.autoOverview)}
     <h4>${t('layers')}</h4>
-    ${toggle('layer:grid', t('grid'), th.layers.grid)}
-    ${toggle('layer:labels', t('labels'), th.layers.labels)}
-    ${toggle('layer:workers', t('showWorkers'), th.layers.workers)}
-    ${toggle('layer:coverage', t('coverage'), th.layers.coverage)}
+    ${layer('grid', t('grid'))}
+    ${layer('labels', t('labels'))}
+    ${layer('workers', t('showWorkers'))}
+    ${layer('coverage', t('coverage'))}
+    ${layer('badges', t('buildingBadges'))}
     <label class="row between">${t('fxIntensity')} <input type="range" min="0" max="2" step="0.1" value="${th.fxIntensity}" data-theme="fx"></label>`;
 }
 

@@ -7,8 +7,11 @@ export interface BuildingStyle { color: string }
 
 export interface Theme {
   buildings: Record<BuildingType, BuildingStyle>;
-  /** What the map shows. `workers`: people and drones; the rest are the information canvas's layers. */
-  layers: { grid: boolean; labels: boolean; workers: boolean; coverage: boolean };
+  /**
+   * What the map shows. `workers`: people and drones; the rest are the information canvas's layers.
+   * `badges`: the counts at a building's bottom edge (its red warnings always show).
+   */
+  layers: { grid: boolean; labels: boolean; workers: boolean; coverage: boolean; badges: boolean };
   fxIntensity: number;
   /** 3D overview settings. */
   /**
@@ -40,7 +43,7 @@ function builtinTheme(): Theme {
   for (const b of BUILDING_TYPES) {
     buildings[b] = { color: DEFAULT_COLORS[b] };
   }
-  return { buildings, layers: { grid: true, labels: true, workers: true, coverage: true }, fxIntensity: 1,
+  return { buildings, layers: { grid: true, labels: true, workers: true, coverage: true, badges: true }, fxIntensity: 1,
     view: { autoOverview: true, quality: matchMedia?.('(max-width: 760px)').matches ? 'low' : 'high', tilt: 16, angle: -9, look: 0, zoom: 1, side: 0, forward: 0, height: 0 } };
 }
 

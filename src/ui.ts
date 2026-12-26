@@ -21,7 +21,7 @@ import { populationHtml } from './ui/panels/population';
 import { stabilityHtml } from './ui/panels/stability';
 import { waveHtml } from './ui/panels/wave';
 import { reportHtml } from './ui/report';
-import { buildPanel, camLabel, devLive, devPanel, graphicsPanel, logPanel, pickupPanel, reportsPanel, researchPanel, signalNote } from './ui/side';
+import { buildPanel, camLabel, devLive, devPanel, graphicsPanel, LAYER_KEYS, LayerId, logPanel, pickupPanel, reportsPanel, researchPanel, signalNote } from './ui/side';
 
 type Tab = 'build' | 'research' | 'reports' | 'log' | 'graphics' | 'dev';
 /** The Dev tab exists only in the dev build (`npm run dev`). */
@@ -34,6 +34,9 @@ export type View = 'overview' | 'map';
 const areaAction = (a: Area) => `area:${a.sector}.${a.wing}`;
 /** A phone held upright: the game asks to be turned sideways and pauses. */
 const portraitPhone = matchMedia('(orientation: portrait) and (max-width: 600px) and (pointer: coarse)');
+/** Fields that take typed text; sliders, colour pickers and checkboxes keep focus after use but don't. */
+const isTextField = (el: HTMLElement) => el.isContentEditable || el.tagName === 'TEXTAREA'
+  || (el.tagName === 'INPUT' && !['range', 'color', 'checkbox', 'file'].includes((el as HTMLInputElement).type));
 /** Phones (and small tablets) with a touch screen. */
 const isPhone = () => matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
 type OrientationLock = ScreenOrientation & { lock?: (o: string) => Promise<void> };
@@ -95,9 +98,7 @@ export class UI {
     panel.addEventListener('input', (e) => this.onThemeInput(e));
     panel.addEventListener('change', (e) => this.onThemeInput(e, true));
     this.els.modal.addEventListener('change', (e) => this.onModalFile(e));
-    window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { if (this.modal) this.closeModal(); else if (this.gameStarted) this.openModal({ kind: 'menu' }); }
-    });
+    window.addEventListener('keydown', (e) => this.onKey(e));
     // Map taps pick plots; robots are picked from a building's list (or the Robots panel).
     renderer.onTap = (plot) => {
       if (this.modal) return;
@@ -318,6 +319,23 @@ export class UI {
     this.closeModal();
   }
 
+  // ── Keyboard ──────────────────────────────────────────────────────────────
+
+  private onKey(e: KeyboardEvent) {
+    if (e.key === 'Escape') { if (this.modal) this.closeModal(); else if (this.gameStarted) this.openModal({ kind: 'menu' }); return; }
+    // Layer shortcuts: only on the map of a running game, and never while typing or as part of a browser shortcut.
+    if (!this.gameStarted || this.paused || this.view !== 'map') return;
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || isTextField(e.target as HTMLElement)) return;
+    const layer = (Object.keys(LAYER_KEYS) as LayerId[]).find((k) => LAYER_KEYS[k] === e.key.toUpperCase());
+    if (layer) this.toggleLayer(layer);
+  }
+
+  private toggleLayer(k: LayerId) {
+    this.theme.layers[k] = !this.theme.layers[k];
+    saveTheme(this.theme);
+    this.graphicsDirty = true;
+  }
+
   // ── Clicks ────────────────────────────────────────────────────────────────
 
   private onClick(e: MouseEvent) {
@@ -472,10 +490,7 @@ export class UI {
       case 'instant': s.instantBuild = !s.instantBuild; break;
       case 'copy': navigator.clipboard?.writeText(JSON.stringify(snapshot(s), null, 2)); break;
       // graphics
-      case 'layer': {
-        const k = arg as keyof Theme['layers'];
-        this.theme.layers[k] = !this.theme.layers[k]; saveTheme(this.theme); this.graphicsDirty = true; break;
-      }
+      case 'layer': this.toggleLayer(arg as LayerId); break;
       case 'fx': this.renderer.previewFx = arg === 'combo' ? ['earthquake', 'flood'] : arg === 'stop' ? [] : [arg as DisasterId]; this.graphicsDirty = true; break;
       case 'theme-export': this.exportTheme(); break;
       case 'theme-import': (document.getElementById('theme-file') as HTMLInputElement).click(); break;
