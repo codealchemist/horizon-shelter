@@ -103,12 +103,14 @@ function wearLine(p: Person): string {
 }
 
 /** What happens to a damaged robot nobody repairs, and when: a possible short circuit, then it patches itself up. */
-function waitLine(s: GameState, p: Person): string {
-  if (bootProgress(p) !== null) return '';
-  const patch = t('pick.patch').replace('{t}', fmt(Math.max(0, REPAIR.fieldFixSec - p.injuredFor)));
-  if (p.bleedChecked) return patch;
-  const left = fmt(Math.max(0, REPAIR.shortSec - p.shortFor));
-  return `<span class="warn">${t(isCarried(s, p) ? 'pick.shortPaused' : 'pick.short').replace('{c}', String(Math.round(REPAIR.shortChance * 100))).replace('{t}', left)}</span> · ${patch}`;
+function waitRows(s: GameState, p: Person): string {
+  if (!p.injured || p.inside === 'repair' || bootProgress(p) !== null) return '';
+  const chance = t('pick.short').replace('{c}', String(Math.round(REPAIR.shortChance * 100)));
+  const risk = p.bleedChecked
+    ? `<span>${t('pick.safe')}</span>`
+    : `<span class="warn">${chance}<span>${isCarried(s, p) ? '⏸ ' : ''}${fmt(REPAIR.shortSec - p.shortFor)}</span></span>`;
+  return `<span class="wait-rows small muted">${risk}
+    <span>${t('pick.patch')}<span>${fmt(REPAIR.fieldFixSec - p.injuredFor)}</span></span></span>`;
 }
 
 /** The two orders for a damaged robot: send the closest robot, or the closest idle one, with its distance and the job it leaves. */
@@ -133,7 +135,7 @@ export function pickupPanel(s: GameState, person: number | null): string {
     const reg = regionAt(p.x, p.y);
     return `<div class="pk-row ${p.id === person ? 'on' : ''}">
       <button class="pk-find" data-act="pfocus:${p.id}" title="${t('pick.find')}"><b>#${p.id}</b><span>${reg ? regionName(reg) : t('s.' + sectorAt(p.x, p.y))}</span><span>◎</span></button>
-      <div class="small muted">${waitLine(s, p)}</div>${acts}</div>`;
+      ${waitRows(s, p)}${acts}</div>`;
   };
   return `<div class="row between"><b>✚ ${t('pick.title')} (${need.length})</b><button class="x" data-act="pickclose">✕</button></div>
     ${noFacility(s)}
@@ -148,7 +150,7 @@ function queueList(s: GameState, b: Building): string {
   if (!queue.length) return '';
   return `<h4 class="bc-sec">⏱ ${t('pick.queue')} <span class="muted">${queue.length}</span></h4>
     <div class="rlist">${queue.map((p, i) => `<div class="rrow"><button class="rr-select rr-queue" data-act="person:${p.id}" title="${t('ps.select')}">
-      <span class="muted">${i + 1}.</span><b class="rr-id">#${p.id}</b><span class="small">${bootProgress(p) === null ? waitLine(s, p) : personStatus(s, p)}</span>
+      <span class="muted">${i + 1}.</span><b class="rr-id">#${p.id}</b>${waitRows(s, p) || `<span class="small">${personStatus(s, p)}</span>`}
     </button><button class="rr-release" data-act="pqueue:${p.id}" title="${t('pick.leave')}" aria-label="${t('pick.leave')}">✕</button></div>`).join('')}</div>`;
 }
 
@@ -179,6 +181,7 @@ export function personPanel(s: GameState, p: Person): string {
   const acts = (job ? shelterAction(s, job, p) : '') + spare + charge + untilFlat + service + queued + (job ? `<button class="danger-btn" data-act="prelease:${p.id}">${t('ps.leaveJob')}</button>` : '');
   const left = (1 - p.battery) * chargeHours(s, p);
   return `<div class="row between"><b>🤖 #${p.id}</b><button class="x" data-act="pdeselect">✕</button></div>
+    ${waitRows(s, p)}
     <h3>${personStatus(s, p)}</h3>
     <div class="stats">
       ${signalLeft(s, p) > 0 ? `<div class="bad">📵 ${t('ps.noSignal').replace('{n}', String(Math.ceil(signalLeft(s, p))))}</div>` : ''}
@@ -192,7 +195,6 @@ export function personPanel(s: GameState, p: Person): string {
       ${p.untilFlat ? `<div class="warn">⚡ ${t('ps.untilFlatOn')}</div>` : ''}
       ${p.service && !p.injured ? `<div>🔧 ${t('ps.serviceOrdered')}${p.inside === 'repair' ? ` · ${Math.round((p.heal / REPAIR.serviceSec) * 100)}%` : ''}</div>` : ''}
       ${p.injured ? `<div class="bad">✚ ${t('ps.injured')}</div>` : ''}
-      ${p.injured && p.inside !== 'repair' ? `<div class="small muted">${waitLine(s, p)}</div>` : ''}
       ${s.cover ? `<div>🛡 ${coverSummary(s)}</div>` : ''}
     </div>
     ${needPickup(s).includes(p) ? noFacility(s) + pickupButtons(s, p) : ''}
