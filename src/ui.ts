@@ -329,8 +329,8 @@ export class UI {
 
   private onKey(e: KeyboardEvent) {
     if (e.key === 'Escape') {
-      if (this.confirmUid !== null) this.confirmUid = null;
-      else if (this.modal) this.closeModal();
+      if (this.modal) this.closeModal();
+      else if (this.confirmUid !== null) this.confirmUid = null;
       else if (this.gameStarted) this.openModal({ kind: 'menu' });
       return;
     }
