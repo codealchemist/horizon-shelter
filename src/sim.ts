@@ -182,10 +182,14 @@ export function repair(s: GameState, b: Building, count = 1, selection?: number 
   return true;
 }
 
+export function demolitionRefund(s: GameState, b: Building) {
+  return Math.round(buildCost(s, b.type) * 0.3 * hpFrac(b) * b.progress);
+}
+
 export function demolish(s: GameState, b: Building) {
   if (b.type === 'main_shelter') return;
   b.cargo = [];
-  s.resources.materials += Math.round(buildCost(s, b.type) * 0.3 * hpFrac(b) * b.progress);
+  s.resources.materials += demolitionRefund(s, b);
   evacuate(s, b, null);
   s.buildings = s.buildings.filter((x) => x !== b);
 }

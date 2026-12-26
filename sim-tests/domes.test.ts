@@ -70,20 +70,16 @@ try {
     ok(`${lang}: stability rules show the new limit`, rules.includes('90% ') && !/\{(each|cap|top|n)\}/.test(rules));
   }
 
-  // The map's coverage layer: a badge with the cut on each covered building
+  // The map: a badge with the cut on each covered building
   const texts: string[] = [];
   const ctx = { measureText: () => ({ width: 10 }), fillText: (x: string) => texts.push(x), beginPath() {}, roundRect() {}, fill() {}, drawImage() {} };
   (globalThis as any).Image = class { complete = false; };
   (globalThis as any).window = { devicePixelRatio: 1 };
   (globalThis as any).document.getElementById = () => null;
   (globalThis as any).ResizeObserver = class { observe() {} };
-  const theme = defaultTheme();
-  const renderer = new Renderer({ getContext: () => ctx, getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 300 }), addEventListener() {} }, theme);
+  const renderer = new Renderer({ getContext: () => ctx, getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 300 }), addEventListener() {} }, defaultTheme());
   renderer.drawBadges(s);
-  ok(`coverage layer shows 90% (${texts.join(' ')})`, texts.includes('90%'));
-  texts.length = 0; theme.layers.coverage = false;
-  renderer.drawBadges(s);
-  ok('no protection badges with the coverage layer off', !texts.some((x) => x.endsWith('%')));
+  ok(`a covered building's badge shows 90% (${texts.join(' ')})`, texts.includes('90%'));
 } finally {
   await server.close();
 }

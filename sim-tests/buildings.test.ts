@@ -9,6 +9,7 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
 // 1. Generator and defense run without people; crews leave after construction
 {
   const s = fresh();
+  s.defects = { periodEnd: 1e9, queue: [] }; // a random defect would stop the dome or the generator
   const g = sim.build(s, 'generator', 'north_ridge', 0)!; const d = sim.build(s, 'defense', 'center', 0)!;
   sim.advanceClock(s, 60, true);
   const gen = sim.energy(s).sources.find((x: any) => x.label === g.uid)?.value ?? 0;

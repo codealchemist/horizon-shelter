@@ -146,7 +146,6 @@ function frame(now: number) {
   if (world) {
     if (onMap) renderer.clampCam(); // the 3D map follows the map camera: settle it first
     world.highlight = onMap ? renderer.area : null;
-    world.showWorkers = theme.layers.workers;
     world.setMapView(onMap ? renderer.cam : null);
     world.draw(state, dt, animationTime);
   }

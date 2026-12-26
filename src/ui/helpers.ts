@@ -26,6 +26,9 @@ export const energyBar = (p: Person) => {
   const cls = flat(p) || lowBattery(p) ? 'bad' : e < 0.5 ? 'warn' : 'good';
   return `<span class="ebar ${cls}" title="${t('energyLvl')} ${Math.round(e * 100)}%"><i style="width:${(e * 100).toFixed(0)}%"></i></span>`;
 };
+/** Attributes that announce a button's keyboard shortcut, and the key cap that shows it (hidden on touch screens). */
+export const keyAttrs = (key?: string) => (key ? ` aria-keyshortcuts="${key}" title="${t('shortcut').replace('{key}', key)}"` : '');
+export const keyCap = (key?: string) => (key ? ` <kbd aria-hidden="true">${key}</kbd>` : '');
 
 // ── Shared modal building blocks ────────────────────────────────────────────
 
