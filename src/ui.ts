@@ -170,13 +170,12 @@ export class UI {
     return areas.reduce((best, a) => (off(a) < off(best) ? a : best));
   }
 
-  /** Centre the map on a robot, ringed, leaving the pickup list open. */
+  /** Show the robot’s area and ring the robot, leaving the pickup list open. */
   private focusRobot(id: number) {
     const p = this.getState().people.find((q) => q.id === id);
     if (!p) return;
     this.openArea(this.areaAt(p.x, p.y));
     this.renderer.selectedPerson = id;
-    requestAnimationFrame(() => this.renderer.centerOn(p.x, p.y)); // after openArea's own framing
     this.drawer(false);
   }
 
