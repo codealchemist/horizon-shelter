@@ -73,9 +73,9 @@ header {
 .switch[aria-checked="true"] i { background: var(--accent); }
 .switch[aria-checked="true"] i::before { background: #0b1a17; transform: translateX(16px); }
 /* A setting's keyboard shortcut, as a key cap after its name; hidden on touch screens */
-.switch kbd { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px;
+:is(.switch, #forecast) kbd { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px;
   background: var(--panel2); color: var(--muted); font: inherit; font-size: 11px; line-height: 16px; text-align: center; }
-@media (hover: none) and (pointer: coarse) { .switch kbd { display: none; } }
+@media (hover: none) and (pointer: coarse) { :is(.switch, #forecast) kbd { display: none; } }
 
 /* ── Main layout ────────────────────────────── */
 main { flex: 1; display: flex; min-height: 0; }
@@ -91,8 +91,6 @@ aside { width: 360px; display: flex; flex-direction: column; background: var(--p
 #panel { padding: 10px 14px 20px; overflow-y: auto; flex: 1; }
 
 .card { background: rgba(23, 27, 34, 0.9); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; backdrop-filter: blur(4px); }
-#forecast { position: absolute; top: 10px; left: 10px; min-width: 220px; max-width: 320px; font-size: 14px; pointer-events: none; }
-#forecast .title { font-weight: 700; margin-bottom: 4px; display: flex; justify-content: space-between; gap: 10px; }
 #forecast .lvl { font-weight: 400; color: var(--muted); font-size: 12px; }
 #forecast .danger { color: var(--bad); font-weight: 700; font-size: 16px; }
 #forecast .alert { color: #fff; background: var(--impact); border-radius: 6px; padding: 2px 8px; font-weight: 700; display: inline-block; animation: blink 0.8s infinite alternate; }
@@ -139,7 +137,6 @@ label { font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
   header { font-size: 13px; padding: 6px 8px 12px; }
   #hud { gap: 4px 10px; }
   .res { gap: 4px 10px; }
-  #forecast { font-size: 12px; min-width: 0; max-width: 60%; padding: 6px 8px; }
   #banner { top: auto; bottom: 60px; font-size: 12px; flex-wrap: wrap; justify-content: center; width: 90%; }
   #ticker { display: none; }
 }
@@ -567,10 +564,6 @@ h4 .ic, .schip .ic, .hstat .ic, .legend .ic, .chip .ic { width: 1.05em; height: 
   #pip-slot.on { display: none; }
   .tab { padding: 8px 6px; font-size: 13px; }
 
-  /* Forecast: a compact card; tap it for the details. */
-  #forecast { pointer-events: auto; cursor: pointer; font-size: 12px; min-width: 0; max-width: 46%; padding: 5px 9px; top: 6px; left: 6px; }
-  #forecast:not(.open) .muted, #forecast:not(.open) .small { display: none; }
-  #forecast .danger { font-size: 13px; }
 
   #viewbar { top: 6px; right: 6px; bottom: auto; }
   #viewbar button { padding: 4px 9px; font-size: 12px; }
@@ -634,7 +627,6 @@ button.toggled { border-color: var(--accent); background: rgba(78, 225, 193, 0.1
 .land-chip { border-color: #ffd36b !important; color: #ffd36b; }
 
 /* The climb to the win: goal card and victory screen */
-.goal { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); }
 .goal-step { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
 .goal-step b { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .dash-title h2.good { color: var(--good); }
@@ -680,4 +672,27 @@ button.toggled { border-color: var(--accent); background: rgba(78, 225, 193, 0.1
   #signal-note { bottom: 36px; font-size: 12px; }
   .map-wrap.view-map #signal-note { display: block; bottom: 44px; max-width: calc(100% - 20px); }
   #banner:not([hidden]) ~ #signal-note { bottom: 96px; }
+}
+
+#forecast { position: absolute; top: 10px; left: 10px; width: 320px; padding: 5px 9px; font-size: 13px; pointer-events: none; }
+#forecast button { pointer-events: auto; }
+#forecast > button { display: flex; align-items: center; gap: 5px; width: 100%; height: 30px; white-space: nowrap;
+  font-size: inherit; font-weight: 700; padding: 0; background: transparent; border: none; }
+#forecast > button:hover { background: var(--panel2); }
+#forecast > button > :last-child { margin-left: auto; }
+#forecast button .danger { overflow: hidden; text-overflow: ellipsis; font-size: inherit; margin-left: auto; }
+#forecast button .danger + b { margin-left: 0; }
+#forecast > div:not(:empty) { padding: 3px 0 6px; }
+.goal { display: flex; flex-direction: column; gap: 4px; }
+@media (min-width: 861px) and (min-height: 501px) {
+  #banner { left: 340px; right: 10px; top: 64px; transform: none; flex-wrap: wrap; width: fit-content; }
+}
+@media (max-width: 860px), (max-height: 500px) {
+  #forecast { --closed-height: 58px; top: 6px; left: 6px; padding: 2px 6px; font-size: 12px; max-width: calc(100% - 12px);
+    max-height: calc(100% - 54px); overflow-y: auto; pointer-events: auto; }
+  #forecast > button { height: 26px; }
+  #forecast > div:not(:empty) { padding: 0 0 2px; }
+  #forecast .danger { font-size: 13px; }
+  .goal { gap: 2px; }
+  .goal-step, .goal .small { font-size: 11px; }
 }

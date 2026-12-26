@@ -8,13 +8,13 @@ import { regionRect } from './regions';
 import { shareReport } from './report';
 import { AUTOSAVE, deleteSlot, exportGame, importGame, loadSlot, saveSlot, slotInfo, SLOTS } from './save';
 import {
-  activeEvents, build, claimLand, collapse, demolish, energy, forecast, regroup, repair, setCover, skipPhase, startResearch, startWave, triggerManual,
+  activeEvents, build, claimLand, collapse, demolish, energy, forecast, goalProgress, regroup, repair, setCover, skipPhase, startResearch, startWave, triggerManual,
   warningLevel,
 } from './sim';
 import { addPerson, buildingAtPlot, clock, flat, fmtClock, GameState, idleWorkers, lowBattery, materialCap, plotOf, snapshot, coverSectors } from './state';
 import { defaultTheme, defaultsDiff, mergeTheme, saveTheme, Theme } from './theme';
 import { esc, fmt, InfoCtx, r0 } from './ui/helpers';
-import { goalChip, victoryHtml } from './ui/goal';
+import { goalCard, goalSummary, victoryHtml } from './ui/goal';
 import { energyHtml } from './ui/panels/energy';
 import { materialsHtml } from './ui/panels/materials';
 import { populationHtml } from './ui/panels/population';
@@ -32,6 +32,19 @@ type Modal = { kind: 'menu' } | { kind: 'info'; key: InfoKey } | { kind: 'report
 export type View = 'overview' | 'map';
 
 const areaAction = (a: Area) => `area:${a.sector}.${a.wing}`;
+const compactCard = matchMedia('(max-width: 860px), (max-height: 500px)');
+type Section = 'forecast' | 'goals';
+const preferenceKey = 'hs.forecastSections';
+
+export function readSections() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(preferenceKey) ?? '{}');
+    return { forecast: saved.forecast !== false, goals: saved.goals !== false };
+  } catch {
+    return { forecast: true, goals: true };
+  }
+}
+
 /** A phone held upright: the game asks to be turned sideways and pauses. */
 const portraitPhone = matchMedia('(orientation: portrait) and (max-width: 600px) and (pointer: coarse)');
 /** Fields that take typed text; sliders, colour pickers and checkboxes keep focus after use but don't. */
@@ -76,6 +89,8 @@ export class UI {
   offer: string | null = null;
   /** The Build tab lists the damaged robots that need pickup (opened from the header's alert). */
   pickups = false;
+  private sections = readSections();
+  private compactSection: Section | null = null;
   private last: Record<string, string> = {};
   private els: Record<string, HTMLElement> = {};
 
@@ -89,6 +104,15 @@ export class UI {
   ) {
     for (const id of ['hud', 'phasebar', 'forecast', 'banner', 'ticker', 'signal-note', 'tabs', 'panel', 'modal', 'viewbar', 'view-hint', 'pip-btn']) {
       this.els[id] = document.getElementById(id)!;
+    }
+    compactCard.addEventListener('change', () => { this.compactSection = null; });
+    for (const name of ['forecast', 'goals'] as const) {
+      const button = document.createElement('button');
+      button.dataset.act = 'section:' + name;
+      const details = document.createElement('div');
+      this.els.forecast.append(button, details);
+      this.els[name + '-header'] = button;
+      this.els[name + '-details'] = details;
     }
     document.addEventListener('click', (e) => this.onClick(e));
     // Don't swap DOM under a pressed pointer, or the click is lost.
@@ -313,6 +337,7 @@ export class UI {
   private loadState(st: GameState) {
     this.gameStarted = true;
     this.flash = '';
+    this.compactSection = null;
     this.onLoadState(st);
     goLandscape();
     this.renderer.selected = null;
@@ -323,10 +348,13 @@ export class UI {
 
   private onKey(e: KeyboardEvent) {
     if (e.key === 'Escape') { if (this.modal) this.closeModal(); else if (this.gameStarted) this.openModal({ kind: 'menu' }); return; }
-    // Layer shortcuts: only on the map of a running game, and never while typing or as part of a browser shortcut.
-    if (!this.gameStarted || this.paused || this.view !== 'map') return;
+    if (!this.gameStarted || this.paused) return;
+    if (matchMedia('(orientation: landscape) and (max-height: 500px)').matches && document.querySelector('#app.drawer-open')) return;
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || isTextField(e.target as HTMLElement)) return;
-    const layer = (Object.keys(LAYER_KEYS) as LayerId[]).find((k) => LAYER_KEYS[k] === e.key.toUpperCase());
+    const key = e.key.toUpperCase();
+    if (key === 'F' || key === 'G') return this.toggleSection(key === 'F' ? 'forecast' : 'goals');
+    if (this.view !== 'map') return;
+    const layer = (Object.keys(LAYER_KEYS) as LayerId[]).find((k) => LAYER_KEYS[k] === key);
     if (layer) this.toggleLayer(layer);
   }
 
@@ -351,6 +379,7 @@ export class UI {
         const bots = (document.getElementById('menu-bots') as HTMLInputElement | null)?.checked ?? true;
         this.gameStarted = true;
         this.flash = '';
+        this.compactSection = null;
         this.onNewGame(+arg, bots);
         goLandscape();
         this.closeModal();
@@ -365,7 +394,7 @@ export class UI {
       case 'close': this.closeModal(); break;
       case 'landscape': goLandscape(); break;
       case 'drawer': this.drawer(arg === 'close' ? false : !document.getElementById('app')!.classList.contains('drawer-open')); break;
-      case 'forecast': this.els.forecast.classList.toggle('open'); break;
+      case 'section': this.toggleSection(arg as Section); break;
       case 'lang': setLang(arg as Lang); this.last = {}; this.graphicsDirty = true; this.renderRotate(); this.renderModal(); break;
       case 'info': this.openModal({ kind: 'info', key: arg as InfoKey }); break;
       case 'report': this.openModal({ kind: 'report', id: +arg }); break;
@@ -399,7 +428,7 @@ export class UI {
       // offered land is not drawn: show where it is on the overview's minimap, where its box glows
       case 'landlook': if (s.frontier.some((r) => r.id === arg)) { this.offer = arg; this.setView('overview'); this.drawer(false); } break;
       // the climb: its card in the Build tab, or the victory screen once won
-      case 'goal': if (s.victory) this.openModal({ kind: 'victory' }); else this.openOffer(null); break;
+      case 'goal': if (s.victory) this.openModal({ kind: 'victory' }); break;
       case 'home': this.onHome(); break;
       case 'land': this.openOffer(arg || s.frontier[0]?.id || ''); break;
       case 'reinforce': this.reinforced = !this.reinforced; break;
@@ -671,31 +700,58 @@ export class UI {
       <button class="hblock ${stabCls}" data-act="info:stability" title="${t('stability')}">🛡 <b>${r0(s.resources.stability)}%</b></button>
       ${waiting ? `<button class="hblock pick-alert" data-act="pickups">✚ ${waiting === 1 ? t('pick.alert1') : t('pick.alert').replace('{n}', String(waiting))}</button>` : ''}
       ${s.claims > 0 ? `<button class="hblock land-chip" data-act="land:" title="${t('land.claimTitle')}">🧭 <b>${s.claims}</b> ${t(s.claims === 1 ? 'land.chip1' : 'land.chip')}</button>` : ''}
-      ${goalChip(s)}
       <button class="cover-btn ${s.cover ? 'on' : activeEvents(s).length ? 'urgent' : ''}" data-act="cover" title="${t('coverAreas')}: ${[...coverSectors(s)].map((x) => t('s.' + x)).join(', ')}">${s.cover ? `⛏ ${t('backToWorkBtn')}` : `🛡 ${t('takeCover')}`}</button>`);
     const segs = PHASES.map((p) => `<div class="seg ph-${p.id}" style="flex:${p.end - p.start}"></div>`).join('');
     this.set('phasebar', `${segs}<div class="cursor" style="left:${(frac * 100).toFixed(2)}%"></div>`);
   }
 
+  private toggleSection(name: Section) {
+    if (compactCard.matches) {
+      this.compactSection = this.compactSection === name ? null : name;
+    } else {
+      this.sections[name] = !this.sections[name];
+      try { localStorage.setItem(preferenceKey, JSON.stringify(this.sections)); } catch { /* storage disabled */ }
+    }
+  }
+
+  private sectionOpen(name: Section) {
+    return compactCard.matches ? this.compactSection === name : this.sections[name];
+  }
+
+  private renderSection(name: Section, key: string, summary: string, details: string) {
+    const open = this.sectionOpen(name);
+    const header = this.els[name + '-header'];
+    header.setAttribute('aria-expanded', String(open));
+    header.setAttribute('aria-keyshortcuts', key);
+    header.title = t('shortcut').replace('{key}', key);
+    this.set(name + '-header', `<span aria-hidden="true">${open ? '▾' : '▸'}</span>${t(name)}<kbd>${key}</kbd>${summary}`);
+    this.set(name + '-details', open ? details : '');
+  }
+
   private renderForecast(s: GameState) {
     const fc = forecast(s);
     const lvl = warningLevel(s);
+    const names = s.wave.events.map((e) => t('d.' + e)).join(' + ');
+    let summary = `<b>${t('forecast.in')} ${fmt(fc.secondsToImpact)}</b>`;
     let body: string;
     if (s.wave.impactTriggered && !s.wave.impactEnded) {
-      body = `<div class="alert">${t('forecast.now')}</div><div>${s.wave.events.map((e) => t('d.' + e)).join(' + ')}</div>`;
+      summary = `<span class="alert">${t('forecast.now')}</span>`;
+      body = `<div>${names}</div>`;
     } else if (s.wave.impactEnded) {
-      body = `<div class="muted">${t('phase.recovery')} · ${t('nextWave')} ${fmt(s.wave.durationSec - s.wave.elapsedSec)}</div>`;
+      summary = `<b>${t('nextWave')} ${fmt(s.wave.durationSec - s.wave.elapsedSec)}</b>`;
+      body = t('phase.recovery');
     } else if (fc.revealed) {
-      body = `<div class="danger">${s.wave.events.map((e) => t('d.' + e)).join(' + ')}</div>
-        <div>${t('forecast.in')} <b>${fmt(fc.secondsToImpact)}</b></div>
+      if (!this.sectionOpen('forecast')) summary = `<span class="danger">${names}</span><b>${fmt(fc.secondsToImpact)}</b>`;
+      body = `<div class="danger">${names}</div>
         ${fc.riskSectors.length ? `<div class="muted">${t('forecast.riskSectors')}: ${fc.riskSectors.map((x) => t('s.' + x)).join(', ')}</div>` : ''}`;
     } else {
-      body = `<div class="muted">${lvl === 0 ? t('forecast.unknown') : t('forecast.pending')}</div>
-        <div>${t('forecast.in')} <b>${fmt(fc.secondsToImpact)}</b></div>`;
+      body = `<div class="muted">${lvl === 0 ? t('forecast.unknown') : t('forecast.pending')}</div>`;
     }
     const shelterLine = `<div class="small muted">🛏 ${t(s.people.length === 1 ? 'cover.placesForRobot' : 'cover.placesForRobots').replace('{places}', String(shelterCounts(s).places)).replace('{robots}', String(s.people.length))}</div>`;
-    this.els.forecast.dataset.act = 'forecast';
-    this.set('forecast', `<div class="title">${t('forecast')} <span class="lvl">${t('warningLevel')} ${lvl}${s.forcedWarning !== null ? '*' : ''}</span></div>${body}${shelterLine}`);
+    const level = `<div class="lvl">${t('warningLevel')} ${lvl}${s.forcedWarning !== null ? '*' : ''}</div>`;
+    this.renderSection('forecast', 'F', summary, level + body + shelterLine);
+    const progress = goalProgress(s);
+    this.renderSection('goals', 'G', goalSummary(s, progress), goalCard(s, progress));
   }
 
   private renderBanner(s: GameState) {

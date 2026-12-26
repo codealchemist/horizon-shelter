@@ -5,8 +5,9 @@ import { createServer } from 'vite';
 const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
 const setItem = localStorage.setItem;
 try {
-  (globalThis as any).matchMedia = () => ({ matches: false });
-  const { UI } = await server.ssrLoadModule('/src/ui.ts');
+  const compact = { matches: false };
+  (globalThis as any).matchMedia = (query: string) => query.includes('860px') ? compact : { matches: false };
+  const { UI, readSections } = await server.ssrLoadModule('/src/ui.ts');
   const { graphicsPanel } = await server.ssrLoadModule('/src/ui/side.ts');
   const { defaultTheme, mergeTheme } = await server.ssrLoadModule('/src/theme.ts');
 
@@ -65,6 +66,35 @@ try {
     ['with Ctrl', { ctrlKey: true }], ['with Cmd', { metaKey: true }], ['with Alt', { altKey: true }], ['held down', { repeat: true }], ['as another key', { key: 'n' }],
   ];
   for (const [when, key, on] of ignored) ok(`B does nothing ${when}`, !flips(key, on) && saved === null);
+  ui.sections = readSections();
+  ok('Both sections start open', ui.sections.forecast && ui.sections.goals);
+  const press = (key: string) => ui.onKey({ key, target: body });
+  for (const [when, event, state] of ignored) {
+    if (state?.view) continue;
+    const before = { modal: ui.modal, gameStarted: ui.gameStarted };
+    Object.assign(ui, state).onKey({ key: 'g', target: body, ...event });
+    ok(`G does nothing ${when}`, ui.sections.goals);
+    Object.assign(ui, before);
+  }
+  ui.view = 'overview';
+  press('f');
+  ok('F closes only Forecast in overview', !ui.sections.forecast && ui.sections.goals);
+  ui.view = 'map';
+  press('G');
+  const desktop = saved;
+  const getItem = localStorage.getItem;
+  localStorage.getItem = () => JSON.stringify(desktop);
+  const restored = readSections();
+  localStorage.getItem = getItem;
+  ok('G works on map and both choices persist', !restored.forecast && !restored.goals);
+  compact.matches = true;
+  click('section:forecast');
+  ok('Compact Forecast opens', ui.compactSection === 'forecast');
+  press('g');
+  ok('Compact Goals replaces Forecast', ui.compactSection === 'goals');
+  click('section:goals');
+  ok('Compact choices never overwrite desktop', ui.compactSection === null && saved === desktop);
+  compact.matches = false;
   ok('Only the badges row shows a shortcut', [...graphicsPanel(theme).matchAll(/<kbd[^>]*>([^<]*)<\/kbd>/g)].map((m) => m[1]).join() === 'B');
 
   const old = JSON.parse(JSON.stringify(theme));

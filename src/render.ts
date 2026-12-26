@@ -90,7 +90,7 @@ export class Renderer {
   /** Canvas size in CSS px, cached on resize so drawing never forces a layout. */
   private size = { w: 0, h: 0 };
   /** Space covered by overlays (forecast card on top, area bar below), in CSS px. */
-  private insets = { top: 0, bottom: 0 };
+  private insets = { left: 0, top: 0, bottom: 0 };
 
   /**
    * Measure the overlays the area card must avoid. Called on resize and by the UI after it
@@ -105,13 +105,17 @@ export class Renderer {
       const r = el?.getBoundingClientRect();
       return r && r.height > 0 ? r : null;
     };
+    // clampCam also uses these insets every frame. Keep them stable after manual camera movement.
+    if (refit && this.userMoved) return;
     const fc = below('forecast');
+    const closed = fc && parseFloat(getComputedStyle(document.getElementById('forecast')!).getPropertyValue('--closed-height'));
     const bar = below('viewbar');
     const next = {
-      top: fc ? Math.max(14, fc.bottom - c.top + 10) : 14,
+      left: fc && !closed ? fc.right - c.left + 10 : 0,
+      top: fc ? Math.max(14, (closed ? fc.top + closed : fc.bottom) - c.top + 10) : 14,
       bottom: bar && bar.top > c.top + c.height / 2 ? Math.max(14, c.bottom - bar.top + 10) : 14,
     };
-    const changed = Math.abs(next.top - this.insets.top) > 2 || Math.abs(next.bottom - this.insets.bottom) > 2;
+    const changed = next.left !== this.insets.left || Math.abs(next.top - this.insets.top) > 2 || Math.abs(next.bottom - this.insets.bottom) > 2;
     this.insets = next;
     if (changed && refit && !this.userMoved) this.fit();
   }
@@ -119,16 +123,22 @@ export class Renderer {
   /** Screen space (CSS px) the area card may use: the canvas minus the forecast card and area bar. */
   private viewBox() {
     const { w, h } = this.size;
-    const ins = this.area ? { top: this.insets.top, bottom: this.insets.bottom, left: 14, right: 14 } : { top: 0, bottom: 0, left: 0, right: 0 };
-    return { W: w, H: h, left: ins.left, top: ins.top, right: w - ins.right, bottom: h - ins.bottom };
+    if (!this.area) return { W: w, H: h, left: 0, top: 0, right: w, bottom: h };
+    const { left, top, bottom } = this.insets;
+    const box = (x: number, y: number) => ({ W: w, H: h, left: x, top: y, right: w - 14, bottom: h - bottom });
+    const below = box(14, top);
+    const beside = box(left, 14);
+    const r = areaRect(this.area);
+    const scale = (v: typeof below) => Math.min((v.right - v.left) / r.w, (v.bottom - v.top) / r.h);
+    return left && scale(beside) > scale(below) ? beside : below;
   }
 
   /** Zoom that fits the current area (or the whole world) in the canvas. */
   private fitZoom() {
     const v = this.viewBox();
-    if (!this.area) return Math.min(v.W / this.bounds.w, v.H / this.bounds.h) * 0.96;
+    if (!this.area) return Math.max(0.01, Math.min(v.W / this.bounds.w, v.H / this.bounds.h) * 0.96);
     const r = areaRect(this.area);
-    return Math.min(3, Math.min((v.right - v.left) / r.w, (v.bottom - v.top) / r.h));
+    return Math.max(0.01, Math.min(3, (v.right - v.left) / r.w, (v.bottom - v.top) / r.h));
   }
 
   fit() {

@@ -3,7 +3,7 @@ import { t } from '../i18n';
 import { bootProgress, helperOf, isCarried, needPickup, pickupHelpers, repairQueue, truckFor, cancelAction, restartPaused, canShelterHere, canCancelCharge, canSetUntilFlat, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, hasSpare, insideAt, neededCargo, nextDroneIn, repairCandidates, repairStations, shelterCounts, signalLeft, workerCap, workingCounts } from '../people';
 import { eventNames } from '../report';
 import { canBuild, canBuildInZone, energy, needsReinforced, regionName, repairCost, RESEARCH_BONUS_MAX, researchBonus, researchSpeed, techAvailable, underStrike } from '../sim';
-import { goalCard, mountainRule } from './goal';
+import { mountainRule } from './goal';
 import { landPanel, tagLines } from './land';
 import {
   batteryStock, Building, buildingAtPlot, flat, GameState, hasTech, lacksCrew, idleWorkers, isBuilt, lowBattery,
@@ -215,7 +215,7 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
   if (picked) return personPanel(s, picked);
   if (!sel) {
     const en = energy(s);
-    return `${land.offer ? '' : goalCard(s)}${land.offer || s.claims > 0 ? landPanel(s, land.offer) : ''}<p class="muted">${t('selectPlot')}</p>
+    return `${land.offer || s.claims > 0 ? landPanel(s, land.offer) : ''}<p class="muted">${t('selectPlot')}</p>
       <div class="stats">
         <div>${t('energy')}: ${r0(en.generated)} / ${r0(en.consumed)} ${en.ratio < 1 ? `<span class="bad">· ${t('powerLow')} (${Math.round(en.ratio * 100)}%)</span>` : ''}</div>
         <div>${t('population')}: ${s.people.length} (${idleWorkers(s)} ${t('idleWorkers')})</div>
@@ -225,7 +225,7 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
         <div>${t('maxWave')}: ${s.metrics.maxWave} · ${t('collapses')}: ${s.metrics.collapses} · ${t('mitigated')}: ${r0(s.metrics.damageMitigated)}</div>
       </div>
       <p class="muted small">${t('fatigueHint')}</p>
-      ${land.offer ? goalCard(s) : ''}${!land.offer && s.claims === 0 && s.frontier.length ? landPanel(s, null) : ''}`;
+      ${!land.offer && s.claims === 0 && s.frontier.length ? landPanel(s, null) : ''}`;
   }
   const b = buildingAtPlot(s, sel.sector, sel.slot);
   const head = `<div class="row between"><b>${plotTitle(s, sel)}</b><button class="x" data-act="deselect">✕</button></div>`;
