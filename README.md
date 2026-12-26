@@ -91,11 +91,11 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/sw.js` | Service worker template (offline play of the installed game); the build fills in its version and file list |
 | `src/minimap.ts` | The overview's minimap: all the land at low resolution (starting land by sector, claimed regions with features and buildings, offered regions dashed); taps fly the overview to an area or show an offered region's card |
 | `src/poster.ts` | Dev build only: the share images (link preview with the title, install screenshot) from the overview |
-| `src/ui.ts` | `UI` class: HUD, forecast, view bar, menu (saves), modal state, click dispatch (`data-act` switch), keyboard shortcuts, theme editing |
+| `src/ui.ts` | `UI` class: HUD, Forecast (F) and Goals (G) card in both views, view bar, menu (saves), modal state, click dispatch (`data-act` switch), keyboard shortcuts, theme editing |
 | `src/ui/helpers.ts` | Shared HTML helpers (`mxFrame`, `stackBar`, `meter`, `sparkline`, `miniBars`, `chip`, `tabsRow`, `filterRow`, `insight`, `ruleCards`, `trendDelta`, `pStatus`…) and the `InfoCtx` panels receive |
 | `src/ui/panels/*.ts` | One info panel per file: `materials`, `energy`, `stability`, `wave`, `population` |
 | `src/ui/land.ts` | Offered regions with their features, plot traits and claim buttons; plot trait lines for the plot panel |
-| `src/ui/goal.ts` | The climb to the win: HUD chip, goal card in the Build tab, mountain ground rule, victory screen (placeholder scene, then the final report) |
+| `src/ui/goal.ts` | The climb to the win: Goals summary and details in the Forecast card, mountain ground rule, victory screen (placeholder scene, then the final report) |
 | `src/ui/report.ts` | Event report modal, casualties, history list and trend charts |
 | `src/ui/side.ts` | Side panels: Build (plot panel with plot traits and the reinforced toggle; building panel listing every robot tied to it, spares and charging, factory progress, a depot's trucks; robot panel with battery and wear; the list of damaged robots that need pickup), Research, Reports, Log, Graphics, and Dev (dev build only: sandbox controls, camera, effect previews, assets, save defaults) |
 | `src/i18n.ts` | English + Spanish strings |

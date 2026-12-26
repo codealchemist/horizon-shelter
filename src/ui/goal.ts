@@ -1,4 +1,4 @@
-// The climb to the win: progress (HUD chip, Build tab card, mountain ground line) and the victory screen.
+// The climb to the win: progress (Goals summary and details, mountain ground line) and the victory screen.
 import { MOUNTAIN } from '../config';
 import { t } from '../i18n';
 import { goalProgress, regionName } from '../sim';
@@ -8,22 +8,19 @@ import { fmt } from './helpers';
 const fill = (key: string, vars: Record<string, string | number>) =>
   Object.entries(vars).reduce((text, [k, v]) => text.replace(`{${k}}`, String(v)), t(key));
 
-/** HUD chip: the step the player is on. Hidden until the wave goal is reached or mountain land is claimed. */
-export function goalChip(s: GameState): string {
-  const g = goalProgress(s);
+/** Current step in the Goals header. */
+export function goalSummary(s: GameState, g = goalProgress(s)): string {
   const open = g.survived >= MOUNTAIN.waves;
-  if (!s.victory && !open && !g.region) return '';
   const text = s.victory ? t('goal.chipWon')
     : !open ? fill('goal.chipWaves', { n: g.survived, of: MOUNTAIN.waves })
     : !g.region ? t('goal.chipClimb')
     : `<b>${fmt(g.held)}</b> / ${fmt(g.need)}`;
-  return `<button class="hblock ${!s.victory && open && g.damaged ? 'warn' : ''}" data-act="goal" title="${t('goal.title')}">${s.victory ? '🏆' : '⛰'} ${text}</button>`;
+  return `<span class="${!s.victory && open && g.damaged ? 'warn' : ''}">${s.victory ? '🏆' : '⛰'} ${text}</span>`;
 }
 
-/** Build tab card: the three steps to win, and what is holding up the last one. */
-export function goalCard(s: GameState): string {
+/** Goals details: the three steps to win, and what is holding up the last one. */
+export function goalCard(s: GameState, g = goalProgress(s)): string {
   if (s.victory) return `<section class="goal"><button class="big" data-act="goal">🏆 ${t('goal.report')}</button></section>`;
-  const g = goalProgress(s);
   const open = g.survived >= MOUNTAIN.waves;
   const step = (done: boolean, text: string, value = '') =>
     `<div class="goal-step ${done ? 'good' : ''}"><span>${done ? '✓' : '○'} ${text}</span>${value ? `<b>${value}</b>` : ''}</div>`;
