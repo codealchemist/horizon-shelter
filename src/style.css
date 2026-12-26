@@ -613,7 +613,14 @@ h4 .ic, .schip .ic, .hstat .ic, .legend .ic, .chip .ic { width: 1.05em; height: 
 .rr-bat small { width: 30px; text-align: right; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .rr-badges { display: flex; gap: 2px; font-size: 12px; }
 .rr-go { color: var(--muted); }
-.bc-orders, .bc-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.bc-repair > div { flex-wrap: nowrap; align-items: center; }
+.bc-repair > .bc-crew { justify-content: flex-start; column-gap: 6px; }
+.demolish-btn { background: #b32936; border-color: #ec5964; color: white; }
+.bcard > .demolish-btn, .bc-confirm { margin-top: 6px; }
+.bcard > .demolish-btn, .bc-confirm button { width: 46%; font-size: 14px; }
+.bc-confirm { padding: 12px; gap: 6px; }
+.bc-confirm > div { margin-top: 8px; }
+.bc-orders { display: flex; flex-wrap: wrap; gap: 6px; }
 .bc-orders button { font-size: 13px; }
 button.toggled { border-color: var(--accent); background: rgba(78, 225, 193, 0.14); }
 
@@ -666,6 +673,9 @@ button.toggled { border-color: var(--accent); background: rgba(78, 225, 193, 0.1
 .pk-acts button { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; text-align: left; font-size: 13px; }
 .pk-acts small { color: var(--muted); }
 .rr-select.rr-queue { grid-template-columns: auto auto minmax(0, 1fr); }
+.rr-queue .wait-rows { grid-column: 1 / -1; }
+.wait-rows { display: grid; gap: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wait-rows > span { display: flex; justify-content: space-between; align-items: center; height: 18px; }
 
 /* Robots without signal: shown where #ticker is hidden (the overview, and phones in either view) */
 #signal-note { position: absolute; left: 10px; bottom: 46px; z-index: 5; max-width: calc(100% - 250px); pointer-events: none; font-size: 13px; color: var(--bad); }
