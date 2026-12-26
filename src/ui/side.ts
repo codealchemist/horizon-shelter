@@ -2,7 +2,7 @@ import { BATTERY, DRONES, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, D
 import { t } from '../i18n';
 import { bootProgress, helperOf, isCarried, needPickup, pickupHelpers, repairQueue, truckFor, cancelAction, restartPaused, canShelterHere, canCancelCharge, canSetUntilFlat, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, hasSpare, insideAt, neededCargo, nextDroneIn, repairCandidates, repairStations, shelterCounts, signalLeft, workerCap, workingCounts } from '../people';
 import { eventNames } from '../report';
-import { canBuild, canBuildInZone, energy, needsReinforced, regionName, repairCost, RESEARCH_BONUS_MAX, researchBonus, researchSpeed, techAvailable, underStrike } from '../sim';
+import { canBuild, canBuildInZone, demolitionRefund, energy, needsReinforced, regionName, repairCost, RESEARCH_BONUS_MAX, researchBonus, researchSpeed, techAvailable, underStrike } from '../sim';
 import { goalCard, mountainRule } from './goal';
 import { landPanel, tagLines } from './land';
 import {
@@ -210,7 +210,7 @@ function plotTitle(s: GameState, sel: NonNullable<Selection>): string {
   return reg ? `${regionName(reg)} · #${reg.plots.findIndex((q) => q.x === p!.x && q.y === p!.y) + 1}` : `${t('s.' + sel.sector)} · #${sel.slot + 1}`;
 }
 
-export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: number | null = null, land: LandOpts = { reinforced: false, offer: null }): string {
+export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: number | null = null, land: LandOpts = { reinforced: false, offer: null }, confirmUid: string | null = null): string {
   const picked = person !== null ? s.people.find((p) => p.id === person) : undefined;
   if (picked) return personPanel(s, picked);
   if (!sel) {
@@ -340,11 +340,19 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
     ${b.type === 'truck_depot' && built ? truckList(s, b) : ''}
     ${crewList(s, b)}
     ${b.emergency && b.repairing ? `<div class="bad small">🚨 ${t('emergencyRisk')}</div>` : ''}
-    ${canRepair && strike ? `<div class="warn small">🚨 ${t('emergencyHint').replace('{cost}', String(PRODUCTION.emergencyRepairCostPct)).replace('{time}', String(PRODUCTION.emergencyRepairTimePct))}</div>` : ''}
-    <div class="bc-actions">
-      ${canRepair ? `${strike ? `🚨 ${t('emergencyRepair')}` : `🔧 ${t('repair')}`} (🧱${rc}) · ${t('crew')} ${Array.from({ length: PEOPLE.buildCrewMax }, (_, i) => `<button data-act="repair:${i + 1}" ${strike ? 'class="danger-btn"' : ''} ${s.resources.materials < rc || available <= i ? 'disabled' : ''}>${i + 1}</button>`).join('')}` : ''}
-      ${b.type !== 'main_shelter' ? `<button class="danger-btn" data-act="demolish">${t('demolish')}</button>` : ''}
-    </div>
+    ${canRepair ? `<section class="bc-facts bc-repair">
+      <div><b>${strike ? `🚨 ${t('emergencyRepair')}` : `🔧 ${t('repair')}`}</b><span>🧱${rc}</span></div>
+      ${strike ? `<div class="warn small">🚨 ${t('emergencyHint').replace('{cost}', String(PRODUCTION.emergencyRepairCostPct)).replace('{time}', String(PRODUCTION.emergencyRepairTimePct))}</div>` : ''}
+      <div class="bc-crew">${t('crew')} ${Array.from({ length: PEOPLE.buildCrewMax }, (_, i) => `<button data-act="repair:${i + 1}" ${strike ? 'class="danger-btn"' : ''} ${s.resources.materials < rc || available <= i ? 'disabled' : ''}>${i + 1}</button>`).join('')}</div>
+    </section>` : ''}
+    ${b.type === 'main_shelter' ? '' : confirmUid === b.uid ? `<section class="bc-facts bc-confirm">
+      <b>${t('demolishAsk').replace('{name}', t('b.' + b.type))}</b>
+      <span>${t('demolishRefund').replace('{n}', String(demolitionRefund(s, b)))}
+        ${s.people.some(p => p.at === b.uid && p.inside) ? t('demolishRisk') : ''}
+        ${t('demolishFinal')}</span>
+      <div><button data-act="cancelDemolish">${t('cancel')}</button>
+        <button class="demolish-btn" data-act="confirmDemolish">${t('demolish')}</button></div>
+    </section>` : `<button class="demolish-btn" data-act="demolish">${t('demolish')}</button>`}
   </div>`;
 }
 

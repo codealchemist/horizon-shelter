@@ -505,3 +505,30 @@ for (const selectRobot of [false, true]) {
   ok('cancelling spare battery leaves an explicitly cleared battery setting off',
     ppl.cancelRobotOrder(s, p, 0) && !p.swapOrder && !p.untilFlat);
 }
+
+for (const reinforced of [false, true]) {
+  const s = fresh();
+  const b = sim.build(s, 'warehouse', 'north_ridge', 0, 0, reinforced)!;
+  b.progress = 1;
+  const theme = { buildings: { warehouse: { color: '#fff' } } } as any;
+  const card = (uid: string | null = null) => side.buildPanel(s, { sector: b.sector, slot: b.slotIndex }, theme, null, undefined, uid);
+  ok('healthy building offers only demolition', !card().includes('bc-repair') && card().includes('data-act="demolish"'));
+  b.hp = b.maxHp / 2;
+  ok('one repair card with four crew choices', card().includes('bc-repair') && card().match(/data-act="repair:/g)?.length === 4);
+  b.repairing = true;
+  ok('no second repair while repairing', !card().includes('bc-repair'));
+  b.repairing = false;
+  ok('confirmation belongs to this building', !card('other').includes('bc-confirm') && card(b.uid).includes('bc-confirm'));
+  const confirm = card(b.uid);
+  ok('cancel comes first and empty building has no robot warning',
+    confirm.includes('cancelDemolish') && confirm.indexOf('cancelDemolish') < confirm.indexOf('confirmDemolish') &&
+    !confirm.includes('Robots inside') && confirm.includes('🧱9 Materials'));
+  s.people[0].at = b.uid;
+  s.people[0].inside = 'shelter';
+  b.progress = 0.5;
+  ok('unfinished building updates refund and warns about occupants', !card().includes('bc-repair') &&
+    card(b.uid).includes('Robots inside') && card(b.uid).includes('🧱5 Materials'));
+  const before = s.resources.materials;
+  sim.demolish(s, b);
+  ok(`refund matches preview (reinforced ${reinforced})`, s.resources.materials === before + 5 && !s.buildings.includes(b));
+}
