@@ -86,7 +86,7 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/bots.ts` | Co-op bot allies (and the solo autopilot, which also claims land, climbs and tries to win) |
 | `src/render.ts` | The map's information layer: a transparent canvas over the 3D map. Owns the map camera (one area at a time, camera lock, pan/zoom/pinch) and taps; draws free plots, construction and health, badges, power lines, coverage, risk, selection, markers on robots (damaged, battery flat or low, carrying a spare), weather tints |
 | `src/ground.ts` | Terrain shape (heights, river, mesa, plateau, and regions: mountains, lake bowls, geyser craters, flat plot pads) shared by the 3D world and the scenery placement; plain math, no Three.js |
-| `src/theme.ts` | Graphics and Dev theme (building colours, layers, camera), persisted to localStorage; defaults are the built-in values plus `src/theme.defaults.json` |
+| `src/theme.ts` | Graphics and Dev theme (building colours, building badges, camera), persisted to localStorage; defaults are the built-in values plus `src/theme.defaults.json` |
 | `vite.config.ts` | Dev server: `POST /__dev/theme-defaults` writes `src/theme.defaults.json` (Dev → Save as game defaults); `POST /__dev/share-image` writes the share images. Build: fills in the site address for the preview tags and writes `dist/sw.js` |
 | `src/sw.js` | Service worker template (offline play of the installed game); the build fills in its version and file list |
 | `src/minimap.ts` | The overview's minimap: all the land at low resolution (starting land by sector, claimed regions with features and buildings, offered regions dashed); taps fly the overview to an area or show an offered region's card |

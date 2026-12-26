@@ -14,7 +14,7 @@ try {
   const { generateRegion, regionRect } = await load('/src/regions.ts');
   const { build } = await load('/src/sim.ts');
   const { SECTOR_RECTS, inRect } = await load('/src/config.ts');
-  const { defaultTheme } = await load('/src/theme.ts');
+  const { defaultTheme, mergeTheme } = await load('/src/theme.ts');
   const { Renderer } = await load('/src/render.ts');
 
   const pills: { y: number; h: number }[] = [];
@@ -55,7 +55,7 @@ try {
       renderer.plotOf = (x: any) => (x === b ? p : undefined); // draw this building only; the dome still covers it
       const area = areaOf(p);
       for (const coverage of [true, false]) {
-        theme.layers.coverage = coverage;
+        if (!coverage) s.buildings = s.buildings.filter((x: any) => x !== dome);
         pills.length = 0;
         renderer.drawBadges(s);
         const n = pills.filter((q) => q.y >= p.y - 20).length; // without the warnings along the top edge
@@ -63,10 +63,10 @@ try {
         if (pills.some((q) => q.y < area.y || q.y + q.h > area.y + area.h)) bad.push(`${p.sector} ${p.slotIndex}: cut off`);
       }
     }
-    ok(`${type}: every badge inside the area on all ${free.length} plots, coverage on and off (${bad.join(', ') || 'all in'})`, !bad.length);
+    ok(`${type}: every badge inside the area on all ${free.length} plots, with and without a dome over it (${bad.join(', ') || 'all in'})`, !bad.length);
   }
 
-  // The badges layer hides the whole stack, the coverage % included, and keeps the red warnings
+  // The Building badges setting hides the whole stack, the coverage % included, and keeps the red warnings
   const { emergencyRepair, lacksCrew } = await load('/src/state.ts');
   reset();
   const spot = free[0];
@@ -76,7 +76,6 @@ try {
   b.progress = dome.progress = 1;
   Object.assign(b, { defect: true, hp: b.maxHp / 2, repairing: true, emergency: true });
   renderer.plotOf = (x: any) => (x === b ? spot : undefined);
-  theme.layers.coverage = true;
   const drawn = (badges: boolean) => {
     theme.layers.badges = badges;
     pills.length = 0;
@@ -85,19 +84,28 @@ try {
   };
   const warnings = 1 + +emergencyRepair(b) + +lacksCrew(b);
   const on = drawn(true), off = drawn(false);
-  ok(`badges layer off: no stack (${on.stack} → ${off.stack})`, on.stack === 3 && off.stack === 0);
-  ok(`badges layer off: red warnings kept (${on.warnings} → ${off.warnings} of ${warnings})`, warnings > 1 && on.warnings === warnings && off.warnings === warnings);
+  ok(`badges off: no stack (${on.stack} → ${off.stack})`, on.stack === 3 && off.stack === 0);
+  ok(`badges off: red warnings kept (${on.warnings} → ${off.warnings} of ${warnings})`, warnings > 1 && on.warnings === warnings && off.warnings === warnings);
   theme.layers.badges = true;
   delete renderer.plotOf;
 
   // The selection outline goes under the badges
   reset();
-  Object.assign(theme.layers, { grid: false, coverage: false, labels: false });
+  renderer.drawPlots = () => {}; // free plots have outlines too
   renderer.selected = { sector: 'center', slot: home.slotIndex };
   calls.length = 0;
   renderer.draw(s, 0.1, 0);
   const outline = calls.lastIndexOf('outline'), count = calls.indexOf('0/20');
   ok(`selection outline drawn before the badges (${outline} < ${count})`, outline >= 0 && outline < count);
+  delete renderer.drawPlots;
+
+  // An old theme with the removed layers off still draws all of them
+  renderer.theme = mergeTheme(defaultTheme(), { layers: { grid: false, labels: false, workers: false, coverage: false, badges: false } } as any);
+  const always = ['drawPlots', 'drawCoverage', 'drawPeople', 'drawNoSignal', 'drawLabels'];
+  const ran: string[] = [];
+  for (const m of always) renderer[m] = () => ran.push(m);
+  renderer.draw(s, 0.1, 0);
+  ok(`grid, coverage, robots and labels are always drawn (${ran.join(' ')})`, ran.join() === always.join());
 } finally {
   await server.close();
 }

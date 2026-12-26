@@ -114,6 +114,7 @@ const FAR = { x: 150, y: 500 }; // the west Perimeter
     ppl.insideAt(s, shop.uid, 'repair') === REPAIR.stations && ppl.repairQueue(s, shop)[0] === d && ppl.repairQueue(s, shop)[1] === e && worker.pickup === null);
   const theme = { buildings: { repair_shop: { color: '#fff' } } } as any;
   const card = side.buildPanel(s, { sector: 'center', slot: 0 }, theme);
+  ok('the queue keeps the safe row and patch timer', card.includes(t('pick.safe')) && card.includes(t('pick.patch')));
   ok('the facility lists its queue, with a button to take each out', card.includes(t('pick.queue')) && card.includes(`data-act="pqueue:${d.id}"`) && card.includes(`data-act="pqueue:${e.id}"`));
   worker.wear = 60; ppl.sendForService(s, worker, true);
   ppl.leaveQueue(d);
@@ -185,6 +186,24 @@ const FAR = { x: 150, y: 500 }; // the west Perimeter
   sim.setCover(s, false);
   run(s, 60);
   ok('and fetches it once the order ends', victim.inside === 'repair' || !victim.injured);
+{
+  const { s } = fresh();
+  const p = s.people[0];
+  damage(s, p, FAR);
+  const details = () => side.personPanel(s, p);
+  const safe = details();
+  ok('no risk keeps both rows', safe.includes(t('pick.safe')) && safe.includes(t('pick.patch')));
+  p.bleedChecked = false;
+  const risk = t('pick.short').replace('{c}', String(Math.round(REPAIR.shortChance * 100)));
+  for (const html of [details(), side.pickupPanel(s, null)]) {
+    ok('risk and patch have separate timers', html.includes(`${risk}<span>02:30</span></span>`) && html.includes(`${t('pick.patch')}<span>06:00</span>`));
+  }
+  p.injuredFor = REPAIR.fieldFixSec;
+  ok('restart removes the timer group', !details().includes('wait-rows'));
+  p.inside = 'repair';
+  ok('station repair removes the timer group', !details().includes('wait-rows'));
+}
+
 }
 // 8. Timers: the short circuit is rolled once at 150 s (disaster damage only, paused while carried); self-patch at 360 s + 10 s
 {
@@ -226,6 +245,7 @@ const FAR = { x: 150, y: 500 }; // the west Perimeter
   helper.x = FAR.x + 20; helper.y = FAR.y;
   ppl.sendPickup(s, victim, helper);
   for (let i = 0; i < 50 && victim.dest.kind !== 'carried'; i++) run(s, 0.2);
+  ok('carrying pauses only the risk display', side.personPanel(s, victim).includes('<span>⏸ ') && side.pickupPanel(s, null).includes(t('pick.patch')));
   const before = { short: victim.shortFor, total: victim.injuredFor };
   run(s, 3);
   ok('the short-circuit clock pauses while it is carried, the other runs on', victim.shortFor === before.short && victim.injuredFor > before.total + 2.5);

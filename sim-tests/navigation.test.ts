@@ -105,7 +105,37 @@ try {
   ok('invalid area actions are ignored', opened.length === 0);
   click('area:perimeter.1');
   ok('valid east perimeter action opens its wing', opened.length === 1 && opened[0].sector === 'perimeter' && opened[0].wing === 1);
+
+  const { Renderer, AREAS, areaRect } = await server.ssrLoadModule('/src/render.ts');
+  const renderer = Object.assign(Object.create(Renderer.prototype), {
+    cam: {}, viewBox: () => ({ W: 800, H: 400, left: 0, right: 800, top: 0, bottom: 400 }),
+  });
+  (globalThis as any).requestAnimationFrame = (fn: FrameRequestCallback) => fn(0);
+  const cameraState = () => JSON.stringify(renderer.cam);
+  delete ui.openArea;
+  Object.assign(ui, { renderer, last: {}, pickups: true, view: 'overview',
+    setView: (view: string) => { ui.view = view; }, drawer: (open: boolean) => { ui.drawerOpen = open; } });
+  for (const area of [...AREAS, areas[1]]) {
+    const r = areaRect(area);
+    state.people = [1, 2].map(id => ({ id, injured: true, x: r.x + r.w * id / 3, y: r.y + r.h / 2 }));
+    click('pfocus:1');
+    const first = cameraState();
+    ok('pickup opens ' + (area.region ?? area.sector + area.wing), ui.view === 'map' &&
+      renderer.area.region === area.region && renderer.area.sector === area.sector && renderer.area.wing === area.wing &&
+      renderer.selectedPerson === 1 && ui.pickups && ui.drawerOpen === false);
+    click('pfocus:2');
+    ok('second pickup only moves the ring', renderer.selectedPerson === 2 && cameraState() === first);
+    renderer.cam.zoom *= 2;
+    renderer.cam.x += 20;
+    renderer.userMoved = true;
+    click('pfocus:1');
+    ok('pickup enables automatic resize fitting', !renderer.userMoved);
+    const reset = cameraState();
+    ui.openArea(area);
+    ok('pickup restores normal framing', first === reset && reset === cameraState());
+  }
 } finally {
+  delete (globalThis as any).requestAnimationFrame;
   delete (globalThis as any).matchMedia;
   await server.close();
 }

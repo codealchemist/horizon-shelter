@@ -1,6 +1,6 @@
 import { CLOCK, DEFENSE } from '../config';
 import { t } from '../i18n';
-import { flat, GameState, lowBattery, Person, Report, rescuing } from '../state';
+import { flat, GameState, isBuilt, lowBattery, Person, Report, rescuing } from '../state';
 import { Theme } from '../theme';
 
 /** What an info panel needs from the UI: the state, the open tab and filter, and the theme colours. */
@@ -26,6 +26,9 @@ export const energyBar = (p: Person) => {
   const cls = flat(p) || lowBattery(p) ? 'bad' : e < 0.5 ? 'warn' : 'good';
   return `<span class="ebar ${cls}" title="${t('energyLvl')} ${Math.round(e * 100)}%"><i style="width:${(e * 100).toFixed(0)}%"></i></span>`;
 };
+/** Attributes that announce a button's keyboard shortcut, and the key cap that shows it (hidden on touch screens). */
+export const keyAttrs = (key?: string) => (key ? ` aria-keyshortcuts="${key}" title="${t('shortcut').replace('{key}', key)}"` : '');
+export const keyCap = (key?: string) => (key ? ` <kbd aria-hidden="true">${key}</kbd>` : '');
 
 // ── Shared modal building blocks ────────────────────────────────────────────
 
@@ -103,6 +106,16 @@ export const pStatus = (p: Person): PStatus =>
   : p.inside === 'work' ? 'working'
   : !p.job ? 'idle'
   : 'walking';
+// More specific labels for job trips and work, without changing population groups.
+export function crewActivity(s: GameState, p: Person) {
+  const working = p.inside === 'work';
+  if (!working && p.dest.kind !== 'job') return;
+  if (p.repairReturn) return working ? 'repairing' : 'toRepair';
+  const uid = working ? p.at : p.dest.uid;
+  const site = s.buildings.find(b => b.uid === uid);
+  if (site && !isBuilt(site)) return working ? 'building' : 'toBuild';
+}
+
 export const STATUS_ICON: Record<PStatus, string> = {
   working: '⛏', walking: '🚶', sheltered: '🛡', repair: '🔧', idle: '⏸', charging: '🔋', rescuing: '🔌', flat: '🪫', injured: '✚',
 };
