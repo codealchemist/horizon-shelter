@@ -280,15 +280,15 @@ export class Renderer {
     }
 
     this.drawRisk(s, time);
-    if (this.theme.layers.grid) this.drawPlots(s);
+    this.drawPlots(s);
     this.drawPowerLines(s, time);
-    if (this.theme.layers.coverage) this.drawCoverage(s);
+    this.drawCoverage(s);
     for (const b of s.buildings) this.drawBuilding(b, time);
-    if (this.theme.layers.workers) this.drawPeople(s, time);
+    this.drawPeople(s, time);
     this.drawSelection(time); // under the badges, so its outline never crosses their text
     this.drawBadges(s);
-    if (this.theme.layers.workers) this.drawNoSignal(s);
-    if (this.theme.layers.labels) this.drawLabels();
+    this.drawNoSignal(s);
+    this.drawLabels();
     if (area) ctx.restore();
 
     // screen-space tints: the 3D map has no sky, so the weather's mood shows here
@@ -526,15 +526,15 @@ export class Renderer {
    * it protects) and, where robots work, robots working out of its most workers. Clinic beds,
    * and warnings on buildings nobody is working.
    * They are stacked at the building's bottom edge, always inside the open area.
-   * With the coverage layer on, how much damage the domes over a building cut (the bunker needs none).
-   * The badges layer hides the stack; the red warnings along the top edge always show, they ask the player to act.
+   * On top of the stack, how much damage the domes over a building cut (the bunker needs none).
+   * The Building badges setting hides the stack; the red warnings along the top edge always show, they ask the player to act.
    */
   private drawBadges(s: GameState) {
     const ratio = energy(s).ratio;
     for (const b of s.buildings) {
       const p = this.plotOf(b);
       if (!p) continue;
-      const cut = this.theme.layers.coverage && b.type !== 'main_shelter' ? coverageAt(s, p.x, p.y, ratio) : 0;
+      const cut = b.type !== 'main_shelter' ? coverageAt(s, p.x, p.y, ratio) : 0;
       const stack: [IconName, string, string][] = []; // icon, label, colour; top to bottom
       if (cut > 0) stack.push(['shield', `${Math.round(cut * 100)}%`, '#7bd389']);
       if (b.type === 'drone_pad') stack.push(['tool', `${b.cargo.length}/${DRONES.maxCrates}`, b.cargo.length >= DRONES.maxCrates ? '#ffb347' : '#c6f68d']);

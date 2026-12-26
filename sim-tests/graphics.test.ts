@@ -24,13 +24,9 @@ try {
   const settings: Record<string, (th: any) => boolean> = {
     quality: (th) => th.view.quality === 'high',
     autooverview: (th) => th.view.autoOverview,
-    'layer:grid': (th) => th.layers.grid,
-    'layer:labels': (th) => th.layers.labels,
-    'layer:workers': (th) => th.layers.workers,
-    'layer:coverage': (th) => th.layers.coverage,
-    'layer:badges': (th) => th.layers.badges,
+    badges: (th) => th.layers.badges,
   };
-  ok(`Graphics shows seven switches in order (${Object.keys(switches())})`, Object.keys(switches()).join() === Object.keys(settings).join());
+  ok(`Graphics shows three switches in order (${Object.keys(switches())})`, Object.keys(switches()).join() === Object.keys(settings).join());
   for (const [act, read] of Object.entries(settings)) {
     const before = read(theme);
     const flips = [!before, before].every((want) => {
@@ -49,7 +45,7 @@ try {
     const before = { modal: ui.modal, view: ui.view, gameStarted: ui.gameStarted };
     saved = null;
     Object.assign(ui, on).onKey({ key: 'b', target: body, ...key });
-    const off = !theme.layers.badges && !switches()['layer:badges'] && saved?.layers.badges === false;
+    const off = !theme.layers.badges && !switches().badges && saved?.layers.badges === false;
     theme.layers.badges = true;
     Object.assign(ui, before);
     return off;
@@ -69,9 +65,14 @@ try {
 
   const old = JSON.parse(JSON.stringify(theme));
   delete old.layers.badges;
-  ok('A saved theme without the badges layer loads with badges on', mergeTheme(defaultTheme(), old).layers.badges === true);
+  ok('A saved theme without the badges setting loads with badges on', mergeTheme(defaultTheme(), old).layers.badges === true);
   old.layers.badges = false;
   ok('A saved theme keeps the badges off', mergeTheme(defaultTheme(), old).layers.badges === false);
+  for (const badges of [true, false]) {
+    const layers = { grid: false, labels: false, workers: false, coverage: false, badges };
+    const merged = mergeTheme(defaultTheme(), { ...old, layers });
+    ok(`A theme with the removed layers off keeps only its badges setting (${badges})`, JSON.stringify(merged.layers) === JSON.stringify({ badges }));
+  }
   ok('FX intensity stays a slider', /type="range"[^>]*data-theme="fx"/.test(graphicsPanel(theme)));
 } finally {
   localStorage.setItem = setItem;

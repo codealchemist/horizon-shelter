@@ -7,11 +7,8 @@ export interface BuildingStyle { color: string }
 
 export interface Theme {
   buildings: Record<BuildingType, BuildingStyle>;
-  /**
-   * What the map shows. `workers`: people and drones; the rest are the information canvas's layers.
-   * `badges`: the counts at a building's bottom edge (its red warnings always show).
-   */
-  layers: { grid: boolean; labels: boolean; workers: boolean; coverage: boolean; badges: boolean };
+  /** What the map shows. `badges`: the counts at a building's bottom edge (its red warnings always show). */
+  layers: { badges: boolean };
   fxIntensity: number;
   /** 3D overview settings. */
   /**
@@ -43,7 +40,7 @@ function builtinTheme(): Theme {
   for (const b of BUILDING_TYPES) {
     buildings[b] = { color: DEFAULT_COLORS[b] };
   }
-  return { buildings, layers: { grid: true, labels: true, workers: true, coverage: true, badges: true }, fxIntensity: 1,
+  return { buildings, layers: { badges: true }, fxIntensity: 1,
     view: { autoOverview: true, quality: matchMedia?.('(max-width: 760px)').matches ? 'low' : 'high', tilt: 16, angle: -9, look: 0, zoom: 1, side: 0, forward: 0, height: 0 } };
 }
 
@@ -61,9 +58,9 @@ export function loadTheme(): Theme {
 export function mergeTheme(base: Theme, data: Partial<Theme>): Theme {
   const out = builtinTheme();
   Object.assign(out, base);
-  // only known settings: saved themes may still hold ones that were removed (sector colours, building images)
+  // only known settings: saved themes may still hold ones that were removed (sector colours, building images, map layers)
   for (const b of BUILDING_TYPES) out.buildings[b] = { color: data.buildings?.[b]?.color ?? base.buildings[b].color };
-  for (const k of Object.keys(out.layers) as (keyof Theme['layers'])[]) out.layers[k] = data.layers?.[k] ?? base.layers[k];
+  out.layers = { badges: data.layers?.badges ?? base.layers.badges };
   if (typeof data.fxIntensity === 'number') out.fxIntensity = data.fxIntensity;
   out.view = { ...base.view, ...(data.view ?? {}) };
   return out;
