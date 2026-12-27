@@ -14,8 +14,8 @@ import {
 } from './sim';
 import { addPerson, buildingAtPlot, clock, flat, fmtClock, GameState, idleWorkers, lowBattery, materialCap, plotOf, snapshot, coverSectors } from './state';
 import { defaultTheme, defaultsDiff, mergeTheme, saveTheme, Theme } from './theme';
+import { goalCard, goalSummary, victoryHtml } from './ui/goal';
 import { esc, fmt, InfoCtx, keyAttrs, keyCap, r0 } from './ui/helpers';
-import { goalChip, victoryHtml } from './ui/goal';
 import { energyHtml } from './ui/panels/energy';
 import { materialsHtml } from './ui/panels/materials';
 import { populationHtml } from './ui/panels/population';
@@ -33,6 +33,14 @@ type Modal = { kind: 'menu' } | { kind: 'info'; key: InfoKey } | { kind: 'report
 export type View = 'overview' | 'map';
 
 const areaAction = (a: Area) => `area:${a.sector}.${a.wing}`;
+const compactCard = matchMedia('(max-width: 860px), (max-height: 500px)');
+const preferenceKey = 'hs.forecastExpanded';
+
+export function readForecastExpanded() {
+  try { return localStorage.getItem(preferenceKey) !== 'false'; }
+  catch { return true; }
+}
+
 /** The number key that opens the area at this position in the bottom bar; only the first nine have one. */
 const areaShortcut = (i: number) => (i < 9 ? String(i + 1) : undefined);
 /** A phone held upright: the game asks to be turned sideways and pauses. */
@@ -80,6 +88,8 @@ export class UI {
   offer: string | null = null;
   /** The Build tab lists the damaged robots that need pickup (opened from the header's alert). */
   pickups = false;
+  private desktopExpanded = readForecastExpanded();
+  private compactExpanded = true;
   private last: Record<string, string> = {};
   private els: Record<string, HTMLElement> = {};
 
@@ -91,7 +101,7 @@ export class UI {
     private onLoadState: (s: GameState) => void,
     private install: Install,
   ) {
-    for (const id of ['hud', 'phasebar', 'forecast', 'banner', 'ticker', 'signal-note', 'tabs', 'panel', 'modal', 'viewbar', 'view-hint', 'pip-btn']) {
+    for (const id of ['hud', 'phasebar', 'forecast-header', 'forecast-info', 'goals', 'impact-clock', 'banner', 'ticker', 'signal-note', 'tabs', 'panel', 'modal', 'viewbar', 'view-hint', 'pip-btn']) {
       this.els[id] = document.getElementById(id)!;
     }
     document.addEventListener('click', (e) => this.onClick(e));
@@ -348,10 +358,11 @@ export class UI {
     // Shortcuts: only in a running game, and never while typing or as part of a browser shortcut.
     if (!this.gameStarted || this.paused) return;
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || isTextField(e.target as HTMLElement)) return;
+    const key = e.key.toUpperCase();
     const area = AREAS.find((_, i) => areaShortcut(i) === e.key);
     if (area && !this.drawerCovers()) this.openArea(area);
     if (this.view !== 'map') return; // the badges only show on the map
-    if (e.key.toUpperCase() === BADGES_KEY) this.toggleBadges();
+    if (key === BADGES_KEY) this.toggleBadges();
   }
 
   private toggleBadges() {
@@ -390,7 +401,7 @@ export class UI {
       case 'close': this.closeModal(); break;
       case 'landscape': goLandscape(); break;
       case 'drawer': this.drawer(arg === 'close' ? false : !document.getElementById('app')!.classList.contains('drawer-open')); break;
-      case 'forecast': this.els.forecast.classList.toggle('open'); break;
+      case 'forecast': this.toggleForecast(); break;
       case 'lang': setLang(arg as Lang); this.last = {}; this.graphicsDirty = true; this.renderRotate(); this.renderModal(); break;
       case 'info': this.openModal({ kind: 'info', key: arg as InfoKey }); break;
       case 'report': this.openModal({ kind: 'report', id: +arg }); break;
@@ -424,7 +435,7 @@ export class UI {
       // offered land is not drawn: show where it is on the overview's minimap, where its box glows
       case 'landlook': if (s.frontier.some((r) => r.id === arg)) { this.offer = arg; this.setView('overview'); this.drawer(false); } break;
       // the climb: its card in the Build tab, or the victory screen once won
-      case 'goal': if (s.victory) this.openModal({ kind: 'victory' }); else this.openOffer(null); break;
+      case 'goal': if (s.victory) this.openModal({ kind: 'victory' }); break;
       case 'home': this.onHome(); break;
       case 'land': this.openOffer(arg || s.frontier[0]?.id || ''); break;
       case 'reinforce': this.reinforced = !this.reinforced; break;
@@ -716,31 +727,46 @@ export class UI {
       <button class="hblock ${stabCls}" data-act="info:stability" title="${t('stability')}">🛡 <b>${r0(s.resources.stability)}%</b></button>
       ${waiting ? `<button class="hblock pick-alert" data-act="pickups">✚ ${waiting === 1 ? t('pick.alert1') : t('pick.alert').replace('{n}', String(waiting))}</button>` : ''}
       ${s.claims > 0 ? `<button class="hblock land-chip" data-act="land:" title="${t('land.claimTitle')}">🧭 <b>${s.claims}</b> ${t(s.claims === 1 ? 'land.chip1' : 'land.chip')}</button>` : ''}
-      ${goalChip(s)}
       <button class="cover-btn ${s.cover ? 'on' : activeEvents(s).length ? 'urgent' : ''}" data-act="cover" title="${t('coverAreas')}: ${[...coverSectors(s)].map((x) => t('s.' + x)).join(', ')}">${s.cover ? `⛏ ${t('backToWorkBtn')}` : `🛡 ${t('takeCover')}`}</button>`);
     const segs = PHASES.map((p) => `<div class="seg ph-${p.id}" style="flex:${p.end - p.start}"></div>`).join('');
     this.set('phasebar', `${segs}<div class="cursor" style="left:${(frac * 100).toFixed(2)}%"></div>`);
   }
 
+  private toggleForecast() {
+    if (compactCard.matches) {
+      this.compactExpanded = !this.compactExpanded;
+      return;
+    }
+    this.desktopExpanded = !this.desktopExpanded;
+    try { localStorage.setItem(preferenceKey, String(this.desktopExpanded)); } catch { /* storage disabled */ }
+  }
+
   private renderForecast(s: GameState) {
     const fc = forecast(s);
     const lvl = warningLevel(s);
+    const names = s.wave.events.map((e) => t('d.' + e)).join(' + ');
+    const expanded = compactCard.matches ? this.compactExpanded : this.desktopExpanded;
+    this.els['forecast-header'].setAttribute('aria-expanded', String(expanded));
+    this.set('forecast-header', `<span>${t('forecast')}</span><span>${t('goals')}</span><i aria-hidden="true"></i>`);
+    let summary = `<b${fc.revealed ? ' class="danger"' : ''}>${t('forecast.in')} ${fmt(fc.secondsToImpact)}</b>`;
     let body: string;
     if (s.wave.impactTriggered && !s.wave.impactEnded) {
-      body = `<div class="alert">${t('forecast.now')}</div><div>${s.wave.events.map((e) => t('d.' + e)).join(' + ')}</div>`;
+      summary = `<span class="alert">${t('forecast.now')}</span>`;
+      body = `<div class="danger">${names}</div>`;
     } else if (s.wave.impactEnded) {
-      body = `<div class="muted">${t('phase.recovery')} · ${t('nextWave')} ${fmt(s.wave.durationSec - s.wave.elapsedSec)}</div>`;
+      summary = `<b>${t('nextWave')} ${fmt(s.wave.durationSec - s.wave.elapsedSec)}</b>`;
+      body = t('phase.recovery');
     } else if (fc.revealed) {
-      body = `<div class="danger">${s.wave.events.map((e) => t('d.' + e)).join(' + ')}</div>
-        <div>${t('forecast.in')} <b>${fmt(fc.secondsToImpact)}</b></div>
+      body = `<div class="danger">${names}</div>
         ${fc.riskSectors.length ? `<div class="muted">${t('forecast.riskSectors')}: ${fc.riskSectors.map((x) => t('s.' + x)).join(', ')}</div>` : ''}`;
     } else {
-      body = `<div class="muted">${lvl === 0 ? t('forecast.unknown') : t('forecast.pending')}</div>
-        <div>${t('forecast.in')} <b>${fmt(fc.secondsToImpact)}</b></div>`;
+      body = `<div class="muted">${lvl === 0 ? t('forecast.unknown') : t('forecast.pending')}</div>`;
     }
     const shelterLine = `<div class="small muted">🛏 ${t(s.people.length === 1 ? 'cover.placesForRobot' : 'cover.placesForRobots').replace('{places}', String(shelterCounts(s).places)).replace('{robots}', String(s.people.length))}</div>`;
-    this.els.forecast.dataset.act = 'forecast';
-    this.set('forecast', `<div class="title">${t('forecast')} <span class="lvl">${t('warningLevel')} ${lvl}${s.forcedWarning !== null ? '*' : ''}</span></div>${body}${shelterLine}`);
+    const level = `<div class="lvl">${t('warningLevel')} ${lvl}${s.forcedWarning !== null ? '*' : ''}</div>`;
+    this.set('impact-clock', summary);
+    this.set('forecast-info', summary + (expanded ? level + body + shelterLine : ''));
+    this.set('goals', expanded ? goalCard(s) : goalSummary(s));
   }
 
   private renderBanner(s: GameState) {

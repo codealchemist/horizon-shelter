@@ -6,8 +6,9 @@ import { createServer } from 'vite';
 const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
 const setItem = localStorage.setItem;
 try {
-  (globalThis as any).matchMedia = () => ({ matches: false });
-  const { UI } = await server.ssrLoadModule('/src/ui.ts');
+  const compact = { matches: false };
+  (globalThis as any).matchMedia = (query: string) => query.includes('860px') ? compact : { matches: false };
+  const { UI, readForecastExpanded } = await server.ssrLoadModule('/src/ui.ts');
   const { graphicsPanel } = await server.ssrLoadModule('/src/ui/side.ts');
   const { defaultTheme, mergeTheme } = await server.ssrLoadModule('/src/theme.ts');
 
@@ -62,6 +63,32 @@ try {
     ['with Ctrl', { ctrlKey: true }], ['with Cmd', { metaKey: true }], ['with Alt', { altKey: true }], ['held down', { repeat: true }], ['as another key', { key: 'n' }],
   ];
   for (const [when, key, on] of ignored) ok(`B does nothing ${when}`, !flips(key, on) && saved === null);
+  ui.desktopExpanded = readForecastExpanded();
+  ui.compactExpanded = true;
+  localStorage.setItem = (key, value) => { if (key === 'hs.forecastExpanded') saved = value; };
+  ok('Forecast starts expanded', ui.desktopExpanded);
+  for (const view of ['overview', 'map']) {
+    ui.view = view;
+    for (const key of ['F', 'g']) {
+      ui.onKey({ key, target: body });
+      ok(`${key} leaves the side card alone in ${view}`, ui.desktopExpanded && saved === null);
+    }
+  }
+  click('forecast');
+  const getItem = localStorage.getItem;
+  localStorage.getItem = () => saved;
+  ok('Collapsed desktop choice persists', !ui.desktopExpanded && !readForecastExpanded());
+  localStorage.getItem = () => 'invalid';
+  ok('Invalid preference defaults to expanded', readForecastExpanded());
+  localStorage.getItem = getItem;
+  compact.matches = true;
+  click('forecast');
+  ok('Compact card collapses', !ui.compactExpanded);
+  click('forecast');
+  ok('Compact choice leaves desktop unchanged', ui.compactExpanded && !ui.desktopExpanded && saved === 'false');
+  compact.matches = false;
+  click('forecast');
+  ok('Header opens the card again', ui.desktopExpanded && saved === 'true');
   ok('Only the badges row shows a shortcut', [...graphicsPanel(theme).matchAll(/<kbd[^>]*>([^<]*)<\/kbd>/g)].map((m) => m[1]).join() === 'B');
 
   // The number keys: the bottom bar's areas, in its order, from the map and the overview

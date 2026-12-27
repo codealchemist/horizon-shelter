@@ -107,6 +107,41 @@ try {
   ok('valid east perimeter action opens its wing', opened.length === 1 && opened[0].sector === 'perimeter' && opened[0].wing === 1);
 
   const { Renderer, AREAS, areaRect } = await server.ssrLoadModule('/src/render.ts');
+  const frame = Object.assign(Object.create(Renderer.prototype), {
+    area: AREAS[0], size: { w: 800, h: 400 }, insets: { top: 14, bottom: 50 },
+  });
+  ok('Desktop framing uses the full width and top margin', frame.viewBox().left === 14 && frame.viewBox().top === 14);
+  frame.size.h = 40;
+  ok('Zoom stays positive even with no room', frame.fitZoom() === 0.01);
+
+  const savedDocument = globalThis.document;
+  try {
+    const card = { top: 6, right: 326, bottom: 74, height: 68 };
+    const bar = { top: 350, height: 50 };
+    (globalThis as any).document = { getElementById: (id: string) => ({
+      getBoundingClientRect: () => id === 'impact-clock' ? card : bar,
+    }) };
+    const style = new Map<string, string>();
+    frame.canvas = {
+      getBoundingClientRect: () => ({ width: 800, height: 400, top: 0, bottom: 400, left: 0 }),
+      parentElement: { style: { getPropertyValue: style.get.bind(style), setProperty: style.set.bind(style) } },
+    };
+    frame.measureInsets(false);
+    const compact = JSON.stringify(frame.insets);
+    ok('Compact map clears the impact clock', frame.insets.top === 84);
+    card.height = 0;
+    frame.measureInsets(false);
+    ok('Hidden clock leaves desktop free', frame.insets.top === 14);
+    card.height = 68;
+    frame.measureInsets(false);
+    frame.userMoved = true;
+    bar.top -= 30;
+    frame.measureInsets();
+    ok('Wrapped bar lifts the log without reframing', style.get('--bar-inset') === '90px' && JSON.stringify(frame.insets) === compact);
+  } finally {
+    globalThis.document = savedDocument;
+  }
+
   const renderer = Object.assign(Object.create(Renderer.prototype), {
     cam: {}, viewBox: () => ({ W: 800, H: 400, left: 0, right: 800, top: 0, bottom: 400 }),
   });

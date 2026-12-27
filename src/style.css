@@ -84,18 +84,13 @@ main { flex: 1; display: flex; min-height: 0; }
 #map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 2; touch-action: none; cursor: grab; }
 .map-wrap.view-overview #map { visibility: hidden; pointer-events: none; }
 #map:active { cursor: grabbing; }
-aside { width: 360px; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); min-height: 0; }
+aside { overflow-y: auto; width: 360px; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); min-height: 0; }
 #tabs { display: flex; overflow-x: auto; border-bottom: 1px solid var(--line); flex: none; }
 .tab { flex: 1; border: none; border-radius: 0; background: transparent; padding: 10px 8px; font-size: 14px; white-space: nowrap; color: var(--muted); border-bottom: 2px solid transparent; }
 .tab.on { color: var(--text); border-bottom-color: var(--accent); }
-#panel { padding: 10px 14px 20px; overflow-y: auto; flex: 1; }
+#panel { padding: 10px 14px 20px; overflow-y: auto; flex: 1 0 120px; }
 
 .card { background: rgba(23, 27, 34, 0.9); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; backdrop-filter: blur(4px); }
-#forecast { position: absolute; top: 10px; left: 10px; min-width: 220px; max-width: 320px; font-size: 14px; pointer-events: none; }
-#forecast .title { font-weight: 700; margin-bottom: 4px; display: flex; justify-content: space-between; gap: 10px; }
-#forecast .lvl { font-weight: 400; color: var(--muted); font-size: 12px; }
-#forecast .danger { color: var(--bad); font-weight: 700; font-size: 16px; }
-#forecast .alert { color: #fff; background: var(--impact); border-radius: 6px; padding: 2px 8px; font-weight: 700; display: inline-block; animation: blink 0.8s infinite alternate; }
 @keyframes blink { to { opacity: 0.6; } }
 #banner { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; border-color: var(--warn); color: var(--warn); font-weight: 600; }
 #banner[hidden] { display: none; }
@@ -139,7 +134,6 @@ label { font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
   header { font-size: 13px; padding: 6px 8px 12px; }
   #hud { gap: 4px 10px; }
   .res { gap: 4px 10px; }
-  #forecast { font-size: 12px; min-width: 0; max-width: 60%; padding: 6px 8px; }
   #banner { top: auto; bottom: 60px; font-size: 12px; flex-wrap: wrap; justify-content: center; width: 90%; }
   #ticker { display: none; }
 }
@@ -329,7 +323,7 @@ table.kv td:last-child { text-align: right; font-variant-numeric: tabular-nums; 
 }
 
 /* ── 3D overview + map views ─────────────────────────────────────────────── */
-#forecast, #banner, #ticker { z-index: 4; }
+#impact-clock, #banner, #ticker { z-index: 4; }
 .zoom { z-index: 4; }
 #world3d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 1; touch-action: none; background: #12161c; }
 #world-labels { position: absolute; inset: 0; pointer-events: none; z-index: 2; overflow: hidden; }
@@ -578,10 +572,6 @@ h4 .ic, .schip .ic, .hstat .ic, .legend .ic, .chip .ic { width: 1.05em; height: 
   #pip-slot.on { display: none; }
   .tab { padding: 8px 6px; font-size: 13px; }
 
-  /* Forecast: a compact card; tap it for the details. */
-  #forecast { pointer-events: auto; cursor: pointer; font-size: 12px; min-width: 0; max-width: 46%; padding: 5px 9px; top: 6px; left: 6px; }
-  #forecast:not(.open) .muted, #forecast:not(.open) .small { display: none; }
-  #forecast .danger { font-size: 13px; }
 
   #viewbar { top: 6px; right: 6px; bottom: auto; }
   #viewbar button { padding: 4px 9px; font-size: 12px; }
@@ -655,9 +645,6 @@ button.toggled { border-color: var(--accent); background: rgba(78, 225, 193, 0.1
 .land-chip { border-color: #ffd36b !important; color: #ffd36b; }
 
 /* The climb to the win: goal card and victory screen */
-.goal { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); }
-.goal-step { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
-.goal-step b { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .dash-title h2.good { color: var(--good); }
 .victory { max-width: 620px; text-align: center; }
 .victory-scene { position: relative; height: 210px; margin-bottom: 14px; border-radius: 12px; overflow: hidden;
@@ -704,4 +691,31 @@ button.toggled { border-color: var(--accent); background: rgba(78, 225, 193, 0.1
   #signal-note { bottom: 36px; font-size: 12px; }
   .map-wrap.view-map #signal-note { display: block; bottom: 44px; max-width: calc(100% - 20px); }
   #banner:not([hidden]) ~ #signal-note { bottom: 96px; }
+}
+/* One persistent disclosure above the side menu tabs. */
+#forecast { margin: 8px 12px; flex: none; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); font-size: 11px; line-height: 13px; }
+#forecast-header, #forecast-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#forecast-header { position: relative; width: 100%; height: 30px; align-items: center; text-align: left; border: none; border-radius: 9px 9px 0 0; background: #12161c; font-size: 13px; padding: 0; }
+#forecast-header span { padding-left: 8px; }
+#forecast-header i { position: absolute; right: 12px; width: 7px; height: 7px; border: solid var(--muted); border-width: 2px 2px 0 0; transform: rotate(-45deg); }
+#forecast-header[aria-expanded=false] i { transform: rotate(135deg); }
+#forecast-body > div { padding: 5px 7px; display: flex; flex-direction: column; gap: 4px; }
+#forecast-body #goals { border-left: 1px solid var(--line); }
+#forecast-header[aria-expanded=false] + #forecast-body > div { flex-direction: row; align-items: center; }
+#forecast-info > b { font-size: 12px; line-height: 17px; }
+#forecast-info .small, #goals .small { font-size: 10px; line-height: 12px; }
+#forecast-info .lvl { font-size: inherit; }
+#forecast-info .danger, #impact-clock .danger { color: var(--bad); font-weight: bold; }
+#forecast-info .alert, #impact-clock .alert { background: var(--impact); color: white; font-size: 10px; line-height: 12px; font-weight: bold; padding: 5px 6px; border-radius: 5px; text-align: center; }
+.goal-row { display: flex; align-items: center; gap: 5px; }
+.goal-row > span:last-child { min-width: 0; }
+.goal-row b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ring { display: inline-grid; place-items: center; width: 34px; height: 34px; flex: none; font: bold 10px monospace; border-radius: 50%; background: radial-gradient(circle closest-side, var(--panel) 82%, transparent 85%), conic-gradient(var(--accent) var(--fill), var(--line) 0); }
+#goals > .ring { width: 24px; height: 24px; font-size: 8px; }
+.ring.won { color: var(--accent); font-size: 17px; }
+.ring.warn, .ring.warn + * { color: var(--warn); --accent: var(--warn); }
+.ring.muted + * { color: var(--muted); }
+#impact-clock { display: none; }
+@media (max-width: 860px), (max-height: 500px) {
+  #impact-clock { display: flex; position: absolute; left: 6px; top: 6px; height: 32px; align-items: center; padding: 4px 7px; border-radius: 7px; background: var(--panel); pointer-events: none; font-size: 12px; }
 }

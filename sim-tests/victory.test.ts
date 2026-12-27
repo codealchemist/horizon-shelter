@@ -1,4 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { ok } from './setup.ts';
+
+const markup = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+ok('Forecast lives between preview and tabs', /<aside>[\s\S]*id="pip-slot"[\s\S]*id="forecast"[\s\S]*id="tabs"/.test(markup));
+ok('One disclosure controls both columns', markup.includes('aria-expanded="true" aria-controls="forecast-body"'));
 
 const st = await import('../src/state.ts');
 const sim = await import('../src/sim.ts');
@@ -183,7 +188,7 @@ const held = (s: any) => sim.goalProgress(s).held;
     const goal = await load('/src/ui/goal.ts');
     const { buildPanel } = await load('/src/ui/side.ts');
     const { UI } = await load('/src/ui.ts');
-    const { setLang } = await load('/src/i18n.ts');
+    const { setLang, t } = await load('/src/i18n.ts');
     const { defaultTheme } = await load('/src/theme.ts');
     const { createState, applyRegions, PLOTS } = await load('/src/state.ts');
     const { startWave, build, advanceClock } = await load('/src/sim.ts');
@@ -193,9 +198,46 @@ const held = (s: any) => sim.goalProgress(s).held;
       setLang(lang);
       const s = createState(1);
       const pages: string[] = [];
-      const panel = (sel: any = null) => { const h = buildPanel(s, sel, defaultTheme()); pages.push(h, goal.goalChip(s)); return h; };
-      ok(`${lang}: the goal shows from the start, the chip not yet`, panel().includes('0/20') && goal.goalChip(s) === '');
+      const panel = () => {
+        const html = goal.goalCard(s);
+        pages.push(html, goal.goalSummary(s));
+        return html;
+      };
+      ok(`${lang}: both goals views show from the start`, panel().includes('0/20') && goal.goalSummary(s).includes("0/20"));
+      ok(`${lang}: Build has no goal`, !buildPanel(s, null, defaultTheme()).includes('class="goal"'));
+      ok(`${lang}: hold ring starts muted`, panel().split('class="goal-row"')[3].includes('class="ring muted"'));
+      ok(`${lang}: all three steps and pending value visible`, [t('goal.pending'), t('goal.holdShort'), t('goal.claim'), t('goal.hold')].every(label => panel().includes(label)));
+      ok(`${lang}: the short hold label retains the full tooltip and accessible name`, panel().includes(`title="${t('goal.hold')}"`) && panel().includes(`aria-label="${t('goal.hold')}"`));
+      s.wave.elapsedSec = s.wave.durationSec / 2;
+      ok(`${lang}: mid-wave progress fills both rings fractionally with a rounded label`,
+        [panel(), goal.goalSummary(s)].every(h => h.includes('--fill:2.5%') && h.includes('>3%</span>')));
+      s.wave.elapsedSec = 0;
+      const lines: Record<string, string> = {};
+      const card = Object.assign(Object.create(UI.prototype), {
+        desktopExpanded: true, compactExpanded: true,
+        els: { 'forecast-header': { setAttribute(key: string, value: string) { lines[key] = value; } } },
+        set(name: string, html: string) { lines[name] = html; },
+      });
+      const line = () => { card.renderForecast(s); return lines['forecast-info']; };
+      ok(`${lang}: unknown impact countdown`, line().includes(t('forecast.in')) && /\d+:\d+/.test(line()));
+      s.wave.revealedAt = 0;
+      ok(`${lang}: known disaster and time`, line().includes(t('d.' + s.wave.events[0])) && /\d+:\d+/.test(line()));
+      card.desktopExpanded = card.compactExpanded = false;
+      ok(`${lang}: collapsed red countdown matches compact map`, line() === lines['impact-clock'] && /class="danger"/.test(line()) && line().includes(t('forecast.in')));
+      ok(`${lang}: header contains only titles and chevron`, lines['aria-expanded'] === 'false' &&
+        lines['forecast-header'] === `<span>${t('forecast')}</span><span>${t('goals')}</span><i aria-hidden="true"></i>`);
+      s.wave.impactTriggered = true;
+      ok(`${lang}: collapsed and map impact pill`, line() === lines['impact-clock'] && line().includes(`class="alert">${t('forecast.now')}</span>`));
+      s.wave.impactEnded = true;
+      ok(`${lang}: collapsed recovery countdown`, line().includes(t('nextWave')) && /\d+:\d+/.test(line()));
+      s.wave.impactEnded = false;
+      card.desktopExpanded = card.compactExpanded = true;
+      ok(`${lang}: impact alert`, line().includes(t('forecast.now')));
+      s.wave.impactEnded = true;
+      ok(`${lang}: recovery countdown`, line().includes(t('nextWave')) && /\d+:\d+/.test(line()));
       startWave(s, 21);
+      ok(`${lang}: full wave ring and empty hold ring`, panel().includes('--fill:100%') && goal.goalSummary(s).includes('--fill:0%'));
+      ok(`${lang}: unchecked mountain step and climb hint`, panel().includes(`class="ring muted" style="--fill:0%" role="img" aria-label="${t('goal.claimPending')}"`) && panel().includes(t('goal.where').replace('{n}', String(-MOUNTAIN.topRow))));
       s.resources.materials = 5000;
       const r = generateRegion(50, 0, -2, 7);
       s.frontier[0] = generateRegion(51, 0, -3, 8);
@@ -203,21 +245,33 @@ const held = (s: any) => sim.goalProgress(s).held;
       s.regions.push(r);
       applyRegions(s);
       quiet(s);
+      const { regionName } = await load('/src/sim.ts');
+      ok(`${lang}: full region name in the claim label and tooltip`,
+        panel().includes(`title="${regionName(r)}" aria-label="${regionName(r)}">${regionName(r)}</b>`));
+      const claimed = panel();
+      ok(`${lang}: claimed region shows construction hint`,
+        claimed.includes(t('goal.noBuildings')) && claimed.includes(t('goal.holdShort')) &&
+        claimed.includes('00:00 / 07:30') && claimed.includes(t('goal.claimDone')));
       const p = PLOTS.find((q: any) => q.region === r.id);
-      const plot = panel({ sector: p.sector, slot: p.slotIndex });
+      const plot = buildPanel(s, { sector: p.sector, slot: p.slotIndex }, defaultTheme());
+      pages.push(plot);
       ok(`${lang}: a mountain plot shows its rule and the higher price`, plot.includes('30%') && plot.includes(`🧱${Math.ceil(65 * MOUNTAIN.costMult * (p.tags.includes('acid') ? cfg.REINFORCED.costMult : 1))}`));
       const b = build(s, 'defense', p.sector, p.slotIndex);
       b.progress = 1;
       advanceClock(s, 90, true);
-      ok(`${lang}: the chip and the card count the time held`, goal.goalChip(s).includes('01:30') && panel().includes('01:30 / 07:30'));
+      ok(`${lang}: the Goals header and the card count the time held`, goal.goalSummary(s).includes('01:30') && panel().includes('01:30 / 07:30'));
+      ok(`${lang}: checked claim and partial hold`, panel().includes(`class="ring won" style="--fill:100%" role="img" aria-label="${t('goal.claimDone')}">✓`) && goal.goalSummary(s).includes('--fill:20%'));
       b.hp -= 5;
-      ok(`${lang}: a damaged building is pointed out`, panel().includes('class="small warn"') && goal.goalChip(s).includes('warn'));
+      ok(`${lang}: a damaged building is pointed out`, panel().includes('class="small warn"') && goal.goalSummary(s).includes('warn'));
+      ok(`${lang}: collapsed damage warning retains target`, goal.goalSummary(s).includes('ring warn') && goal.goalSummary(s).includes('/ 07:30'));
+      ok(`${lang}: expanded hold ring warns about damage`, panel().includes('class="ring warn"'));
       b.hp = b.maxHp;
       advanceClock(s, 460, true);
       panel();
+      ok(`${lang}: victory and report`, goal.goalSummary(s).includes(t('goal.chipWon')) && panel().includes(t('goal.report')));
       pages.push(goal.victoryHtml(s, ''), goal.victoryHtml(s, 'report'));
 
-      // the win opens the victory screen once, and the chip opens it again
+      // the win opens the victory screen once, and the report button opens it again
       const opened: string[] = [];
       const ui = Object.assign(Object.create(UI.prototype), {
         getState: () => s, gameStarted: true, modal: null, pointerBusy: true, renderer: {},
@@ -226,7 +280,7 @@ const held = (s: any) => sim.goalProgress(s).held;
       s.pendingReport = null;
       ui.update(); ui.update();
       ui.onClick({ target: { closest: () => ({ dataset: { act: 'goal' } }) } });
-      ok(`${lang}: winning opens the victory screen once, the chip reopens it (${opened})`, opened.join() === 'victory,victory' && !s.pendingVictory);
+      ok(`${lang}: winning opens the victory screen once, the report button reopens it (${opened})`, opened.join() === 'victory,victory' && !s.pendingVictory);
       const bad = pages.map((h) => h.replace(/<[^>]*>/g, ' ').match(raw)?.[0]).filter(Boolean);
       ok(`${lang}: every text is filled in (${bad.join(' ') || 'yes'})`, bad.length === 0);
     }
