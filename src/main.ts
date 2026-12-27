@@ -6,6 +6,7 @@ import { Minimap } from './minimap';
 import { Renderer } from './render';
 import { AUTOSAVE, saveSlot } from './save';
 import { activeEvents, advanceClock, tick } from './sim';
+import { waveSounds } from './sound';
 import { createState, GameState, landBounds } from './state';
 import { loadTheme } from './theme';
 import type { World3D } from './three/world';
@@ -26,6 +27,7 @@ let world: World3D | null = null;
 function startGame(s: GameState) {
   state = s;
   lastWave = s.wave.number;
+  waveSounds.reset(s);
   renderer.fit();
   world?.reset();
   running = true;
@@ -89,6 +91,7 @@ const dev = {
     state.pendingVictory = false;
     ui.closeModal();
     lastWave = state.wave.number;
+    waveSounds.reset(state);
     ui.update();
     return dev.summary();
   },
@@ -137,6 +140,7 @@ function frame(now: number) {
       saveSlot(AUTOSAVE, state);
     }
   }
+  waveSounds.update(state);
   // When a disaster strikes, jump to the overview (if enabled) to watch it unfold.
   const striking = activeEvents(state).length > 0;
   if (striking && !wasStriking && theme.view.autoOverview) ui.setView('overview');

@@ -351,12 +351,14 @@ export function hasSpare(s: GameState) {
   return s.buildings.some((b) => b.hp > 0 && freeSpares(s, b) > 0);
 }
 
-export function orderSpare(s: GameState, p: Person) {
-  if (p.localShelter || p.swapOrder || !hasSpare(s) || !orderArrives(s, p)) return;
+/** Order a robot to fetch a charged spare battery. Returns whether the order was taken. */
+export function orderSpare(s: GameState, p: Person): boolean {
+  if (p.localShelter || p.swapOrder || !hasSpare(s) || !orderArrives(s, p)) return false;
   rememberOrder(p, 'spare');
   p.swapOrder = true;
   p.chargeOrder = false;
   p.parked = null;
+  return true;
 }
 
 function swapBattery(p: Person) {
@@ -501,9 +503,11 @@ export function repairQueue(s: GameState, b: Building): Person[] {
   return s.people.filter((p) => p.injured && p.dest.kind === 'queue' && p.dest.uid === b.uid).sort((a, c) => a.queuedAt - c.queuedAt);
 }
 
-/** Take a robot out of the repair queue: it needs pickup again. */
-export function leaveQueue(p: Person) {
-  if (p.dest.kind === 'queue') setDest(p, 'loiter', null);
+/** Take a robot out of the repair queue: it needs pickup again. Returns whether it was in one. */
+export function leaveQueue(p: Person): boolean {
+  if (p.dest.kind !== 'queue') return false;
+  setDest(p, 'loiter', null);
+  return true;
 }
 
 /** Where a helper or truck takes the robot it carries: the nearest working facility with a station for it, else the nearest one's queue. */
@@ -648,12 +652,16 @@ export function canShelterHere(s: GameState, b: Building, p: Person) {
   return p.job === b.uid && p.at === b.uid && p.inside === 'work' && canWork(p) && guestRoom(s, b) > 0;
 }
 
-/** Reserve each place immediately so a crew order also respects incoming robots. */
-export function shelterHere(s: GameState, b: Building, crew = s.people) {
+/** Reserve each place immediately so a crew order also respects incoming robots. Returns whether any robot took it. */
+export function shelterHere(s: GameState, b: Building, crew = s.people): boolean {
+  let taken = false;
   for (const p of crew) {
-    if (canShelterHere(s, b, p) && orderArrives(s, p)) enterLocalShelter(p, b);
+    if (!canShelterHere(s, b, p) || !orderArrives(s, p)) continue;
+    enterLocalShelter(p, b);
+    taken = true;
   }
   syncBuildings(s);
+  return taken;
 }
 
 function enterLocalShelter(p: Person, b: Building) {
@@ -670,9 +678,11 @@ function clearLocalShelter(p: Person) {
   delete p.restartIn;
 }
 
-/** Order a robot sheltering at its workplace back to work. */
-export function restartWorker(s: GameState, p: Person) {
-  if (p.restartIn === undefined && orderArrives(s, p)) p.restartIn = PEOPLE.shelterRestartSec;
+/** Order a robot sheltering at its workplace back to work. Returns whether the order was taken. */
+export function restartWorker(s: GameState, p: Person): boolean {
+  if (p.restartIn !== undefined || !orderArrives(s, p)) return false;
+  p.restartIn = PEOPLE.shelterRestartSec;
+  return true;
 }
 
 /**
@@ -1068,10 +1078,12 @@ export function updatePeople(s: GameState, dt: number, report: Report | null) {
 export const canCancelCharge = (p: Person) => p.chargeOrder || p.dest.kind === 'charge';
 export const canSetUntilFlat = (p: Person) => !p.localShelter && !p.injured && !flat(p) && p.dest.kind !== 'charge';
 
-/** Send a robot to charge (it waits at the station once full), or cancel the order. */
-export function orderCharge(s: GameState, p: Person, on: boolean) {
-  if (on && (p.localShelter || p.injured || p.chargeOrder)) return;
-  if (orderArrives(s, p)) setCharge(p, on);
+/** Send a robot to charge (it waits at the station once full), or cancel the order. Returns whether the order was taken. */
+export function orderCharge(s: GameState, p: Person, on: boolean): boolean {
+  if (on && (p.localShelter || p.injured || p.chargeOrder)) return false;
+  if (!orderArrives(s, p)) return false;
+  setCharge(p, on);
+  return true;
 }
 
 function setCharge(p: Person, on: boolean) {
@@ -1086,9 +1098,9 @@ function setCharge(p: Person, on: boolean) {
   if (on) { p.untilFlat = false; p.parked = null; p.swapOrder = false; }
 }
 
-/** Keep working until the battery runs out (skip the trip to charge at 20%), or go back to charging at 20%. */
-export function setUntilFlat(s: GameState, p: Person, on: boolean) {
-  if (on && p.untilFlat || !orderArrives(s, p)) return;
+/** Keep working until the battery runs out (skip the trip to charge at 20%), or go back to charging at 20%. Returns whether the order was taken. */
+export function setUntilFlat(s: GameState, p: Person, on: boolean): boolean {
+  if (on && p.untilFlat || !orderArrives(s, p)) return false;
   if (on) {
     rememberOrder(p, 'untilFlat');
     p.chargeOrder = false;
@@ -1101,11 +1113,14 @@ export function setUntilFlat(s: GameState, p: Person, on: boolean) {
     }
   }
   p.untilFlat = on;
+  return true;
 }
 
-/** A robot waiting at a charging station goes back to its job (or, with none, to the Main Shelter). */
-export function backToWork(s: GameState, p: Person) {
-  if (orderArrives(s, p)) resumeWork(p);
+/** A robot waiting at a charging station goes back to its job (or, with none, to the Main Shelter). Returns whether the order was taken. */
+export function backToWork(s: GameState, p: Person): boolean {
+  if (!orderArrives(s, p)) return false;
+  resumeWork(p);
+  return true;
 }
 
 function resumeWork(p: Person) {
