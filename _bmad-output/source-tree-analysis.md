@@ -19,7 +19,7 @@ horizon-shelter/
 ├── netlify.toml                # Build command, publish dir, Node 22, cache and security headers
 ├── CLAUDE.md                   # Agent rules: workflow, conventions, in-page globals
 ├── README.md                   # Commands, deploy/install, 3D model pipeline, sim tests, code map
-├── horizon-shelter-game-design-prototype-specs-gdd.md   # Design doc and tuning spec (19 sections)
+├── horizon-shelter-game-design-prototype-specs-gdd.md   # Design doc index (19 chapters in docs/design/)
 ├── skills-lock.json            # Pinned BMAD / Game Dev Studio skills (installed by PR #104)
 ├── src/                        # ── The game ──
 │   ├── main.ts                 # ★ ENTRY POINT: creates state, UI, renderer, minimap; lazy-loads World3D; frame loop; `hs` globals
@@ -27,7 +27,9 @@ horizon-shelter/
 │   ├── config.ts               # ★ Every balance number and the map layout ([GDD] marks spec values)
 │   ├── state.ts                # ★ GameState and entity types, plots, regions applied, derived values, createState
 │   ├── sim.ts                  # ★ Simulation step: waves, disasters, economy, research, collapse, land, victory
-│   ├── people.ts               # ★ Robots: orders, jobs, batteries, rescues, pickup, repair queue, drones, cover, damage
+│   ├── people.ts               # ★ Robots: each turn's steps, which live in the files below
+│   ├── orders.ts, cancel.ts, dest.ts, movement.ts, crews.ts, cover.ts, batteries.ts,
+│   │   pickup.ts, maintenance.ts, damage.ts, drones.ts, domes.ts   # Robots by concern
 │   ├── trucks.ts               # Truck depots and their trucks
 │   ├── bots.ts                 # Co-op bot allies and the solo autopilot
 │   ├── regions.ts              # Seeded generation of new land (features, plots, traits, names)
@@ -39,7 +41,7 @@ horizon-shelter/
 │   ├── render.ts               # Map information canvas, map camera and taps
 │   ├── minimap.ts              # Overview minimap
 │   ├── batteryMarkers.ts       # Battery and charging markers shared by the canvas and labels
-│   ├── ui.ts                   # ★ UI class: HUD, Forecast/Goals card, view bar, menu, modals, click and key dispatch
+│   ├── ui.ts                   # ★ UI class: state, modals, views, per-frame redraw
 │   ├── i18n.ts                 # English and Spanish strings (about 1,590 lines)
 │   ├── icons.ts                # Emoji → Tabler SVG icons; canvas icon images
 │   ├── sound.ts                # Synthesised sounds, settings, phase-change sounds
@@ -61,7 +63,10 @@ horizon-shelter/
 │   │   └── scenery.ts          # Scenery kit loader, instanced props
 │   └── ui/                     # ── HTML panels ──
 │       ├── helpers.ts          # Shared HTML helpers and InfoCtx
-│       ├── side.ts             # Side tabs: Build (plot, building, robot, pickup), Research, Reports, Log, Graphics, Dev
+│       ├── actions/            # What each button does, one file per area
+│       ├── keys.ts             # Keyboard shortcuts
+│       ├── hud.ts, forecast.ts, menu.ts, modals.ts, sidePanel.ts …   # Header, card, menu, modals, open tab
+│       ├── side/               # Side tabs, one file each; buildings/ has each building type's card section
 │       ├── report.ts           # Event report modal and history
 │       ├── goal.ts             # Goals rows, progress ring, victory screen
 │       ├── land.ts             # Offered regions and plot traits
@@ -116,12 +121,11 @@ The game. **Entry point:** `src/main.ts`, loaded by `index.html`. Sim modules (`
 Everything 3D. Reads state, never changes it. `world.ts` is loaded lazily so the UI appears before WebGL starts.
 
 ### `src/ui/`
-HTML-string panels. Each info panel is one file and a pure function of `InfoCtx`. `side.ts` is the busiest file for
-merge conflicts (issue #99).
+HTML-string panels. Each info panel is one file and a pure function of `InfoCtx`. Clicks are handled in
+`actions/`, one file per area.
 
 ### `sim-tests/`
-The safety net for rules. New features usually add checks here; the convention proposed in #99 is one test file per
-feature.
+The safety net for rules. New features add checks here, in one test file per feature.
 
 ### `art/` and `public/models/`
 Source scripts and shipped results of the model pipeline. Every shipped model except `scenery.glb` has a

@@ -59,7 +59,7 @@ ECS or network layer.
   in `stepSim` (§5).
 - **Commands:** player and bot actions are ordinary exported functions (`build`, `repair`, `demolish`, `startResearch`,
   `setCover`, `claimLand`, `assignJob`, `orderCharge`, `sendPickup`, `shelterHere`, …). Every order to a robot passes
-  `orderArrives` (`src/people.ts`), which is where lightning-storm signal loss is applied.
+  `orderArrives` (`src/orders.ts`), which is where lightning-storm signal loss is applied.
 - **Presentation:** `World3D`, `Renderer`, `Minimap` and `UI` read the state each frame (UI every 0.2 s) and redraw.
   Views keep their own caches (instanced meshes, label elements) keyed by building uid and robot id.
 - **Headless boundary:** `sim.ts`, `people.ts`, `state.ts`, `bots.ts` (and `trucks.ts`, `regions.ts`, `ground.ts`,
@@ -89,7 +89,7 @@ There is no database. The data model is the TypeScript interfaces in `src/state.
 | `hs.lang` | `en` or `es` |
 | `hs.theme` | Graphics and Dev settings (`src/theme.ts`) |
 | `hs.sound` | sound on/off and volume, kept apart from the theme |
-| `hs.forecastExpanded` | Forecast and Goals card expanded or collapsed (desktop, `src/ui.ts`) |
+| `hs.forecastExpanded` | Forecast and Goals card expanded or collapsed (desktop, `src/ui/forecast.ts`) |
 
 Old saves are upgraded in `fromSaveFile` by merging over a fresh state; saves below version 5 (before robots) and from
 newer versions are rejected.
@@ -124,15 +124,15 @@ Bots (`runBots`) run after `tick` in the browser, taking one decision every `9 s
 | Disasters and damage | `sim.ts` (`impactPulse`), `config.ts` (`DISASTER_DEFS`, `IMPACT`) | Damage pulses; mitigation stack (climate tech → domes → `eng_1` → hubs → forecast) |
 | Early warning | `sim.ts` (`sensorForecast`, `forecast`, `warningLevel`) | Levels 0–3 from Detection Stations and `det_*` techs |
 | Economy and energy | `sim.ts` (`economy`, `energy`, `materialRate`, `incomeCapacity`) | Production by crew performance × power ratio × HP |
-| Construction and repair | `sim.ts` (`build`, `repair`, `repairCost`), `people.ts` (`joinRepair`, crews) | Crews of up to 4; emergency repairs during strikes |
+| Construction and repair | `sim.ts` (`build`, `repair`, `repairCost`), `crews.ts` (`joinRepair`, crews) | Crews of up to 4; emergency repairs during strikes |
 | Research | `sim.ts` (`startResearch`, `researchSpeed`, `researchBonus`) | One tech at a time, only in the Engineering Hub |
-| Robots | `people.ts` | Jobs, walking, batteries and charging, spares, rescues, wear and breakdowns, damage, death |
-| Take cover and shelter | `people.ts` (`mustCover`, `inCoverArea`, `shelterHere`), `sim.ts` (`setCover`) | Cover only in threatened areas; places and protection per building |
-| Lost signal | `people.ts` (`orderArrives`, `hasSignal`), `config.ts` (`SIGNAL`) | 10% chance an order is lost in a lightning storm |
-| Repair Facility and pickup | `people.ts` (`needPickup`, `sendPickup`, `joinQueue`, `repairQueue`) | Damaged robots are carried; queue with damaged-first priority |
+| Robots | `people.ts` (each turn's steps), `batteries.ts`, `crews.ts`, `movement.ts`, `damage.ts` | Jobs, walking, batteries and charging, spares, rescues, wear and breakdowns, damage, death |
+| Take cover and shelter | `cover.ts` (`mustCover`, `inCoverArea`), `crews.ts` (`shelterHere`), `sim.ts` (`setCover`) | Cover only in threatened areas; places and protection per building |
+| Lost signal | `orders.ts` (`orderArrives`, `hasSignal`), `config.ts` (`SIGNAL`) | 10% chance an order is lost in a lightning storm |
+| Repair Facility and pickup | `pickup.ts` (`needPickup`, `sendPickup`, `joinQueue`, `repairQueue`) | Damaged robots are carried; queue with damaged-first priority |
 | Truck depots | `trucks.ts` | Automatic pickup per zone; trucks avoid struck areas |
-| Cargo drones | `people.ts` (`updateDrones`, `neededCargo`) | Deliveries every 8–14 h; robots carry crates to the shelter |
-| Defense domes and sewers | `people.ts` (`coverageAt`, `domesOver`), `state.ts` (`sewerGuard`) | Domes cut damage (not floods); sewers guard their zone from floods |
+| Cargo drones | `drones.ts` (`updateDrones`, `neededCargo`) | Deliveries every 8–14 h; robots carry crates to the shelter |
+| Defense domes and sewers | `domes.ts` (`coverageAt`, `domesOver`), `state.ts` (`sewerGuard`) | Domes cut damage (not floods); sewers guard their zone from floods |
 | Defects | `sim.ts` (`updateDefects`, `breakDown`) | 1–2 breakdowns per 3–6 waves on self-running buildings |
 | Collapse and recovery | `sim.ts` (`collapse`, `regroup`) | Only struck districts fall; recovery mode bonuses |
 | New land | `regions.ts`, `state.ts` (`applyRegions`, `refillFrontier`, `claimRegion`), `sim.ts` (`claimLand`, `updateHazards`) | Seeded regions, plot traits, reinforced builds, hazards |
@@ -181,7 +181,7 @@ areas, the selection and robot markers (damaged, flat, low or charging battery, 
   (`mxFrame`, `stackBar`, `meter`, `sparkline`, `miniBars`, `chip`, `tabsRow`, `filterRow`, `ruleCards`).
 - `iconize` (`src/icons.ts`) swaps emoji for Tabler SVG icons when HTML is written. Text comes from `src/i18n.ts` (EN
   and ES side by side, grouped by panel).
-- Sounds are asked for in `src/ui.ts` for player actions; `waveSounds` in `src/sound.ts` is polled each frame for phase
+- Sounds are asked for in `src/ui/actions/` for player actions; `waveSounds` in `src/sound.ts` is polled each frame for phase
   changes.
 
 ## 8. Rules and Balance Configuration
@@ -223,11 +223,10 @@ Details: [deployment-guide.md](./deployment-guide.md).
 ## 11. Constraints and Risks for New Work
 
 - **Headless rule:** new sim code must stay DOM-free, or the sim tests and balance runs break.
-- **Hotspot files:** `src/ui/side.ts`, `src/ui.ts` (`onClick`, `onKey`), `src/people.ts` (`updatePeople`,
-  `chooseDest`), the design doc and two large test files cause most merge conflicts between parallel agent PRs. Issue
-  #99 has a step-by-step split plan with no behaviour change.
-- **Large files:** `src/i18n.ts` (about 1,590 lines), `src/three/world.ts` (about 1,360), `src/people.ts` (about
-  1,230), `src/ui.ts` (about 870), `src/sim.ts` (about 840).
+- **Shared files:** issue #99 split the files that caused most merge conflicts between parallel agent PRs (side panel,
+  clicks and keys, robots, design doc). `CLAUDE.md` ("Keeping changes apart") has the rules that keep them apart.
+- **Large files:** `src/i18n.ts` (about 1,590 lines), `src/three/world.ts` (about 1,360), `src/sim.ts` (about
+  840).
 - **Single-threaded sim:** the sim runs on the main thread with the renderer; fast-forward and bot runs share it.
 - **No networking:** "co-op" is local bots. Real multiplayer would need a different state ownership model.
 - **Naming debt:** robots are still `Person`, `people`, `injured` in code; user-facing text must say robots.

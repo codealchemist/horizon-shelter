@@ -65,8 +65,8 @@ section, run `npm run check` and compare `npm run balance` before and after.
 ### Add a building type
 1. Add the id to `BuildingType` and `BUILDING_TYPES`, and a `BuildingDef` in `BUILDINGS` (`src/config.ts`); add
    `SHELTER` places if not the default.
-2. Add its rules in the sim (`src/sim.ts` or `src/people.ts`), keeping them headless.
-3. Add strings (EN and ES) in `src/i18n.ts`, a building card section in `src/ui/side.ts`, a colour in the theme.
+2. Add its rules in the sim (`src/sim.ts`, or a step in the robot file for its concern), keeping them headless.
+3. Add strings (EN and ES) in `src/i18n.ts`, a building card section in `src/ui/side/buildings/`, a colour in the theme.
 4. Add a procedural model in `src/three/models.ts`, then a Blender (or Sculta) model with a `.parts.json` sidecar in
    `public/models/`.
 5. Teach the bots (`src/bots.ts`) if allies should build it, and add sim tests.
@@ -76,9 +76,8 @@ Add a key with both `en` and `es` in `src/i18n.ts`, grouped with its panel. Plai
 `…1` keys for counts of one. Robots are "robots" in text even though code says `people`.
 
 ### Add a button or shortcut
-Render it with `data-act="name:arg"` and handle `name` in `UI.onClick` (`src/ui.ts`); shortcuts go in `UI.onKey`.
-Ask for the matching action sound in `src/ui.ts`. (Issue #99 proposes moving these into per-area action files and a
-key table.)
+Render it with `data-act="name:arg"` and handle `name` in its area's file in `src/ui/actions/`, which also asks for
+the matching action sound. A shortcut is a row in `src/ui/keys.ts`.
 
 ### Add an icon
 Write the emoji in the string and add it to `EMOJI_ICON` in `src/icons.ts`; on the canvas use `iconImage(name, color)`.

@@ -5,7 +5,20 @@ import * as THREE from 'three';
 import { HOME, WORLD } from '../config';
 import { SOIL } from '../soil';
 
-export { clamp01, fbm, HILL_H, heightAt, LOW_H, MESA_H, OX, OZ, padHeight, RIVER_LEVEL, riverY, smooth } from '../ground';
+export {
+  clamp01,
+  fbm,
+  heightAt,
+  HILL_H,
+  LOW_H,
+  MESA_H,
+  OX,
+  OZ,
+  padHeight,
+  RIVER_LEVEL,
+  riverY,
+  smooth,
+} from '../ground';
 import {
   fbm,
   heightAt,
