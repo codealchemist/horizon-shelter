@@ -84,16 +84,13 @@ main { flex: 1; display: flex; min-height: 0; }
 #map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 2; touch-action: none; cursor: grab; }
 .map-wrap.view-overview #map { visibility: hidden; pointer-events: none; }
 #map:active { cursor: grabbing; }
-aside { width: 360px; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); min-height: 0; }
+aside { overflow-y: auto; width: 360px; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); min-height: 0; }
 #tabs { display: flex; overflow-x: auto; border-bottom: 1px solid var(--line); flex: none; }
 .tab { flex: 1; border: none; border-radius: 0; background: transparent; padding: 10px 8px; font-size: 14px; white-space: nowrap; color: var(--muted); border-bottom: 2px solid transparent; }
 .tab.on { color: var(--text); border-bottom-color: var(--accent); }
-#panel { padding: 10px 14px 20px; overflow-y: auto; flex: 1; }
+#panel { padding: 10px 14px 20px; overflow-y: auto; flex: 1 0 120px; }
 
 .card { background: rgba(23, 27, 34, 0.9); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; backdrop-filter: blur(4px); }
-#forecast .lvl { font-weight: 400; color: var(--muted); font-size: 12px; }
-#forecast .danger { color: var(--bad); font-weight: 700; font-size: 13px; }
-#forecast .alert { color: #fff; background: var(--impact); border-radius: 6px; padding: 2px 8px; font-weight: 700; display: inline-block; animation: blink 0.8s infinite alternate; }
 @keyframes blink { to { opacity: 0.6; } }
 #banner { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; border-color: var(--warn); color: var(--warn); font-weight: 600; }
 #banner[hidden] { display: none; }
@@ -326,7 +323,7 @@ table.kv td:last-child { text-align: right; font-variant-numeric: tabular-nums; 
 }
 
 /* ── 3D overview + map views ─────────────────────────────────────────────── */
-#forecast, #banner, #ticker { z-index: 4; }
+#impact-clock, #banner, #ticker { z-index: 4; }
 .zoom { z-index: 4; }
 #world3d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 1; touch-action: none; background: #12161c; }
 #world-labels { position: absolute; inset: 0; pointer-events: none; z-index: 2; overflow: hidden; }
@@ -692,50 +689,30 @@ button.toggled { border-color: var(--accent); background: rgba(78, 225, 193, 0.1
   .map-wrap.view-map #signal-note { display: block; bottom: 44px; max-width: calc(100% - 20px); }
   #banner:not([hidden]) ~ #signal-note { bottom: 96px; }
 }
-
-/* Allow the Spanish warning, risk sectors and shelter count the same space in either selection. */
-#forecast { --card-max-height: 168px; --mini: calc(max(var(--forecast-width, 0px), var(--goals-width, 0px)) + 14px);
-  position: absolute; top: 10px; left: 10px; width: 392px; display: flex; gap: 6px; align-items: flex-start; font-size: 13px; pointer-events: none; }
-#forecast [data-title] { position: absolute; visibility: hidden; width: max-content; font: bold 12px system-ui; }
-#forecast .card { width: calc(100% - var(--mini) - 6px); padding: 0; transition: width 220ms ease; }
-#forecast .card:not(.mini) { height: var(--card-max-height); max-height: var(--card-max-height); }
-#forecast .mini { width: var(--mini); }
-@media (prefers-reduced-motion: reduce) { #forecast .card { transition: none; } }
-#forecast button { pointer-events: auto; }
-#forecast .card > button { display: flex; align-items: center; justify-content: space-between; gap: 3px; flex-wrap: wrap; width: 100%; min-height: 34px;
-  font-size: inherit; font-weight: 700; padding: 4px 7px; background: transparent; border: none; overflow: hidden; }
-.card-title { white-space: nowrap; }
-#forecast .card > button:hover { background: var(--panel2); }
-#forecast .mini > button { flex-flow: column nowrap; justify-content: center; padding: 4px; min-height: 68px; font: bold 12px system-ui; }
-#forecast .mini .alert { padding: 4px 6px; font-size: 10px; line-height: 12px; max-width: 100%; }
-#forecast .mini b { font-size: 18px; }
-#forecast .details { padding: 0 6px 4px; font-size: 12px; line-height: 14px; }
-.ring { display: inline-grid; place-items: center; width: 42px; height: 42px; font: bold 10px monospace; border-radius: 50%; background: radial-gradient(circle closest-side, var(--panel) 82%, transparent 85%), conic-gradient(var(--accent) var(--fill), var(--line) 0); }
-.ring.won { color: var(--accent); font-size: 18px; }
-.ring.warn { --accent: var(--warn); }
-#forecast [role=tablist] { display: grid; grid-template-columns: 21% 1fr max(88px, 36%); }
-#forecast [role=tab] { min-width: 0; padding: 1px; background: transparent; border: none; border-bottom: 2px solid var(--line); border-radius: 4px; }
-#forecast [role=tab][aria-selected=true] { background: var(--panel2); border-color: var(--accent); }
-#forecast [role=tab] b { display: block; font: bold 11px/14px system-ui; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ring.warn + b { color: var(--warn); }
-.ring.muted + b { color: var(--muted); }
-#goal-panel { padding-top: 3px; font-size: 11px; line-height: 13px; }
-#goal-panel .small { font-size: inherit; }
-@media (min-width: 861px) and (min-height: 501px) {
-  #banner { left: 412px; right: 10px; top: 64px; transform: none; flex-wrap: wrap; width: fit-content; }
-}
-@media (min-width: 861px) and (max-width: 1020px) and (min-height: 501px) {
-  #forecast { width: 352px; }
-  #forecast .details { font-size: 11px; line-height: 13px; }
-  .view-overview #viewbar { flex-direction: column; }
-}
+/* One persistent disclosure above the side menu tabs. */
+#forecast { margin: 8px 12px; flex: none; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); font-size: 11px; line-height: 13px; }
+#forecast-header, #forecast-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#forecast-header { position: relative; width: 100%; height: 30px; align-items: center; text-align: left; border: none; border-radius: 9px 9px 0 0; background: #12161c; font-size: 13px; padding: 0; }
+#forecast-header span { padding-left: 8px; }
+#forecast-header i { position: absolute; right: 12px; width: 7px; height: 7px; border: solid var(--muted); border-width: 2px 2px 0 0; transform: rotate(-45deg); }
+#forecast-header[aria-expanded=false] i { transform: rotate(135deg); }
+#forecast-body > div { padding: 5px 7px; display: flex; flex-direction: column; gap: 4px; }
+#forecast-body #goals { border-left: 1px solid var(--line); }
+#forecast-header[aria-expanded=false] + #forecast-body > div { flex-direction: row; align-items: center; }
+#forecast-info > b { font-size: 12px; line-height: 17px; }
+#forecast-info .small, #goals .small { font-size: 10px; line-height: 12px; }
+#forecast-info .lvl { font-size: inherit; }
+#forecast-info .danger, #impact-clock .danger { color: var(--bad); font-weight: bold; }
+#forecast-info .alert, #impact-clock .alert { background: var(--impact); color: white; font-size: 10px; line-height: 12px; font-weight: bold; padding: 5px 6px; border-radius: 5px; text-align: center; }
+.goal-row { display: flex; align-items: center; gap: 5px; }
+.goal-row > span:last-child { min-width: 0; }
+.goal-row b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ring { display: inline-grid; place-items: center; width: 34px; height: 34px; flex: none; font: bold 10px monospace; border-radius: 50%; background: radial-gradient(circle closest-side, var(--panel) 82%, transparent 85%), conic-gradient(var(--accent) var(--fill), var(--line) 0); }
+#goals > .ring { width: 24px; height: 24px; font-size: 8px; }
+.ring.won { color: var(--accent); font-size: 17px; }
+.ring.warn, .ring.warn + * { color: var(--warn); --accent: var(--warn); }
+.ring.muted + * { color: var(--muted); }
+#impact-clock { display: none; }
 @media (max-width: 860px), (max-height: 500px) {
-  #forecast { --closed-height: 68px; --card-max-height: 112px; top: 6px; left: 6px; width: min(350px, 59%); font-size: 12px; height: var(--closed-height); }
-  #forecast .card:not(.mini) { height: var(--closed-height); }
-  #forecast .card > button { height: calc(var(--closed-height) - 2px); min-height: 0; padding-block: 1px; }
-  #forecast .details:not(:empty) { position: absolute; left: 0; top: 100%; width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
-    line-height: 15px; padding: 3px 5px; height: var(--card-max-height); max-height: var(--card-max-height); pointer-events: auto; }
-  #forecast .card { backdrop-filter: none; }
-  #forecast .ring { width: 34px; height: 34px; font-size: 9px; }
-  #forecast .ring.won { font-size: 16px; }
+  #impact-clock { display: flex; position: absolute; left: 6px; top: 6px; height: 32px; align-items: center; padding: 4px 7px; border-radius: 7px; background: var(--panel); pointer-events: none; font-size: 12px; }
 }

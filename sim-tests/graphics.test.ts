@@ -8,7 +8,7 @@ const setItem = localStorage.setItem;
 try {
   const compact = { matches: false };
   (globalThis as any).matchMedia = (query: string) => query.includes('860px') ? compact : { matches: false };
-  const { UI, readExpandedCard } = await server.ssrLoadModule('/src/ui.ts');
+  const { UI, readForecastExpanded } = await server.ssrLoadModule('/src/ui.ts');
   const { graphicsPanel } = await server.ssrLoadModule('/src/ui/side.ts');
   const { defaultTheme, mergeTheme } = await server.ssrLoadModule('/src/theme.ts');
 
@@ -63,53 +63,32 @@ try {
     ['with Ctrl', { ctrlKey: true }], ['with Cmd', { metaKey: true }], ['with Alt', { altKey: true }], ['held down', { repeat: true }], ['as another key', { key: 'n' }],
   ];
   for (const [when, key, on] of ignored) ok(`B does nothing ${when}`, !flips(key, on) && saved === null);
-  ui.desktopCard = readExpandedCard();
-  ui.resetCompact();
-  ui.drawerCovers = () => false;
-  localStorage.setItem = (key, value) => { if (key === 'hs.expandedCard') saved = value; };
-  ok('Forecast starts expanded', ui.expandedCard === 'forecast');
-  const press = (key: string) => ui.onKey({ key, target: body });
-  for (const [when, event, state] of ignored) {
-    if (state?.view) continue;
-    const before = { modal: ui.modal, gameStarted: ui.gameStarted };
-    Object.assign(ui, state).onKey({ key: 'g', target: body, ...event });
-    ok(`G does nothing ${when}`, ui.expandedCard === 'forecast');
-    Object.assign(ui, before);
+  ui.desktopExpanded = readForecastExpanded();
+  ui.compactExpanded = true;
+  localStorage.setItem = (key, value) => { if (key === 'hs.forecastExpanded') saved = value; };
+  ok('Forecast starts expanded', ui.desktopExpanded);
+  for (const view of ['overview', 'map']) {
+    ui.view = view;
+    for (const key of ['F', 'g']) {
+      ui.onKey({ key, target: body });
+      ok(`${key} leaves the side card alone in ${view}`, ui.desktopExpanded && saved === null);
+    }
   }
-  ui.view = 'overview';
-  press('f');
-  ok('F leaves expanded Forecast alone', ui.expandedCard === 'forecast' && saved === null);
-  ui.drawerCovers = () => true;
-  press('g');
-  ok('Drawer blocks Goals', ui.expandedCard === 'forecast');
-  ui.drawerCovers = () => false;
-  ui.view = 'map';
-  press('G');
-  const desktop = saved;
+  click('forecast');
   const getItem = localStorage.getItem;
-  localStorage.getItem = () => desktop;
-  const restored = readExpandedCard();
+  localStorage.getItem = () => saved;
+  ok('Collapsed desktop choice persists', !ui.desktopExpanded && !readForecastExpanded());
   localStorage.getItem = () => 'invalid';
-  ok('Invalid preference falls back to Forecast', readExpandedCard() === 'forecast');
+  ok('Invalid preference defaults to expanded', readForecastExpanded());
   localStorage.getItem = getItem;
-  ok('G selects Goals on the map and persists it', restored === 'goals' && ui.expandedCard === 'goals');
   compact.matches = true;
-  ok('Compact starts with Forecast and no overlay', ui.expandedCard === 'forecast' && !ui.detailsOpen);
-  click('section:forecast');
-  ok('Compact Forecast opens', ui.detailsOpen);
-  press('g');
-  ok('Compact Goals replaces Forecast', ui.expandedCard === 'goals' && ui.detailsOpen);
-  press('g');
-  ok('Active key leaves details open', ui.detailsOpen);
-  click('section:goals');
-  ok('Click closes details', !ui.detailsOpen);
-  click('section:forecast');
-  ok('Compact choices never overwrite desktop', ui.expandedCard === 'forecast' && saved === desktop);
+  click('forecast');
+  ok('Compact card collapses', !ui.compactExpanded);
+  click('forecast');
+  ok('Compact choice leaves desktop unchanged', ui.compactExpanded && !ui.desktopExpanded && saved === 'false');
   compact.matches = false;
-  ok('Desktop selection returns', ui.expandedCard === 'goals');
-  ui.view = 'overview';
-  press('F');
-  ok('F switches back to Forecast in overview and saves it', ui.expandedCard === 'forecast' && saved === 'forecast');
+  click('forecast');
+  ok('Header opens the card again', ui.desktopExpanded && saved === 'true');
   ok('Only the badges row shows a shortcut', [...graphicsPanel(theme).matchAll(/<kbd[^>]*>([^<]*)<\/kbd>/g)].map((m) => m[1]).join() === 'B');
 
   // The number keys: the bottom bar's areas, in its order, from the map and the overview

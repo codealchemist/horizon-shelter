@@ -22,42 +22,27 @@ function waveRing(s: GameState, survived: number) {
 
 function holdRing(g: ReturnType<typeof goalProgress>) {
   const tone = g.survived < MOUNTAIN.waves ? ' muted' : g.damaged ? ' warn' : '';
-  return ring(g.held / g.need, fmt(g.held), tone);
+  const fraction = g.held / g.need;
+  return ring(fraction, Math.round(100 * fraction) + '%', tone, t('goal.hold'));
 }
 
 export function goalSummary(s: GameState, g = goalProgress(s)): string {
-  if (s.victory) return ring(1, '✓', ' won', t('goal.chipWon'));
-  if (g.survived < MOUNTAIN.waves) return waveRing(s, g.survived);
-  return holdRing(g);
+  if (s.victory) return ring(1, '✓', ' won', t('goal.chipWon')) + t('goal.chipWon');
+  return g.survived < MOUNTAIN.waves
+    ? `${waveRing(s, g.survived)}<b>${g.survived}/${MOUNTAIN.waves}</b>`
+    : `${holdRing(g)}<b>${fmt(g.held)} / ${fmt(g.need)}</b>`;
 }
 
-export function goalCard(s: GameState, g = goalProgress(s), picked: number | null = null) {
-  const open = g.survived >= MOUNTAIN.waves;
-  const selected = picked ?? (!open ? 0 : !g.region ? 1 : 2);
-  const regionLabel = g.region ? regionName(g.region) : '—';
-  const region = esc(regionLabel);
-  const claimLabel = t(g.region ? 'goal.claimDone' : 'goal.claimPending');
-  const claim = g.region
-    ? ring(1, '✓', ' won', claimLabel)
-    : ring(0, '', ' muted', claimLabel);
-  const descriptions = [fill('goal.waves', { n: MOUNTAIN.waves }), t('goal.claim'), t('goal.hold')];
-  const waves = `${g.survived}/${MOUNTAIN.waves}`;
-  const time = `${fmt(g.held)} / ${fmt(g.need)}`;
-  const labels = [descriptions[0] + ' ' + waves, claimLabel + ' ' + regionLabel, descriptions[2] + ' ' + time];
-  const tabs = [
-    `${waveRing(s, g.survived)}<b>${waves}</b>`,
-    `${claim}<b title="${region}" aria-label="${region}">${region}</b>`,
-    `${holdRing(g)}<b>${time}</b>`,
-  ];
-  let hint = '';
-  if (selected === 1 && !g.region) hint = fill('goal.where', { n: -MOUNTAIN.topRow });
-  if (selected === 2 && g.region) {
-    if (!g.buildings) hint = t('goal.noBuildings');
-    else if (open && g.damaged) hint = fill(g.damaged === 1 ? 'goal.damaged1' : 'goal.damaged', { n: g.damaged });
-  }
-  const panel = s.victory ? `<button data-act="goal">🏆 ${t('goal.report')}</button>`
-    : descriptions[selected] + (hint ? `<div class="small ${g.region ? 'warn' : 'muted'}">${hint}</div>` : '');
-  return { selected, tabs, labels, panel };
+export function goalCard(s: GameState, g = goalProgress(s)): string {
+  const region = g.region ? esc(regionName(g.region)) : t('goal.pending');
+  const claim = g.region ? ring(1, '✓', ' won', t('goal.claimDone')) : ring(0, '', ' muted', t('goal.claimPending'));
+  const hint = !g.region ? fill('goal.where', { n: -MOUNTAIN.topRow })
+    : !g.buildings ? t('goal.noBuildings')
+    : g.survived >= MOUNTAIN.waves && g.damaged ? fill(g.damaged === 1 ? 'goal.damaged1' : 'goal.damaged', { n: g.damaged }) : '';
+  return `<div class="goal-row">${waveRing(s, g.survived)}<span>${fill('goal.waves', { n: MOUNTAIN.waves })}<b>${g.survived}/${MOUNTAIN.waves}</b></span></div>
+    <div class="goal-row">${claim}<span>${t('goal.claim')}<b title="${region}" aria-label="${region}">${region}</b></span></div>
+    <div class="goal-row" title="${t('goal.hold')}">${holdRing(g)}<span>${t('goal.holdShort')}<b>${fmt(g.held)} / ${fmt(g.need)}</b></span></div>
+    ${s.victory ? `<button data-act="goal">🏆 ${t('goal.report')}</button>` : hint ? `<div class="small ${g.region ? 'warn' : 'muted'}">${hint}</div>` : ''}`;
 }
 
 /** What building in the mountain area costs, from config. */

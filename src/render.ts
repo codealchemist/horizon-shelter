@@ -88,8 +88,8 @@ export class Renderer {
 
   /** Canvas size in CSS px, cached on resize so drawing never forces a layout. */
   private size = { w: 0, h: 0 };
-  /** Space covered by overlays (forecast card on top, area bar below), in CSS px. */
-  private insets = { left: 0, top: 0, bottom: 0 };
+  /** Space covered by overlays (compact warning above, area bar below), in CSS px. */
+  private insets = { top: 0, bottom: 0 };
 
   /**
    * Measure the overlays the area card must avoid. Called on resize and by the UI after it
@@ -110,29 +110,18 @@ export class Renderer {
     if (style && style.getPropertyValue('--bar-inset') !== `${bottom}px`) style.setProperty('--bar-inset', `${bottom}px`);
     // clampCam also uses these insets every frame. Keep them stable after manual camera movement.
     if (refit && this.userMoved) return;
-    const fc = below('forecast');
-    const closed = fc && parseFloat(getComputedStyle(document.getElementById('forecast')!).getPropertyValue('--closed-height'));
-    const next = {
-      left: fc && !closed ? fc.right - c.left + 10 : 0,
-      top: fc ? Math.max(14, (closed ? fc.top + closed : fc.bottom) - c.top + 10) : 14,
-      bottom,
-    };
-    const changed = next.left !== this.insets.left || Math.abs(next.top - this.insets.top) > 2 || Math.abs(next.bottom - this.insets.bottom) > 2;
+    const clock = below('impact-clock');
+    const next = { top: clock ? clock.bottom - c.top + 10 : 14, bottom };
+    const changed = Math.abs(next.top - this.insets.top) > 2 || Math.abs(next.bottom - this.insets.bottom) > 2;
     this.insets = next;
     if (changed && refit && !this.userMoved) this.fit();
   }
 
-  /** Screen space (CSS px) the area card may use: the canvas minus the forecast card and area bar. */
+  /** Screen space (CSS px) the area card may use: the canvas minus the compact warning and area bar. */
   private viewBox() {
     const { w, h } = this.size;
     if (!this.area) return { W: w, H: h, left: 0, top: 0, right: w, bottom: h };
-    const { left, top, bottom } = this.insets;
-    const box = (x: number, y: number) => ({ W: w, H: h, left: x, top: y, right: w - 14, bottom: h - bottom });
-    const below = box(14, top);
-    const beside = box(left, 14);
-    const r = areaRect(this.area);
-    const scale = (v: typeof below) => Math.min((v.right - v.left) / r.w, (v.bottom - v.top) / r.h);
-    return left && scale(beside) > scale(below) ? beside : below;
+    return { W: w, H: h, left: 14, top: this.insets.top, right: w - 14, bottom: h - this.insets.bottom };
   }
 
   /** Zoom that fits the current area (or the whole world) in the canvas. */
