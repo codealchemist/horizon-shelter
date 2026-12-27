@@ -107,6 +107,9 @@ try {
   ok('Compact choices never overwrite desktop', ui.expandedCard === 'forecast' && saved === desktop);
   compact.matches = false;
   ok('Desktop selection returns', ui.expandedCard === 'goals');
+  ui.view = 'overview';
+  press('F');
+  ok('F switches back to Forecast in overview and saves it', ui.expandedCard === 'forecast' && saved === 'forecast');
   ok('Only the badges row shows a shortcut', [...graphicsPanel(theme).matchAll(/<kbd[^>]*>([^<]*)<\/kbd>/g)].map((m) => m[1]).join() === 'B');
 
   // The number keys: the bottom bar's areas, in its order, from the map and the overview

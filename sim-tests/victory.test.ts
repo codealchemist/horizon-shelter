@@ -215,7 +215,7 @@ const held = (s: any) => sim.goalProgress(s).held;
       ok(`${lang}: recovery countdown`, line().includes(t('nextWave')) && /\d+:\d+/.test(line()));
       startWave(s, 21);
       ok(`${lang}: full wave ring and empty hold ring`, panel().includes('--fill:100%') && goal.goalSummary(s).includes('--fill:0%'));
-      ok(`${lang}: unchecked mountain step and climb hint`, panel().includes('aria-checked="false"') && panel().includes(t('goal.where').split('{')[0]));
+      ok(`${lang}: unchecked mountain step and climb hint`, panel().includes('aria-checked="false"') && panel().includes(t('goal.where').replace('{n}', String(-MOUNTAIN.topRow))));
       s.resources.materials = 5000;
       const r = generateRegion(50, 0, -2, 7);
       s.frontier[0] = generateRegion(51, 0, -3, 8);
