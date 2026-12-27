@@ -248,7 +248,10 @@ const held = (s: any) => sim.goalProgress(s).held;
       const { regionName } = await load('/src/sim.ts');
       ok(`${lang}: full region name in the claim label and tooltip`,
         panel().includes(`title="${regionName(r)}" aria-label="${regionName(r)}">${regionName(r)}</b>`));
-      ok(`${lang}: claimed region shows construction hint`, panel().includes(t('goal.noBuildings')));
+      const claimed = panel();
+      ok(`${lang}: claimed region shows construction hint`,
+        claimed.includes(t('goal.noBuildings')) && claimed.includes(t('goal.holdShort')) &&
+        claimed.includes('00:00 / 07:30') && claimed.includes(t('goal.claimDone')));
       const p = PLOTS.find((q: any) => q.region === r.id);
       const plot = buildPanel(s, { sector: p.sector, slot: p.slotIndex }, defaultTheme());
       pages.push(plot);
