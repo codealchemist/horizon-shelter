@@ -1,8 +1,8 @@
 // Moving around: the overview, the map's areas, and new land.
-import { areaAction } from '../areas';
 import { AREAS } from '../../render';
 import { claimLand } from '../../sim';
 import { sound } from '../../sound';
+import { areaAction } from '../areas';
 import { Actions, playResult } from './types';
 
 export const MAP_ACTIONS: Actions = {

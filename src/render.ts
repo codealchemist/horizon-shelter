@@ -5,7 +5,6 @@
  * badges, power lines, coverage, risk, the selection and markers on people.
  */
 import { batteryMarker, ChargingRows, drawLowBattery } from './batteryMarkers';
-import { iconImage, IconName } from './icons';
 import {
   DisasterId,
   DRONES,
@@ -18,21 +17,15 @@ import {
   TRUCKS,
   WORLD,
 } from './config';
-import { PlotTag, regionRect } from './regions';
+import { insideAt, shelterCounts } from './cover';
+import { workingCounts } from './crews';
+import { coverageAt, defenseRadius } from './domes';
 import { t } from './i18n';
-import { activeEvents, energy, forecast } from './sim';
-import {
-  bootProgress,
-  coverageAt,
-  defenseRadius,
-  hasSignal,
-  insideAt,
-  repairQueue,
-  repairStations,
-  shelterCounts,
-  workingCounts,
-} from './people';
-import { trucksOf } from './trucks';
+import { iconImage, IconName } from './icons';
+import { hasSignal } from './orders';
+import { bootProgress, repairQueue, repairStations } from './pickup';
+import { PlotTag, regionRect } from './regions';
+import { activeEvents, energy, forecast, regionName } from './sim';
 import {
   Building,
   buildingAtPlot,
@@ -49,8 +42,8 @@ import {
   protection,
   sectorRects,
 } from './state';
-import { regionName } from './sim';
 import { Theme } from './theme';
+import { trucksOf } from './trucks';
 
 /** One area of the map: a sector, one wing of the split Perimeter, or a region of new land (`region`, wing −1). */
 export interface Area { sector: SectorId; wing: number; region?: string }

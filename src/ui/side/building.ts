@@ -1,7 +1,8 @@
 // Build tab, a building's card. What only one type of building shows is in `buildings/<type>.ts`.
 import { BUILDINGS, PEOPLE, PRODUCTION } from '../../config';
+import { shelterCounts } from '../../cover';
+import { repairCandidates, workerCap, workingCounts } from '../../crews';
 import { t } from '../../i18n';
-import { repairCandidates, shelterCounts, workerCap, workingCounts } from '../../people';
 import { demolitionRefund, repairCost, underStrike } from '../../sim';
 import {
   Building,

@@ -1,10 +1,10 @@
 // The main menu, saves, info panels, reports and the side panel's tabs. None of these play a sound.
-import { InfoKey } from '../modals';
-import { Tab } from '../sidePanel';
 import { Lang, setLang, t } from '../../i18n';
 import { shareReport } from '../../report';
 import { deleteSlot, exportGame, loadSlot, saveSlot } from '../../save';
+import { InfoKey } from '../modals';
 import { goLandscape } from '../screen';
+import { Tab } from '../sidePanel';
 import { Actions, Click } from './types';
 
 const share = ({ s, act, arg }: Click) => {

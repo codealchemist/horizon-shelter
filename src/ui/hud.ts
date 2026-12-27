@@ -1,8 +1,8 @@
 // What is always on screen: the header, the phase bar, the view bar, the recovery banner and the latest messages.
-import { areaAction, areaShortcut } from './areas';
 import { DISASTER_DEFS, PHASES } from '../config';
+import { shelterCounts } from '../cover';
 import { t } from '../i18n';
-import { needPickup, shelterCounts } from '../people';
+import { needPickup } from '../pickup';
 import { Area, areaKey, AREAS } from '../render';
 import { energy, forecast } from '../sim';
 import {
@@ -16,6 +16,7 @@ import {
   lowBattery,
   materialCap,
 } from '../state';
+import { areaAction, areaShortcut } from './areas';
 import {
   esc,
   fmt,

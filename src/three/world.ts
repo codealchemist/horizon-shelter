@@ -2,12 +2,13 @@
 // It reads the game state every frame and never changes it. The only input it
 // handles is a tap on a sector in the overview, which the UI turns into "open the map there";
 // on the map, the 2D canvas on top (render.ts) draws the information and takes the taps.
-import { iconImage, iconize } from '../icons';
 import * as THREE from 'three';
 import { OutlineEffect } from 'three/examples/jsm/effects/OutlineEffect.js';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
+import { batteryMarker, ChargingRows, drawLowBattery } from '../batteryMarkers';
+import { droneTargets } from '../bots';
 import {
   BuildingType,
   DISASTER_DEFS,
@@ -20,18 +21,14 @@ import {
   SECTORS,
   WORLD,
 } from '../config';
-import { droneTargets } from '../bots';
+import { defenseRadius } from '../domes';
+import { lakeLevel, REGION_LEVEL, smooth } from '../ground';
 import { t } from '../i18n';
-import { batteryMarker, ChargingRows, drawLowBattery } from '../batteryMarkers';
-import {
-  bootProgress,
-  carrierOf,
-  defenseRadius,
-  hasSignal,
-  truckFor,
-} from '../people';
-import { activeEvents, forecast } from '../sim';
-import { isParked } from '../trucks';
+import { iconImage, iconize } from '../icons';
+import { hasSignal } from '../orders';
+import { bootProgress, carrierOf, truckFor } from '../pickup';
+import { Region, regionRect } from '../regions';
+import { activeEvents, forecast, regionName } from '../sim';
 import {
   Building,
   dronePose,
@@ -49,9 +46,9 @@ import {
   sewerGuard,
   struckSectors,
 } from '../state';
-import { lakeLevel, REGION_LEVEL, smooth } from '../ground';
-import { Region, regionRect } from '../regions';
-import { regionName } from '../sim';
+import { isParked } from '../trucks';
+import { loadBuildingModels, loadPieceModels } from './buildingModels';
+import { Crowd } from './crowd';
 import { DisasterFX, glowSprite, glowTexture } from './fx';
 import {
   DISH_TILT,
@@ -67,6 +64,7 @@ import {
   PieceKind,
   spinnersOf,
 } from './models';
+import { loadScenery } from './scenery';
 import {
   buildClouds,
   buildMountains,
@@ -78,9 +76,6 @@ import {
   padHeight,
   toonGradient,
 } from './terrain';
-import { loadScenery } from './scenery';
-import { Crowd } from './crowd';
-import { loadBuildingModels, loadPieceModels } from './buildingModels';
 
 export type Quality = 'high' | 'low';
 

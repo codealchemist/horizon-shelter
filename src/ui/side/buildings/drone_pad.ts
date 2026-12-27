@@ -1,7 +1,7 @@
 // The Drone landing area: crates and the next cargo drone.
 import { DRONES } from '../../../config';
+import { droneMaterials, neededCargo, nextDroneIn } from '../../../drones';
 import { t } from '../../../i18n';
-import { droneMaterials, neededCargo, nextDroneIn } from '../../../people';
 import { GameState, isBuilt, padOf } from '../../../state';
 import { hrs } from '../../helpers';
 import { CardParts } from './card';

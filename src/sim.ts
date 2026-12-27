@@ -1,3 +1,4 @@
+import { rechargeBatteries } from './batteries';
 import {
   BATTERY,
   BUILDINGS,
@@ -26,24 +27,23 @@ import {
   WARNING,
   waveDuration,
 } from './config';
-import { t } from './i18n';
+import { inCoverArea } from './cover';
 import {
   assignJob,
-  coverageAt,
   evacuate,
   finishRepair,
-  hasSignal,
-  inCoverArea,
   joinRepair,
-  orderArrives,
-  rechargeBatteries,
   repairCandidates,
-  strikeRobot,
   syncBuildings,
   trimCrew,
-  updateDrones,
-  updatePeople,
-} from './people';
+} from './crews';
+import { strikeRobot } from './damage';
+import { coverageAt } from './domes';
+import { updateDrones } from './drones';
+import { t } from './i18n';
+import { hasSignal, orderArrives } from './orders';
+import { updatePeople } from './people';
+import { inMountains, type Region } from './regions';
 import { finalizeReport, startReport } from './report';
 import {
   activeEvents,
@@ -89,7 +89,6 @@ import {
   threat,
   totalPlaces,
 } from './state';
-import { inMountains, type Region } from './regions';
 import { updateDepots, updateTrucks } from './trucks';
 
 export { activeEvents };

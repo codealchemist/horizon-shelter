@@ -1,20 +1,10 @@
 // Build tab, one robot: what it is doing (`personStatus`), its panel, and the notice of robots without signal.
+import { canCancelCharge, canSetUntilFlat, chargeHours, hasSpare } from '../../batteries';
 import { BATTERY, REPAIR, WEAR } from '../../config';
+import { canShelterHere, coverException, restartPaused } from '../../cover';
 import { t } from '../../i18n';
-import {
-  bootProgress,
-  canCancelCharge,
-  canSetUntilFlat,
-  canShelterHere,
-  chargeHours,
-  coverException,
-  hasSpare,
-  helperOf,
-  needPickup,
-  restartPaused,
-  signalLeft,
-  truckFor,
-} from '../../people';
+import { signalLeft } from '../../orders';
+import { bootProgress, helperOf, needPickup, truckFor } from '../../pickup';
 import {
   Building,
   flat,

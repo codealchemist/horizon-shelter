@@ -9,7 +9,7 @@ import {
   needPickup,
   pickupHelpers,
   truckFor,
-} from '../../people';
+} from '../../pickup';
 import { regionName } from '../../sim';
 import { GameState, operational, Person, sectorAt } from '../../state';
 import { fmt } from '../helpers';

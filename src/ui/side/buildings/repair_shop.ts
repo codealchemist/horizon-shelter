@@ -1,6 +1,7 @@
 // The Repair facility: its stations and its queue.
+import { insideAt } from '../../../cover';
 import { t } from '../../../i18n';
-import { insideAt, repairQueue, repairStations } from '../../../people';
+import { repairQueue, repairStations } from '../../../pickup';
 import { Building, GameState, isBuilt } from '../../../state';
 import { waitRows } from '../pickup';
 import { personStatus } from '../robot';

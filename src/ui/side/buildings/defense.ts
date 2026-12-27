@@ -1,6 +1,6 @@
 // The Modular Defense: its dome's reach, and how much the domes here cut together.
+import { coverageAt, defenseRadius, domesOver } from '../../../domes';
 import { t } from '../../../i18n';
-import { coverageAt, defenseRadius, domesOver } from '../../../people';
 import { energy } from '../../../sim';
 import { plotOf } from '../../../state';
 import { domeRule, r0 } from '../../helpers';

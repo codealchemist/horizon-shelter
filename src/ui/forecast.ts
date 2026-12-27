@@ -1,6 +1,6 @@
 // The Forecast and Goals card: its texts, and whether it is open (remembered on desktops).
+import { shelterCounts } from '../cover';
 import { t } from '../i18n';
-import { shelterCounts } from '../people';
 import { forecast, warningLevel } from '../sim';
 import { GameState } from '../state';
 import { fmt } from './helpers';

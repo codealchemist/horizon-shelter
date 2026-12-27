@@ -1,9 +1,9 @@
 // Keyboard shortcuts: one row per key in SHORTCUTS. Buttons show their key with `keyAttrs` and `keyCap` (helpers.ts).
-import { areaShortcut } from './areas';
 import { AREAS } from '../render';
 import { sound } from '../sound';
-import { BADGES_KEY } from './side/graphics';
 import type { UI } from '../ui';
+import { areaShortcut } from './areas';
+import { BADGES_KEY } from './side/graphics';
 
 interface Shortcut {
   /** `KeyboardEvent.key`, in upper case. */

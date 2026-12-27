@@ -2,8 +2,8 @@
 import { BuildingType } from '../config';
 import { t } from '../i18n';
 import { defaultsDiff, mergeTheme, saveTheme, Theme } from '../theme';
-import { camLabel } from './side/dev';
 import type { UI } from '../ui';
+import { camLabel } from './side/dev';
 
 /** The number shown beside a slider. */
 function showValue(id: string, text: string) {

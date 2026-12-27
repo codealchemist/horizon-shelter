@@ -1,6 +1,6 @@
 // Buildings and the city: build, staff, repair, demolish, research, Take cover and Regroup.
 import { BuildingType, inRect, SECTOR_RECTS, TechId } from '../../config';
-import { assignJob, unassignJob } from '../../people';
+import { assignJob, unassignJob } from '../../crews';
 import { areaRect } from '../../render';
 import {
   build,

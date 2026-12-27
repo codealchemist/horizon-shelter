@@ -1,3 +1,4 @@
+import { chargePlugs } from './batteries';
 import {
   BATTERY,
   BUILDINGS,
@@ -11,19 +12,12 @@ import {
   TRUCKS,
   WEAR,
 } from './config';
+import { assignJob, unassignJob, workerCap } from './crews';
+import { coverageAt, defenseRadius } from './domes';
 import { t } from './i18n';
-import {
-  assignJob,
-  chargePlugs,
-  coverageAt,
-  defenseRadius,
-  freeStations,
-  sendForService,
-  sendPickups,
-  serviceCandidates,
-  unassignJob,
-  workerCap,
-} from './people';
+import { sendForService, serviceCandidates } from './maintenance';
+import { freeStations, sendPickups } from './pickup';
+import { inMountains, Region } from './regions';
 import {
   build,
   canBuildInZone,
@@ -53,7 +47,6 @@ import {
   standing,
   totalPlaces,
 } from './state';
-import { inMountains, Region } from './regions';
 
 /** Preferred sectors per building type (first free plot wins). */
 const PREFERRED: Record<BuildingType, SectorId[]> = {

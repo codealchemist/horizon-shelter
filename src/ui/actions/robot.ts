@@ -2,20 +2,16 @@
 import {
   backToWork,
   canCancelCharge,
-  cancelRobotOrder,
   canSetUntilFlat,
-  leaveQueue,
   orderCharge,
   orderSpare,
-  pickupHelpers,
-  releasePerson,
-  restartWorker,
-  sendForService,
-  sendPickup,
-  serviceWorn,
   setUntilFlat,
-  shelterHere,
-} from '../../people';
+} from '../../batteries';
+import { cancelRobotOrder } from '../../cancel';
+import { restartWorker } from '../../cover';
+import { releasePerson, shelterHere } from '../../crews';
+import { sendForService, serviceWorn } from '../../maintenance';
+import { leaveQueue, pickupHelpers, sendPickup } from '../../pickup';
 import { sound } from '../../sound';
 import { Person } from '../../state';
 import { Actions, Click, playResult, selectedBuilding } from './types';

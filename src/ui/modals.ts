@@ -1,4 +1,5 @@
 // The modals: which there are, and the HTML of the open one.
+import type { UI } from '../ui';
 import { victoryHtml } from './goal';
 import { InfoCtx } from './helpers';
 import { menuHtml } from './menu';
@@ -8,7 +9,6 @@ import { populationHtml } from './panels/population';
 import { stabilityHtml } from './panels/stability';
 import { waveHtml } from './panels/wave';
 import { reportHtml } from './report';
-import type { UI } from '../ui';
 
 export type InfoKey = 'wave' | 'materials' | 'energy' | 'population' | 'stability';
 export type Modal = { kind: 'menu' } | { kind: 'info'; key: InfoKey } | { kind: 'report'; id: number } | { kind: 'victory' } | null;

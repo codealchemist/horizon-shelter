@@ -1,6 +1,6 @@
 import { PRODUCTION } from '../../config';
+import { coverageAt } from '../../domes';
 import { t } from '../../i18n';
-import { coverageAt } from '../../people';
 import { eventNames } from '../../report';
 import {
   activeEvents,

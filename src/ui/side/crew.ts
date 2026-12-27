@@ -1,16 +1,11 @@
 // Build tab, the robots tied to a building and the orders for its crew; the city's take-cover counts.
+import { canSetUntilFlat } from '../../batteries';
+import { cancelAction } from '../../cancel';
 import { WEAR } from '../../config';
+import { canShelterHere, restartPaused, shelterCounts } from '../../cover';
+import { repairCandidates, workerCap } from '../../crews';
 import { t } from '../../i18n';
-import {
-  cancelAction,
-  canSetUntilFlat,
-  canShelterHere,
-  repairCandidates,
-  restartPaused,
-  shelterCounts,
-  signalLeft,
-  workerCap,
-} from '../../people';
+import { signalLeft } from '../../orders';
 import { repairCost, underStrike } from '../../sim';
 import { Building, GameState, isBuilt } from '../../state';
 import { energyBar, pStatus, STATUS_COLOR, STATUS_ICON } from '../helpers';

@@ -1,6 +1,7 @@
 // The Main Shelter and the Charging bay: charging plugs and spare batteries.
+import { chargePlugs, chargersAt } from '../../../batteries';
+import { insideAt } from '../../../cover';
 import { t } from '../../../i18n';
-import { chargePlugs, chargersAt, insideAt } from '../../../people';
 import { hrs } from '../../helpers';
 import { CardParts, Fact } from './card';
 

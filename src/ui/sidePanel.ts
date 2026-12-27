@@ -2,13 +2,13 @@
 import { t } from '../i18n';
 import { iconize } from '../icons';
 import { buildingAtPlot, GameState, snapshot } from '../state';
+import type { UI } from '../ui';
 import { buildPanel } from './side/build';
 import { devLive, devPanel } from './side/dev';
 import { graphicsPanel } from './side/graphics';
 import { pickupPanel } from './side/pickup';
 import { logPanel, reportsPanel } from './side/reports';
 import { researchPanel } from './side/research';
-import type { UI } from '../ui';
 
 export type Tab = 'build' | 'research' | 'reports' | 'log' | 'graphics' | 'dev';
 /** The Dev tab exists only in the dev build (`npm run dev`). */
