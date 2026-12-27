@@ -6,14 +6,47 @@
  */
 import { batteryMarker, ChargingRows, drawLowBattery } from './batteryMarkers';
 import { iconImage, IconName } from './icons';
-import { DisasterId, DRONES, HOME, inRect, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, TRUCKS, WORLD } from './config';
+import {
+  DisasterId,
+  DRONES,
+  HOME,
+  inRect,
+  PLOT_SIZE,
+  SECTOR_RECTS,
+  SectorId,
+  SECTORS,
+  TRUCKS,
+  WORLD,
+} from './config';
 import { PlotTag, regionRect } from './regions';
 import { t } from './i18n';
 import { activeEvents, energy, forecast } from './sim';
-import { bootProgress, coverageAt, defenseRadius, hasSignal, insideAt, repairQueue, repairStations, shelterCounts, workingCounts } from './people';
+import {
+  bootProgress,
+  coverageAt,
+  defenseRadius,
+  hasSignal,
+  insideAt,
+  repairQueue,
+  repairStations,
+  shelterCounts,
+  workingCounts,
+} from './people';
 import { trucksOf } from './trucks';
 import {
-  Building, buildingAtPlot, emergencyRepair, flat, GameState, isActive, isBuilt, LAND, lacksCrew, Plot, plotAt, PLOTS, protection,
+  Building,
+  buildingAtPlot,
+  emergencyRepair,
+  flat,
+  GameState,
+  isActive,
+  isBuilt,
+  lacksCrew,
+  LAND,
+  Plot,
+  plotAt,
+  PLOTS,
+  protection,
   sectorRects,
 } from './state';
 import { regionName } from './sim';

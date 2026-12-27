@@ -2,9 +2,29 @@ import { PRODUCTION } from '../../config';
 import { t } from '../../i18n';
 import { coverageAt } from '../../people';
 import { eventNames } from '../../report';
-import { activeEvents, energy, forecast, stabilityRegen, warningLevel } from '../../sim';
+import {
+  activeEvents,
+  energy,
+  forecast,
+  stabilityRegen,
+  warningLevel,
+} from '../../sim';
 import { isBuilt, operational, plotOf, sewerGuard } from '../../state';
-import { chip, domeRule, InfoCtx, insight, meter, miniBars, mxFrame, pastReport, r0, ruleCards, sparkline, stackBar, trendDelta } from '../helpers';
+import {
+  chip,
+  domeRule,
+  InfoCtx,
+  insight,
+  meter,
+  miniBars,
+  mxFrame,
+  pastReport,
+  r0,
+  ruleCards,
+  sparkline,
+  stackBar,
+  trendDelta,
+} from '../helpers';
 
 export function stabilityHtml(c: InfoCtx): string {
   const s = c.s;

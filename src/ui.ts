@@ -1,29 +1,126 @@
 import { version } from '../package.json';
-import { BuildingType, DISASTER_DEFS, DisasterId, PHASES, SECTOR_RECTS, SectorId, TechId } from './config';
+import {
+  BuildingType,
+  DISASTER_DEFS,
+  DisasterId,
+  PHASES,
+  SECTOR_RECTS,
+  SectorId,
+  TechId,
+} from './config';
 import { getLang, Lang, setLang, t } from './i18n';
 import { ic, iconize } from './icons';
 import { Install } from './install';
-import { cancelRobotOrder, restartWorker, shelterHere, assignJob, backToWork, leaveQueue, needPickup, pickupHelpers, sendPickup, canCancelCharge, canSetUntilFlat, orderCharge, orderSpare, releasePerson, sendForService, serviceWorn, setUntilFlat, shelterCounts, unassignJob } from './people';
-import { Area, areaKey, AREAS, areaRect, inRect, Renderer } from './render';
+import {
+  assignJob,
+  backToWork,
+  canCancelCharge,
+  cancelRobotOrder,
+  canSetUntilFlat,
+  leaveQueue,
+  needPickup,
+  orderCharge,
+  orderSpare,
+  pickupHelpers,
+  releasePerson,
+  restartWorker,
+  sendForService,
+  sendPickup,
+  serviceWorn,
+  setUntilFlat,
+  shelterCounts,
+  shelterHere,
+  unassignJob,
+} from './people';
+import {
+  Area,
+  areaKey,
+  areaRect,
+  AREAS,
+  inRect,
+  Renderer,
+} from './render';
 import { regionRect } from './regions';
 import { shareReport } from './report';
-import { AUTOSAVE, deleteSlot, exportGame, importGame, loadSlot, saveSlot, slotInfo, SLOTS } from './save';
 import {
-  activeEvents, build, claimLand, collapse, demolish, energy, forecast, regroup, repair, setCover, skipPhase, startResearch, startWave, triggerManual,
+  AUTOSAVE,
+  deleteSlot,
+  exportGame,
+  importGame,
+  loadSlot,
+  saveSlot,
+  slotInfo,
+  SLOTS,
+} from './save';
+import {
+  activeEvents,
+  build,
+  claimLand,
+  collapse,
+  demolish,
+  energy,
+  forecast,
+  regroup,
+  repair,
+  setCover,
+  skipPhase,
+  startResearch,
+  startWave,
+  triggerManual,
   warningLevel,
 } from './sim';
-import { addPerson, buildingAtPlot, clock, flat, fmtClock, GameState, idleWorkers, lowBattery, materialCap, Person, Plot, plotOf, snapshot, coverSectors } from './state';
+import {
+  addPerson,
+  buildingAtPlot,
+  clock,
+  coverSectors,
+  flat,
+  fmtClock,
+  GameState,
+  idleWorkers,
+  lowBattery,
+  materialCap,
+  Person,
+  Plot,
+  plotOf,
+  snapshot,
+} from './state';
 import { sound, SoundName } from './sound';
-import { defaultTheme, defaultsDiff, mergeTheme, saveTheme, Theme } from './theme';
+import {
+  defaultsDiff,
+  defaultTheme,
+  mergeTheme,
+  saveTheme,
+  Theme,
+} from './theme';
 import { goalCard, goalSummary, victoryHtml } from './ui/goal';
-import { esc, fmt, InfoCtx, keyAttrs, keyCap, r0 } from './ui/helpers';
+import {
+  esc,
+  fmt,
+  InfoCtx,
+  keyAttrs,
+  keyCap,
+  r0,
+} from './ui/helpers';
 import { energyHtml } from './ui/panels/energy';
 import { materialsHtml } from './ui/panels/materials';
 import { populationHtml } from './ui/panels/population';
 import { stabilityHtml } from './ui/panels/stability';
 import { waveHtml } from './ui/panels/wave';
 import { reportHtml } from './ui/report';
-import { BADGES_KEY, buildPanel, camLabel, devLive, devPanel, graphicsPanel, logPanel, pickupPanel, reportsPanel, researchPanel, signalNote } from './ui/side';
+import {
+  BADGES_KEY,
+  buildPanel,
+  camLabel,
+  devLive,
+  devPanel,
+  graphicsPanel,
+  logPanel,
+  pickupPanel,
+  reportsPanel,
+  researchPanel,
+  signalNote,
+} from './ui/side';
 
 type Tab = 'build' | 'research' | 'reports' | 'log' | 'graphics' | 'dev';
 /** The Dev tab exists only in the dev build (`npm run dev`). */

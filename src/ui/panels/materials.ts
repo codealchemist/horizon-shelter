@@ -1,9 +1,29 @@
-import { BUILDINGS, BUNKER, CAPS, BuildingType, PRODUCTION } from '../../config';
+import {
+  BUILDINGS,
+  BuildingType,
+  BUNKER,
+  CAPS,
+  PRODUCTION,
+} from '../../config';
 import { t } from '../../i18n';
 import { eventNames } from '../../report';
 import { energy, incomeCapacity, materialRate } from '../../sim';
 import { Building, isBuilt, materialCap, operational } from '../../state';
-import { bLabel, chip, filterRow, InfoCtx, insight, miniBars, mxFrame, pastReport, r0, ruleCards, sparkline, stackBar, trendDelta } from '../helpers';
+import {
+  bLabel,
+  chip,
+  filterRow,
+  InfoCtx,
+  insight,
+  miniBars,
+  mxFrame,
+  pastReport,
+  r0,
+  ruleCards,
+  sparkline,
+  stackBar,
+  trendDelta,
+} from '../helpers';
 
 export function materialsHtml(c: InfoCtx): string {
   const s = c.s;

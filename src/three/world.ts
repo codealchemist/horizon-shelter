@@ -8,23 +8,76 @@ import { OutlineEffect } from 'three/examples/jsm/effects/OutlineEffect.js';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
-import { BuildingType, DISASTER_DEFS, DisasterId, HOME, inRect, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, WORLD } from '../config';
+import {
+  BuildingType,
+  DISASTER_DEFS,
+  DisasterId,
+  HOME,
+  inRect,
+  PLOT_SIZE,
+  SECTOR_RECTS,
+  SectorId,
+  SECTORS,
+  WORLD,
+} from '../config';
 import { droneTargets } from '../bots';
 import { t } from '../i18n';
 import { batteryMarker, ChargingRows, drawLowBattery } from '../batteryMarkers';
-import { bootProgress, carrierOf, defenseRadius, hasSignal, truckFor } from '../people';
+import {
+  bootProgress,
+  carrierOf,
+  defenseRadius,
+  hasSignal,
+  truckFor,
+} from '../people';
 import { activeEvents, forecast } from '../sim';
 import { isParked } from '../trucks';
 import {
-  Building, emergencyRepair, GameState, hpFrac, isActive, isBuilt, sewerGuard, personColor, dronePose, flat, plotOf, sectorAt, struckSectors,
-  landBounds, LAND,
+  Building,
+  dronePose,
+  emergencyRepair,
+  flat,
+  GameState,
+  hpFrac,
+  isActive,
+  isBuilt,
+  LAND,
+  landBounds,
+  personColor,
+  plotOf,
+  sectorAt,
+  sewerGuard,
+  struckSectors,
 } from '../state';
 import { lakeLevel, REGION_LEVEL, smooth } from '../ground';
 import { Region, regionRect } from '../regions';
 import { regionName } from '../sim';
 import { DisasterFX, glowSprite, glowTexture } from './fx';
-import { DISH_TILT, glow, LIGHT_OFF, makeCargo, makeDrone, makeModel, makeRubble, makeScaffold, makeTruck, Model, spinnersOf, PieceKind } from './models';
-import { buildClouds, buildMountains, buildSky, buildTerrain, heightAt, OX, OZ, padHeight, toonGradient } from './terrain';
+import {
+  DISH_TILT,
+  glow,
+  LIGHT_OFF,
+  makeCargo,
+  makeDrone,
+  makeModel,
+  makeRubble,
+  makeScaffold,
+  makeTruck,
+  Model,
+  PieceKind,
+  spinnersOf,
+} from './models';
+import {
+  buildClouds,
+  buildMountains,
+  buildSky,
+  buildTerrain,
+  heightAt,
+  OX,
+  OZ,
+  padHeight,
+  toonGradient,
+} from './terrain';
 import { loadScenery } from './scenery';
 import { Crowd } from './crowd';
 import { loadBuildingModels, loadPieceModels } from './buildingModels';

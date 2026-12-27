@@ -1,18 +1,121 @@
-import { BATTERY, DRONES, REINFORCED, BUILDING_TYPES, BUILDINGS, BuildingType, DISASTERS, DisasterId, PEOPLE, PRODUCTION, REPAIR, SectorId, TECHS, TechId, TRUCKS, WEAR } from '../config';
+import {
+  BATTERY,
+  BUILDING_TYPES,
+  BUILDINGS,
+  BuildingType,
+  DisasterId,
+  DISASTERS,
+  DRONES,
+  PEOPLE,
+  PRODUCTION,
+  REINFORCED,
+  REPAIR,
+  SectorId,
+  TechId,
+  TECHS,
+  TRUCKS,
+  WEAR,
+} from '../config';
 import { t } from '../i18n';
-import { bootProgress, helperOf, isCarried, needPickup, pickupHelpers, repairQueue, truckFor, cancelAction, restartPaused, canShelterHere, canCancelCharge, canSetUntilFlat, chargeHours, chargePlugs, chargersAt, coverageAt, coverException, defenseRadius, domesOver, droneMaterials, hasSpare, insideAt, neededCargo, nextDroneIn, repairCandidates, repairStations, shelterCounts, signalLeft, workerCap, workingCounts } from '../people';
+import {
+  bootProgress,
+  canCancelCharge,
+  cancelAction,
+  canSetUntilFlat,
+  canShelterHere,
+  chargeHours,
+  chargePlugs,
+  chargersAt,
+  coverageAt,
+  coverException,
+  defenseRadius,
+  domesOver,
+  droneMaterials,
+  hasSpare,
+  helperOf,
+  insideAt,
+  isCarried,
+  neededCargo,
+  needPickup,
+  nextDroneIn,
+  pickupHelpers,
+  repairCandidates,
+  repairQueue,
+  repairStations,
+  restartPaused,
+  shelterCounts,
+  signalLeft,
+  truckFor,
+  workerCap,
+  workingCounts,
+} from '../people';
 import { eventNames } from '../report';
-import { canBuild, canBuildInZone, demolitionRefund, energy, needsReinforced, regionName, repairCost, RESEARCH_BONUS_MAX, researchBonus, researchSpeed, techAvailable, underStrike } from '../sim';
+import {
+  canBuild,
+  canBuildInZone,
+  demolitionRefund,
+  energy,
+  needsReinforced,
+  regionName,
+  repairCost,
+  RESEARCH_BONUS_MAX,
+  researchBonus,
+  researchSpeed,
+  techAvailable,
+  underStrike,
+} from '../sim';
 import { mountainRule } from './goal';
 import { landPanel, tagLines } from './land';
 import {
-  batteryStock, Building, buildingAtPlot, flat, GameState, hasTech, lacksCrew, idleWorkers, isBuilt, lowBattery,
-  operational, padOf, Person, plotAt, regionAt, sectorAt, plotOf, plotBuildCost, protection, regionOf, robotCost, standing, totalPlaces, PLOTS, Truck, truckCost,
+  batteryStock,
+  Building,
+  buildingAtPlot,
+  flat,
+  GameState,
+  hasTech,
+  idleWorkers,
+  isBuilt,
+  lacksCrew,
+  lowBattery,
+  operational,
+  padOf,
+  Person,
+  plotAt,
+  plotBuildCost,
+  plotOf,
+  PLOTS,
+  protection,
+  regionAt,
+  regionOf,
+  robotCost,
+  sectorAt,
+  standing,
+  totalPlaces,
+  Truck,
+  truckCost,
 } from '../state';
 import { isParked, signalsFor, trucksOf } from '../trucks';
 import { sound } from '../sound';
 import { Theme } from '../theme';
-import { bLabel, chip, crewActivity, damageBar, domeRule, energyBar, esc, fmt, hrs, keyAttrs, keyCap, pStatus, r0, STATUS_COLOR, STATUS_ICON, steady, steadyPct } from './helpers';
+import {
+  bLabel,
+  chip,
+  crewActivity,
+  damageBar,
+  domeRule,
+  energyBar,
+  esc,
+  fmt,
+  hrs,
+  keyAttrs,
+  keyCap,
+  pStatus,
+  r0,
+  STATUS_COLOR,
+  STATUS_ICON,
+  steady,
+  steadyPct,
+} from './helpers';
 import { trendCharts } from './report';
 import type { Renderer } from '../render';
 type Selection = Renderer['selected'];

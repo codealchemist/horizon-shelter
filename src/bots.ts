@@ -1,10 +1,57 @@
-import { BATTERY, BUILDINGS, BuildingType, COOP, FACTORY, MOUNTAIN, SectorId, TECHS, TechId, TRUCKS, WEAR } from './config';
-import { t } from './i18n';
-import { assignJob, chargePlugs, coverageAt, defenseRadius, freeStations, sendForService, sendPickups, serviceCandidates, unassignJob, workerCap } from './people';
-import { build, canBuildInZone, claimLand, energy, forecast, repair, repairCost, setCover, startResearch, techAvailable, underStrike, wavesSurvived } from './sim';
 import {
-  activeEvents, buildingAtPlot, GameState, idleWorkers, isBuilt, log, materialCap, Plot, plotBuildCost, plotOf, PLOTS,
-  standing, totalPlaces,
+  BATTERY,
+  BUILDINGS,
+  BuildingType,
+  COOP,
+  FACTORY,
+  MOUNTAIN,
+  SectorId,
+  TechId,
+  TECHS,
+  TRUCKS,
+  WEAR,
+} from './config';
+import { t } from './i18n';
+import {
+  assignJob,
+  chargePlugs,
+  coverageAt,
+  defenseRadius,
+  freeStations,
+  sendForService,
+  sendPickups,
+  serviceCandidates,
+  unassignJob,
+  workerCap,
+} from './people';
+import {
+  build,
+  canBuildInZone,
+  claimLand,
+  energy,
+  forecast,
+  repair,
+  repairCost,
+  setCover,
+  startResearch,
+  techAvailable,
+  underStrike,
+  wavesSurvived,
+} from './sim';
+import {
+  activeEvents,
+  buildingAtPlot,
+  GameState,
+  idleWorkers,
+  isBuilt,
+  log,
+  materialCap,
+  Plot,
+  plotBuildCost,
+  plotOf,
+  PLOTS,
+  standing,
+  totalPlaces,
 } from './state';
 import { inMountains, Region } from './regions';
 
