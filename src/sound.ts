@@ -40,11 +40,8 @@ const ACTIONS = {
 /** The phases of the wave. */
 const PHASE_CHANGES = {
   alert: [0, 0.3].map((at): Note => ({ at, dur: 0.6, f: [587], gain: 0.36, wave: 'triangle' })),
-  // three siren cycles, then it fades out
-  alarm: [
-    { dur: 3.1, f: [440, 760, 440, 760, 440, 760, 440], gain: 0.4, wave: 'triangle', release: 0.6 },
-    { dur: 3.1, f: [440, 760, 440, 760, 440, 760, 440], gain: 0.12, wave: 'sawtooth', release: 0.6 },
-  ],
+  // two alternating tones, no glide, like a calm "nee-naw": 6 steps of 0.5 s (about 3 s), not repeated
+  alarm: [494, 392, 494, 392, 494, 392].map((f, i): Note => ({ at: i * 0.5, dur: 0.48, f: [f], gain: 0.22, release: 0.08 })),
   allClear: [392, 494, 587].map((f, i): Note => ({ at: i * 0.28, dur: 1.5, f: [f], gain: 0.3 })),
   newWave: [{ dur: 0.35, f: [392], gain: 0.1 }, { at: 0.18, dur: 0.45, f: [523], gain: 0.1 }],
 } satisfies Record<string, Note[]>;
