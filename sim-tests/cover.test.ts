@@ -347,6 +347,14 @@ for (const coverFirst of [true, false]) {
   const ex = sim.build(s, 'extractor', 'lowlands', 0)!;
   s.instantBuild = false; ex.progress = 0.01;
   sim.advanceClock(s, 1, false);
+  const { setLang } = await import('../src/i18n.ts');
+  const crewTitle = (en: string, es: string) => {
+    ok(en, card(ex).includes(`<b>${en}</b>`));
+    setLang('es');
+    ok(es, card(ex).includes(`<b>${es}</b>`));
+    setLang('en');
+  };
+  crewTitle('Construction crew', 'Cuadrilla de construcción');
   const site = card(ex);
   ok(`no working or sheltered count under construction`, ppl.workingCounts(ex).max === 0 && !working(site) && !shelteredIn(site));
   ok(`the construction crew line stays`, site.includes('class="bc-crew"') && site.includes(`${ex.present} on site`));
@@ -362,10 +370,17 @@ for (const coverFirst of [true, false]) {
   ok(`the same robots sheltering are counted as sheltered only (${working(card(ex))}, ${shelteredIn(card(ex))})`,
     working(card(ex)) === '0/2' && shelteredIn(card(ex)) === '2/2');
 
-  const store = sim.build(s, 'warehouse', 'lowlands', 1)!; store.progress = 1;
+  const store = sim.build(s, 'warehouse', 'lowlands', 1)!;
+  sim.advanceClock(s, 60, false);
   ok(`a building without workers shows only the sheltered count`, !working(card(store)) && shelteredIn(card(store)) === '0/2');
 
-  ex.hp = 50; ex.repairing = true; ex.present = ex.repairPresent = 4;
+  ok('self-running building has a plain note', card(store).includes('Runs on its own') && !card(store).includes('bc-staff'));
+  ex.hp = 50;
+  crewTitle('Work crew', 'Cuadrilla de trabajo');
+  ok('work crew and repair are separate cards', /bc-staff[^]*?<\/section>[^]*?bc-repair/.test(card(ex)));
+  ex.repairing = true;
+  crewTitle('Repair crew', 'Cuadrilla de reparación');
+  ex.present = ex.repairPresent = 4;
   ok(`a repair crew never exceeds the working limit (${working(card(ex))})`, working(card(ex)) === '4/4');
   ex.present += 2;
   ok('regular workers stay separate from the repair crew', working(card(ex)) === '6/6' && card(ex).includes('4 on site'));

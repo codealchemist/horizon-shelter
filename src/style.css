@@ -608,7 +608,10 @@ h4 .ic, .schip .ic, .hstat .ic, .legend .ic, .chip .ic { width: 1.05em; height: 
 .bc-facts > div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; }
 .bc-facts dt { color: var(--muted); }
 .bc-facts dd { margin: 0; }
-.bc-crew { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 14px; }
+.bc-staff > div { align-items: center; }
+.bc-staff > div:first-child { flex-wrap: nowrap; }
+.bc-staff > div:nth-child(2) { justify-content: flex-start; }
+.bc-crew { display: flex; align-items: center; gap: 6px; font-size: 14px; }
 .bc-crew button { width: 30px; height: 30px; padding: 0; }
 .bc-crew b { min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
 .bc-sec { margin: 4px 0 0; display: flex; align-items: center; gap: 6px; }

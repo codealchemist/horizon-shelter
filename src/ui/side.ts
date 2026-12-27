@@ -321,14 +321,24 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
     facts.push([`📡 ${t('truck.signals')}`, `<b>${signalsFor(s, b).length}</b>`]);
   }
 
+  const idle = idleWorkers(s);
+  const crewInfo = [
+    work.max === 0 || b.repairing ? `${b.repairing ? b.repairPresent : b.present} ${t('onSite')}` : '',
+    crewMode ? `+${Math.round(PEOPLE.crewSpeedPerExtraWorker * 100)}% / 👷` : '',
+  ].filter(Boolean).join(' · ');
   const crew = cap === 0 && b.workers === 0 ? `<div class="muted small">${t('noStaffNeeded')}</div>`
-    : `<div class="bc-crew">
-      <span>${crewMode ? t('crew') : t('workers')}</span>
-      <button data-act="workers:-" ${b.workers <= 0 ? 'disabled' : ''} aria-label="−">−</button>
-      <b>${b.workers}/${cap}</b>
-      <button data-act="workers:+" ${b.workers >= cap || (b.repairing ? !available : idleWorkers(s) <= 0) ? 'disabled' : ''} aria-label="+">+</button>
-      <span class="muted small">${work.max > 0 && !b.repairing ? '' : `${b.repairing ? b.repairPresent : b.present} ${t('onSite')} · `}${idleWorkers(s)} ${t('idleWorkers')}${crewMode ? ` · +${Math.round(PEOPLE.crewSpeedPerExtraWorker * 100)}% / 👷` : ''}</span>
-    </div>`;
+    : `<section class="bc-facts bc-staff">
+      <div><b>${t(b.repairing ? 'repairCrew' : built ? 'workCrew' : 'constructionCrew')}</b><span class="muted small">${idle} ${t('idleWorkers')}</span></div>
+      <div>
+        <span class="bc-crew">
+          <button data-act="workers:-" ${b.workers <= 0 ? 'disabled' : ''} aria-label="−">−</button>
+          <b>${b.workers}/${cap}</b>
+          <button data-act="workers:+" ${b.workers >= cap || (b.repairing ? !available : idle <= 0) ? 'disabled' : ''} aria-label="+">+</button>
+        </span>
+        ${crewInfo ? `<span class="muted small">${crewInfo}</span>` : ''}
+      </div>
+      ${lacksCrew(b) ? `<div class="warn small">⚠ ${t('noCrew')}</div>` : ''}
+    </section>`;
 
   return `<div class="bcard">
     <header class="bc-head">
@@ -341,7 +351,6 @@ export function buildPanel(s: GameState, sel: Selection, theme: Theme, person: n
     <p class="muted small">${t('bd.' + b.type)}${b.type === 'defense' ? ` ${domeRule()}` : ''}</p>
     ${facts.length ? `<dl class="bc-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}
     ${crew}
-    ${lacksCrew(b) ? `<div class="warn small">⚠ ${t('noCrew')}</div>` : ''}
     ${queueList(s, b)}
     ${b.type === 'truck_depot' && built ? truckList(s, b) : ''}
     ${crewList(s, b)}
