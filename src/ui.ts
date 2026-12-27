@@ -781,10 +781,11 @@ export class UI {
     header.setAttribute('aria-keyshortcuts', key);
     header.setAttribute('aria-pressed', String(active));
     header.title = t('shortcut').replace('{key}', key);
-    const timerOnly = !active && name === 'forecast';
-    if (timerOnly) header.setAttribute('aria-label', t(name));
+    const miniForecast = !active && name === 'forecast';
+    if (miniForecast) header.setAttribute('aria-label', t(name));
     else header.removeAttribute('aria-label');
-    const title = timerOnly ? '' : `<span>${t(name)}${keyCap(key).trim()}</span>`;
+    const cap = keyCap(key).trim();
+    const title = miniForecast ? cap : `<span>${t(name)}${cap}</span>`;
     this.set(name + '-header', title + summary);
     this.set(name + '-details', open ? details : '');
   }
@@ -794,10 +795,10 @@ export class UI {
     const lvl = warningLevel(s);
     const names = s.wave.events.map((e) => t('d.' + e)).join(' + ');
     const mini = this.expandedCard === 'goals';
-    let summary = `<b>${mini ? '' : t('forecast.in') + ' '}${fmt(fc.secondsToImpact)}</b>`;
+    let summary = `<b${mini && fc.revealed ? ' class="danger"' : ''}>${mini ? '' : t('forecast.in') + ' '}${fmt(fc.secondsToImpact)}</b>`;
     let body: string;
     if (s.wave.impactTriggered && !s.wave.impactEnded) {
-      summary = mini ? `<b class="danger">${fmt(PHASES[2].end * s.wave.durationSec - s.wave.elapsedSec)}</b>` : `<span class="alert">${t('forecast.now')}</span>`;
+      summary = `<span class="alert">${t('forecast.now')}</span>`;
       body = `<div>${names}</div>`;
     } else if (s.wave.impactEnded) {
       summary = `<b>${mini ? '' : t('nextWave') + ' '}${fmt(s.wave.durationSec - s.wave.elapsedSec)}</b>`;

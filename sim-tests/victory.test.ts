@@ -196,20 +196,28 @@ const held = (s: any) => sim.goalProgress(s).held;
       const panel = () => { const h = goal.goalCard(s); pages.push(h, goal.goalSummary(s)); return h; };
       ok(`${lang}: both goals views show from the start`, panel().includes('0/20') && goal.goalSummary(s).includes("0/20"));
       ok(`${lang}: Build has no goal`, !buildPanel(s, null, defaultTheme()).includes('class="goal"'));
+      ok(`${lang}: hold ring starts muted`, panel().includes('class="ring muted"'));
+      s.wave.elapsedSec = s.wave.durationSec / 2;
+      ok(`${lang}: mid-wave progress fills both rings fractionally with a rounded label`,
+        [panel(), goal.goalSummary(s)].every(h => h.includes('--fill:2.5%') && h.includes('>3%</span>')));
+      s.wave.elapsedSec = 0;
       const lines: Record<string, string> = {};
+      const header = { parentElement: { classList: { toggle() {} } }, setAttribute() {}, removeAttribute() {} };
       const card = Object.assign(Object.create(UI.prototype), {
         desktopCard: 'forecast',
-        renderSection(name: string, key: string, line: string, details: string) { lines[name] = line + details; },
+        els: { 'forecast-header': header, 'goals-header': header },
+        set(name: string, html: string) { lines[name] = html; },
       });
-      const line = () => { card.renderForecast(s); return lines.forecast; };
+      const line = () => { card.renderForecast(s); return lines['forecast-header'] + lines['forecast-details']; };
       ok(`${lang}: unknown impact countdown`, line().includes(t('forecast.in')) && /\d+:\d+/.test(line()));
       s.wave.revealedAt = 0;
       ok(`${lang}: known disaster and time`, line().includes(t('d.' + s.wave.events[0])) && /\d+:\d+/.test(line()));
       card.desktopCard = 'goals';
       line();
-      ok(`${lang}: mini Forecast only shows time`, /^<b>\d+:\d+<\/b>$/.test(lines.forecast.split('<div')[0]));
-      card.desktopCard = 'forecast';
+      ok(`${lang}: mini Forecast only shows time`, /^<kbd aria-hidden="true">F<\/kbd><b class="danger">\d+:\d+<\/b>$/.test(lines['forecast-header']));
       s.wave.impactTriggered = true;
+      ok(`${lang}: mini impact pill and shortcut`, line().includes(`>F</kbd><span class="alert">${t('forecast.now')}</span>`));
+      card.desktopCard = 'forecast';
       ok(`${lang}: impact alert`, line().includes(t('forecast.now')));
       s.wave.impactEnded = true;
       ok(`${lang}: recovery countdown`, line().includes(t('nextWave')) && /\d+:\d+/.test(line()));
@@ -234,6 +242,7 @@ const held = (s: any) => sim.goalProgress(s).held;
       ok(`${lang}: checked claim and partial hold`, panel().includes('aria-checked="true"') && goal.goalSummary(s).includes('--fill:20%'));
       b.hp -= 5;
       ok(`${lang}: a damaged building is pointed out`, panel().includes('class="small warn"') && goal.goalSummary(s).includes('warn'));
+      ok(`${lang}: expanded hold ring warns about damage`, panel().includes('class="ring warn"'));
       b.hp = b.maxHp;
       advanceClock(s, 460, true);
       panel();

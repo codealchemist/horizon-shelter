@@ -704,6 +704,7 @@ button.toggled { border-color: var(--accent); background: rgba(78, 225, 193, 0.1
   font-size: inherit; font-weight: 700; padding: 6px 8px; background: transparent; border: none; overflow: hidden; }
 #forecast .card > button:hover { background: var(--panel2); }
 #forecast .mini > button { flex-flow: column nowrap; justify-content: center; padding: 5px 0; min-height: 68px; font-size: 11px; white-space: nowrap; }
+#forecast .mini .alert { white-space: normal; padding: 2px; font-size: 10px; }
 #forecast .mini:first-child b { font-size: 18px; }
 #forecast .details:not(:empty) { padding: 0 8px 8px; }
 .goal { display: flex; flex-direction: column; gap: 4px; }

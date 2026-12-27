@@ -8,17 +8,27 @@ import { fmt } from './helpers';
 const fill = (key: string, vars: Record<string, string | number>) =>
   Object.entries(vars).reduce((text, [k, v]) => text.replace(`{${k}}`, String(v)), t(key));
 
-function ring(value: number, target: number, label: string) {
-  const percent = Math.min(100, value / target * 100);
-  return `<span class="ring" style="--fill:${percent}%" role="img" aria-label="${label}">${label}</span>`;
+function ring(progress: number, label: string, tone = '', accessible = label) {
+  const percent = Math.min(100, progress * 100);
+  return `<span class="ring${tone}" style="--fill:${percent}%" role="img" aria-label="${accessible}">${label}</span>`;
 }
 
-const waveRing = (survived: number) => ring(survived, MOUNTAIN.waves, `${survived}/${MOUNTAIN.waves}`);
+function waveRing(s: GameState, survived: number) {
+  const { elapsedSec, durationSec } = s.wave;
+  const progress = Math.min(1, (survived + elapsedSec / durationSec) / MOUNTAIN.waves);
+  const label = `${Math.round(progress * 100)}%`;
+  return ring(progress, label, '', `${label} · ${survived}/${MOUNTAIN.waves}`);
+}
+
+function holdRing(g: ReturnType<typeof goalProgress>) {
+  const tone = g.survived < MOUNTAIN.waves ? ' muted' : g.damaged ? ' warn' : '';
+  return ring(g.held / g.need, fmt(g.held), tone);
+}
 
 export function goalSummary(s: GameState, g = goalProgress(s)): string {
   if (s.victory) return `🏆 ${t('goal.chipWon')}`;
-  if (g.survived < MOUNTAIN.waves) return waveRing(g.survived);
-  return `<span class="${g.damaged ? 'warn' : ''}">${ring(g.held, g.need, fmt(g.held))}</span>`;
+  if (g.survived < MOUNTAIN.waves) return waveRing(s, g.survived);
+  return holdRing(g);
 }
 
 export function goalCard(s: GameState, g = goalProgress(s)): string {
@@ -29,9 +39,9 @@ export function goalCard(s: GameState, g = goalProgress(s)): string {
     : open && g.damaged ? fill(g.damaged === 1 ? 'goal.damaged1' : 'goal.damaged', { n: g.damaged })
     : '';
   return `<section class="goal">
-    <div class="goal-step">${waveRing(g.survived)} ${fill('goal.waves', { n: MOUNTAIN.waves })}</div>
+    <div class="goal-step">${waveRing(s, g.survived)} ${fill('goal.waves', { n: MOUNTAIN.waves })}</div>
     <div class="goal-step"><span class="claim" role="checkbox" aria-label="${t('goal.claim')}" aria-readonly="true" aria-checked="${!!g.region}">${g.region ? '✓' : '□'}</span> ${t('goal.claim')}</div>
-    <div class="goal-step">${ring(g.held, g.need, fmt(g.held))}<span>${t('goal.hold')} <b>${fmt(g.held)} / ${fmt(g.need)}</b></span></div>
+    <div class="goal-step">${holdRing(g)}<span>${t('goal.hold')} <b>${fmt(g.held)} / ${fmt(g.need)}</b></span></div>
     ${stall ? `<div class="small ${g.region ? 'warn' : 'muted'}">${stall}</div>` : ''}
   </section>`;
 }
