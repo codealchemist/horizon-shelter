@@ -1,4 +1,5 @@
-// Orders to robots: lost signal (every order must pass `orderArrives`) and the orders each robot remembers.
+// Orders to robots: lost signal (every order must pass `orderArrives`), the orders each robot remembers, and who can be
+// sent to help.
 import { BATTERY, SIGNAL } from './config';
 import { t } from './i18n';
 import {

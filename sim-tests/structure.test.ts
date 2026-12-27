@@ -19,6 +19,7 @@ ok(`no line of the design doc is longer than 300 characters: one sentence per li
 const index = read('horizon-shelter-game-design-prototype-specs-gdd.md');
 ok(`the design doc's index links all ${chapters.length} chapters`, chapters.length > 0 && chapters.every((path) => index.includes(`(${path})`)));
 
+const before = (globalThis as any).matchMedia;
 const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
 try {
   (globalThis as any).matchMedia = () => ({ matches: false });
@@ -31,6 +32,6 @@ try {
   const missing = [...new Set(used)].filter((n) => !names.includes(n));
   ok(`every button's action has a handler (${missing.join(' ') || 'none missing'})`, used.length > 50 && !missing.length);
 } finally {
-  delete (globalThis as any).matchMedia;
+  (globalThis as any).matchMedia = before; // the test files run in one process
   await server.close();
 }
