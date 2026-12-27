@@ -28,7 +28,7 @@ try {
     autooverview: (th) => th.view.autoOverview,
     badges: (th) => th.layers.badges,
   };
-  ok(`Graphics shows three switches in order (${Object.keys(switches())})`, Object.keys(switches()).join() === Object.keys(settings).join());
+  ok(`Graphics shows four switches in order (${Object.keys(switches())})`, Object.keys(switches()).join() === [...Object.keys(settings), 'sound'].join());
   for (const [act, read] of Object.entries(settings)) {
     const before = read(theme);
     const flips = [!before, before].every((want) => {

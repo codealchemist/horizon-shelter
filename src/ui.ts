@@ -12,7 +12,8 @@ import {
   activeEvents, build, claimLand, collapse, demolish, energy, forecast, regroup, repair, setCover, skipPhase, startResearch, startWave, triggerManual,
   warningLevel,
 } from './sim';
-import { addPerson, buildingAtPlot, clock, flat, fmtClock, GameState, idleWorkers, lowBattery, materialCap, plotOf, snapshot, coverSectors } from './state';
+import { addPerson, buildingAtPlot, clock, flat, fmtClock, GameState, idleWorkers, lowBattery, materialCap, Person, Plot, plotOf, snapshot, coverSectors } from './state';
+import { sound, SoundName } from './sound';
 import { defaultTheme, defaultsDiff, mergeTheme, saveTheme, Theme } from './theme';
 import { goalCard, goalSummary, victoryHtml } from './ui/goal';
 import { esc, fmt, InfoCtx, keyAttrs, keyCap, r0 } from './ui/helpers';
@@ -62,6 +63,18 @@ function goLandscape() {
 }
 const canLockLandscape = () => !!(screen.orientation as OrientationLock | undefined)?.lock && !!document.documentElement.requestFullscreen;
 
+/** Actions whose buttons are switched off while they can't be done: tapping one then says so with a sound. */
+const REJECTABLE = new Set(['build', 'workers', 'repair', 'repairRobot', 'research', 'claim', 'regroup', 'psend', 'psendidle', 'pspare', 'pservice', 'serviceworn', 'pcancel']);
+/** The switched-off button of such an action under a pointer, if any. */
+function disabledAction(target: EventTarget | null): HTMLElement | null {
+  const el = (target as HTMLElement | null)?.closest?.<HTMLElement>('[data-act]');
+  return el && (el as HTMLButtonElement).disabled && REJECTABLE.has(el.dataset.act!.split(':')[0]) ? el : null;
+}
+/** The sound of an action's result: its own if the game took it, "not possible" if not. */
+const playResult = (taken: unknown, name: SoundName) => sound.play(taken ? name : 'rejected');
+/** Give an order to several robots. Returns whether any took it. */
+const orderAll = (crew: Person[], order: (p: Person) => boolean) => crew.filter(order).length > 0;
+
 export class UI {
   tab: Tab = 'build';
   /** Overview = display-only 3D city; map = the interactive 2D map. */
@@ -79,6 +92,7 @@ export class UI {
   modalFilter = 'all';
   private confirmUid: string | null = null;
   private pointerBusy = false;
+  private pressedDisabled: HTMLElement | null = null;
   private graphicsDirty = true;
   gameStarted = false;
   private flash = '';
@@ -108,27 +122,35 @@ export class UI {
     // Don't swap DOM under a pressed pointer, or the click is lost.
     document.addEventListener('pointerdown', () => (this.pointerBusy = true));
     window.addEventListener('pointerup', () => setTimeout(() => (this.pointerBusy = false), 0));
+    // Browsers send no click from a switched-off button, only the pointer events.
+    document.addEventListener('pointerdown', (e) => this.onPointer(e));
+    document.addEventListener('pointerup', (e) => this.onPointer(e));
+    for (const type of ['pointerdown', 'pointerup', 'click', 'keydown']) document.addEventListener(type, () => sound.unlock(), true);
     const panel = this.els.panel;
+    panel.addEventListener('input', (e) => this.onSoundInput(e));
+    panel.addEventListener('change', (e) => this.onSoundInput(e, true));
     panel.addEventListener('input', (e) => this.onThemeInput(e));
     panel.addEventListener('change', (e) => this.onThemeInput(e, true));
     this.els.modal.addEventListener('change', (e) => this.onModalFile(e));
     window.addEventListener('keydown', (e) => this.onKey(e));
     // Map taps pick plots; robots are picked from a building's list (or the Robots panel).
-    renderer.onTap = (plot) => {
-      if (this.modal) return;
-      this.confirmUid = null;
-      renderer.selectedPerson = null;
-      renderer.selected = plot ? { sector: plot.sector, slot: plot.slotIndex } : null;
-      this.offer = null;
-      this.pickups = false;
-      if (plot) { this.setTab('build'); this.drawer(true); }
-    };
+    renderer.onTap = (plot) => this.onMapTap(plot);
     const drawerBtn = document.getElementById('drawer-btn')!;
     drawerBtn.innerHTML = ic('layout-sidebar-right');
     this.renderRotate();
     portraitPhone.addEventListener('change', () => this.renderRotate());
     this.openModal({ kind: 'menu' });
     install.onChange = () => { if (this.modal?.kind === 'menu') this.renderModal(); };
+  }
+
+  private onMapTap(plot: Plot | null) {
+    if (this.modal) return;
+    this.confirmUid = null;
+    this.renderer.selectedPerson = null;
+    this.renderer.selected = plot ? { sector: plot.sector, slot: plot.slotIndex } : null;
+    this.offer = null;
+    this.pickups = false;
+    if (plot) { this.setTab('build'); this.drawer(true); sound.play('select'); }
   }
 
   setView(v: View) {
@@ -144,6 +166,7 @@ export class UI {
   /** Open the interactive map framed on one sector (wing) picked in the overview. */
   openSector(sector: SectorId, x: number, y: number) {
     if (this.modal) return;
+    sound.play('select');
     const reg = this.getState().regions.find((r) => inRect(regionRect(r), x, y));
     if (reg) { this.openArea({ sector: reg.climate, wing: -1, region: reg.id }); this.setTab('build'); return; }
     const rects = SECTOR_RECTS[sector];
@@ -155,6 +178,7 @@ export class UI {
   /** An offered region: its card in the Build tab, with the claim button. With null, the tab with nothing picked. */
   openOffer(id: string | null) {
     if (this.modal) return;
+    if (id) sound.play('select');
     this.offer = id;
     this.pickups = false;
     this.renderer.selected = null;
@@ -184,12 +208,13 @@ export class UI {
   }
 
   /** Show the robot’s area and ring the robot, leaving the pickup list open. */
-  private focusRobot(id: number) {
+  private focusRobot(id: number): boolean {
     const p = this.getState().people.find((q) => q.id === id);
-    if (!p) return;
+    if (!p) return false;
     this.openArea(this.areaAt(p.x, p.y));
     this.renderer.selectedPerson = id;
     this.drawer(false);
+    return true;
   }
 
   /** Overview: [Overview][Map]. Map: [🌍] followed by one chip per area (⚠ when it's threatened). */
@@ -360,7 +385,7 @@ export class UI {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || isTextField(e.target as HTMLElement)) return;
     const key = e.key.toUpperCase();
     const area = AREAS.find((_, i) => areaShortcut(i) === e.key);
-    if (area && !this.drawerCovers()) this.openArea(area);
+    if (area && !this.drawerCovers()) { this.openArea(area); sound.play('select'); }
     if (this.view !== 'map') return; // the badges only show on the map
     if (key === BADGES_KEY) this.toggleBadges();
   }
@@ -373,6 +398,13 @@ export class UI {
 
   // ── Clicks ────────────────────────────────────────────────────────────────
 
+  /** A press and release on the same switched-off action: it was tried and nothing happens. */
+  private onPointer(e: PointerEvent) {
+    const el = disabledAction(e.target);
+    if (e.type === 'pointerdown') this.pressedDisabled = el;
+    else if (el && el === this.pressedDisabled) sound.play('rejected');
+  }
+
   private onClick(e: MouseEvent) {
     const el = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
     if (!el || (el as HTMLButtonElement).disabled) return;
@@ -380,6 +412,8 @@ export class UI {
     const s = this.getState();
     const sel = this.renderer.selected;
     const selB = sel ? buildingAtPlot(s, sel.sector, sel.slot) : undefined;
+    const robot = () => s.people.find((q) => q.id === +arg);
+    // Each action plays one sound, for its result. Menus, tabs, zoom and the Dev tab play none.
     switch (act) {
       // menu & modals
       case 'new': {
@@ -423,17 +457,21 @@ export class UI {
       case 'area': {
         const area = AREAS.find((a) => el.dataset.act === areaAction(a));
         if (area) this.openArea(area);
+        playResult(area, 'select');
         break;
       }
-      case 'claim':
-        if (claimLand(s, arg)) {
+      case 'claim': {
+        const claimed = claimLand(s, arg);
+        playResult(claimed, 'milestone');
+        if (claimed) {
           this.offer = null;
           const reg = s.regions.find((r) => r.id === arg);
           if (reg) this.openArea({ sector: reg.climate, wing: -1, region: reg.id });
         }
         break;
+      }
       // offered land is not drawn: show where it is on the overview's minimap, where its box glows
-      case 'landlook': if (s.frontier.some((r) => r.id === arg)) { this.offer = arg; this.setView('overview'); this.drawer(false); } break;
+      case 'landlook': if (s.frontier.some((r) => r.id === arg)) { this.offer = arg; this.setView('overview'); this.drawer(false); sound.play('select'); } break;
       // the climb: its card in the Build tab, or the victory screen once won
       case 'goal': if (s.victory) this.openModal({ kind: 'victory' }); break;
       case 'home': this.onHome(); break;
@@ -441,11 +479,14 @@ export class UI {
       case 'reinforce': this.reinforced = !this.reinforced; break;
       case 'quality': this.theme.view.quality = this.theme.view.quality === 'high' ? 'low' : 'high'; saveTheme(this.theme); this.onQuality(this.theme.view.quality); this.graphicsDirty = true; break;
       case 'autooverview': this.theme.view.autoOverview = !this.theme.view.autoOverview; saveTheme(this.theme); this.graphicsDirty = true; break;
-      case 'cover': setCover(s, !s.cover); break;
-      case 'build': if (sel) build(s, arg as BuildingType, sel.sector, sel.slot, 0, this.reinforced); break;
-      case 'workers': if (selB) { if (arg === '+') assignJob(s, selB, true); else unassignJob(s, selB); } break;
-      case 'repair': if (selB) repair(s, selB, +arg, 'player'); break;
-      case 'repairRobot': if (selB) repair(s, selB, 1, +arg); break;
+      case 'cover': setCover(s, !s.cover); sound.play(s.cover ? 'cover' : 'coverOff'); break;
+      case 'build': playResult(sel && build(s, arg as BuildingType, sel.sector, sel.slot, 0, this.reinforced), 'build'); break;
+      case 'workers':
+        if (arg === '+') playResult(selB && assignJob(s, selB, true), 'order');
+        else playResult(selB && unassignJob(s, selB), 'cancel');
+        break;
+      case 'repair': playResult(selB && repair(s, selB, +arg, 'player'), 'repair'); break;
+      case 'repairRobot': playResult(selB && repair(s, selB, 1, +arg), 'repair'); break;
       case 'mtab': this.modalTab = arg; this.modalFilter = 'all'; this.renderModal(); break;
       case 'mfilter': this.modalFilter = arg; this.renderModal(); break;
       case 'demolish':
@@ -453,13 +494,13 @@ export class UI {
         break;
       case 'cancelDemolish': this.confirmUid = null; break;
       case 'confirmDemolish':
-        if (selB && this.confirmUid === selB.uid) demolish(s, selB);
+        playResult(selB && this.confirmUid === selB.uid && demolish(s, selB), 'cancel');
         this.confirmUid = null;
         break;
       case 'deselect': this.confirmUid = null; this.renderer.selected = null; break;
       // one robot: select (from a building's list or the robots list), deselect, take off its job
       // a robot picked from a building's list keeps the building selected: closing the robot goes back to it
-      case 'person': this.pickups = false; this.renderer.selectedPerson = +arg; this.closeModal(); this.setTab('build'); this.drawer(true); break;
+      case 'person': this.pickups = false; this.renderer.selectedPerson = +arg; this.closeModal(); this.setTab('build'); this.drawer(true); sound.play('select'); break;
       case 'pdeselect': this.renderer.selectedPerson = null; break;
       case 'pickups':
         this.closeModal();
@@ -467,15 +508,17 @@ export class UI {
         this.setTab('build'); this.drawer(true);
         break;
       case 'pickclose': this.pickups = false; this.renderer.selectedPerson = null; break;
-      case 'pfocus': this.focusRobot(+arg); break;
+      case 'pfocus': playResult(this.focusRobot(+arg), 'select'); break;
       case 'psend': case 'psendidle': {
-        const p = s.people.find((q) => q.id === +arg);
-        if (p) { const h = pickupHelpers(s, p); sendPickup(s, p, act === 'psend' ? h.closest : h.idle); }
+        const p = robot();
+        const h = p && pickupHelpers(s, p);
+        playResult(p && sendPickup(s, p, act === 'psend' ? h?.closest : h?.idle), 'order');
         break;
       }
-      case 'pqueue': { const p = s.people.find((q) => q.id === +arg); if (p) leaveQueue(p); break; }
+      case 'pqueue': { const p = robot(); playResult(p && leaveQueue(p), 'cancel'); break; }
       case 'pick': {
         const b = s.buildings.find((x) => x.uid === arg);
+        playResult(b, 'select');
         if (!b) break;
         this.renderer.selectedPerson = null;
         if (this.view === 'map' && this.renderer.area && !inRect(areaRect(this.renderer.area), plotOf(b).x, plotOf(b).y)) {
@@ -487,34 +530,56 @@ export class UI {
         break;
       }
       case 'pshelter': {
-        const p = s.people.find((q) => q.id === +arg);
+        const p = robot();
         const b = s.buildings.find((x) => x.uid === p?.job);
-        if (p && b) shelterHere(s, b, [p]);
+        playResult(p && b && shelterHere(s, b, [p]), 'order');
         break;
       }
-      case 'bshelter': if (selB && selB.uid === arg) shelterHere(s, selB); break;
+      case 'bshelter': playResult(selB && selB.uid === arg && shelterHere(s, selB), 'order'); break;
       case 'prestart':
-      case 'brestart':
-        for (const p of s.people) if (p.localShelter && (act === 'prestart' ? p.id === +arg : p.job === arg)) restartWorker(s, p);
+      case 'brestart': {
+        const crew = s.people.filter((p) => p.localShelter && (act === 'prestart' ? p.id === +arg : p.job === arg));
+        playResult(orderAll(crew, (p) => restartWorker(s, p)), 'order');
         break;
-      case 'pcancel': { const p = s.people.find((q) => q.id === +arg); if (p) cancelRobotOrder(s, p); break; }
-      case 'prelease': { const p = s.people.find((q) => q.id === +arg); if (p) releasePerson(s, p); break; }
-      case 'pspare': { const p = s.people.find((q) => q.id === +arg); if (p) orderSpare(s, p); break; }
-      case 'pcharge': { const p = s.people.find((q) => q.id === +arg); if (p) orderCharge(s, p, !canCancelCharge(p)); break; }
-      case 'pflat': { const p = s.people.find((q) => q.id === +arg); if (p && canSetUntilFlat(p)) setUntilFlat(s, p, !p.untilFlat); break; }
-      case 'pback': { const p = s.people.find((q) => q.id === +arg); if (p) backToWork(s, p); break; }
-      case 'bcharge': for (const p of s.people) if (p.job === arg && canSetUntilFlat(p) && !p.parked && !p.chargeOrder) orderCharge(s, p, true); break;
+      }
+      case 'pcancel': { const p = robot(); playResult(p && cancelRobotOrder(s, p), 'cancel'); break; }
+      case 'prelease': { const p = robot(); playResult(p && releasePerson(s, p), 'cancel'); break; }
+      case 'pspare': { const p = robot(); playResult(p && orderSpare(s, p), 'order'); break; }
+      case 'pcharge': {
+        const p = robot(), on = !p || !canCancelCharge(p);
+        playResult(p && orderCharge(s, p, on), on ? 'order' : 'cancel');
+        break;
+      }
+      case 'pflat': {
+        const p = robot(), on = !p?.untilFlat;
+        playResult(p && canSetUntilFlat(p) && setUntilFlat(s, p, on), on ? 'order' : 'cancel');
+        break;
+      }
+      case 'pback': { const p = robot(); playResult(p && backToWork(s, p), 'order'); break; }
+      case 'bcharge': {
+        const crew = s.people.filter((p) => p.job === arg && canSetUntilFlat(p) && !p.parked && !p.chargeOrder);
+        playResult(orderAll(crew, (p) => orderCharge(s, p, true)), 'order');
+        break;
+      }
       case 'bflat': {
         const crew = s.people.filter((p) => p.job === arg && canSetUntilFlat(p));
         const on = !crew.every((p) => p.untilFlat);
-        for (const p of crew) setUntilFlat(s, p, on);
+        playResult(orderAll(crew, (p) => setUntilFlat(s, p, on)), on ? 'order' : 'cancel');
         break;
       }
-      case 'bback': for (const p of s.people) if (p.parked && (p.job === arg || p.parked === arg)) backToWork(s, p); break;
-      case 'pservice': { const p = s.people.find((q) => q.id === +arg); if (p) sendForService(s, p, !p.service); break; }
-      case 'serviceworn': serviceWorn(s); if (this.modal) this.renderModal(); break;
-      case 'research': startResearch(s, arg as TechId); break;
-      case 'regroup': regroup(s); break;
+      case 'bback': {
+        const crew = s.people.filter((p) => p.parked && (p.job === arg || p.parked === arg));
+        playResult(orderAll(crew, (p) => backToWork(s, p)), 'order');
+        break;
+      }
+      case 'pservice': {
+        const p = robot(), on = !p?.service;
+        playResult(p && sendForService(s, p, on), on ? 'order' : 'cancel');
+        break;
+      }
+      case 'serviceworn': playResult(serviceWorn(s), 'order'); if (this.modal) this.renderModal(); break;
+      case 'research': playResult(startResearch(s, arg as TechId), 'milestone'); break;
+      case 'regroup': playResult(regroup(s), 'milestone'); break;
       case 'zoom': if (arg === 'fit') this.renderer.fit(); else this.renderer.zoomBy(arg === 'in' ? 1.25 : 0.8); break;
       // debug
       case 'speed': s.speed = +arg; break;
@@ -534,6 +599,7 @@ export class UI {
       case 'copy': navigator.clipboard?.writeText(JSON.stringify(snapshot(s), null, 2)); break;
       // graphics
       case 'badges': this.toggleBadges(); break;
+      case 'sound': sound.setOn(!sound.on); this.graphicsDirty = true; break;
       case 'fx': this.renderer.previewFx = arg === 'combo' ? ['earthquake', 'flood'] : arg === 'stop' ? [] : [arg as DisasterId]; this.graphicsDirty = true; break;
       case 'theme-export': this.exportTheme(); break;
       case 'theme-import': (document.getElementById('theme-file') as HTMLInputElement).click(); break;
@@ -601,6 +667,14 @@ export class UI {
     } catch (err) {
       msg(`${t('dev.saveFailed')}: ${String(err)}`);
     }
+  }
+
+  /** The volume slider. It isn't part of the theme; letting go of it plays a sample. */
+  private onSoundInput(e: Event, committed = false) {
+    const el = e.target as HTMLInputElement;
+    if (el.dataset.sound !== 'volume') return;
+    sound.setVolume(+el.value / 100);
+    if (committed) sound.play('order');
   }
 
   private onThemeInput(e: Event, committed = false) {

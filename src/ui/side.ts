@@ -10,6 +10,7 @@ import {
   operational, padOf, Person, plotAt, regionAt, sectorAt, plotOf, plotBuildCost, protection, regionOf, robotCost, standing, totalPlaces, PLOTS, Truck, truckCost,
 } from '../state';
 import { isParked, signalsFor, trucksOf } from '../trucks';
+import { sound } from '../sound';
 import { Theme } from '../theme';
 import { bLabel, chip, crewActivity, damageBar, domeRule, energyBar, esc, fmt, hrs, keyAttrs, keyCap, pStatus, r0, STATUS_COLOR, STATUS_ICON, steady, steadyPct } from './helpers';
 import { trendCharts } from './report';
@@ -546,7 +547,10 @@ export function graphicsPanel(th: Theme): string {
     ${toggle('autooverview', t('view.auto'), th.view.autoOverview)}
     <h4>${t('layers')}</h4>
     ${toggle('badges', t('buildingBadges'), th.layers.badges, BADGES_KEY)}
-    <label class="row between">${t('fxIntensity')} <input type="range" min="0" max="2" step="0.1" value="${th.fxIntensity}" data-theme="fx"></label>`;
+    <label class="row between">${t('fxIntensity')} <input type="range" min="0" max="2" step="0.1" value="${th.fxIntensity}" data-theme="fx"></label>
+    <h4>${t('sound.section')}</h4>
+    ${toggle('sound', t('sound.on'), sound.on)}
+    <label class="row between">${t('sound.volume')} <input type="range" min="0" max="100" step="5" value="${Math.round(sound.volume * 100)}" data-sound="volume" ${sound.on ? '' : 'disabled'}></label>`;
 }
 
 /** Overview camera moves, in the Dev tab: [setting, min, max, step]. World units; the city is 1500 × 1050. */
