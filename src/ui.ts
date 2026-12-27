@@ -91,6 +91,7 @@ export class UI {
   pickups = false;
   private desktopCard = readExpandedCard();
   private compactSelection: Section = 'forecast';
+  private goalTab: number | null = null;
   private detailsOpen = false;
   private last: Record<string, string> = {};
   private els: Record<string, HTMLElement> = {};
@@ -106,14 +107,46 @@ export class UI {
     for (const id of ['hud', 'phasebar', 'forecast', 'banner', 'ticker', 'signal-note', 'tabs', 'panel', 'modal', 'viewbar', 'view-hint', 'pip-btn']) {
       this.els[id] = document.getElementById(id)!;
     }
+    const titles = new ResizeObserver(entries => {
+      for (const entry of entries) {
+        const name = (entry.target as HTMLElement).dataset.title;
+        this.els.forecast.style.setProperty('--' + name + '-width', Math.ceil(entry.contentRect.width) + 'px');
+      }
+    });
     compactCard.addEventListener('change', () => { this.resetCompact(); });
     for (const name of ['forecast', 'goals'] as const) {
+      const measure = document.createElement('span');
+      measure.dataset.title = name;
+      measure.setAttribute('aria-hidden', 'true');
+      this.els[name + '-measure'] = measure;
+      this.els.forecast.append(measure);
+      titles.observe(measure);
       const button = document.createElement('button');
       button.dataset.act = 'section:' + name;
       const details = document.createElement('div');
       const card = document.createElement('div');
       card.className = 'card';
       details.className = 'details';
+      if (name === 'goals') {
+        const list = document.createElement('div');
+        button.id = 'goals-header';
+        list.setAttribute('role', 'tablist');
+        list.setAttribute('aria-labelledby', button.id);
+        for (let i = 0; i < 3; i++) {
+          const tab = document.createElement('button');
+          tab.setAttribute('role', 'tab');
+          tab.setAttribute('aria-controls', 'goal-panel');
+          tab.dataset.act = 'goal-tab:' + i;
+          tab.id = 'goal-tab-' + i;
+          this.els[tab.id] = tab;
+          list.append(tab);
+        }
+        const panel = document.createElement('div');
+        panel.id = 'goal-panel';
+        panel.setAttribute('role', 'tabpanel');
+        this.els[panel.id] = panel;
+        details.append(list, panel);
+      }
       card.append(button, details);
       this.els.forecast.append(card);
       this.els[name + '-header'] = button;
@@ -354,6 +387,7 @@ export class UI {
   private loadState(st: GameState) {
     this.gameStarted = true;
     this.flash = '';
+    this.goalTab = null;
     this.resetCompact();
     this.confirmUid = null;
     this.onLoadState(st);
@@ -375,6 +409,13 @@ export class UI {
     if (!this.gameStarted || this.paused) return;
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || isTextField(e.target as HTMLElement)) return;
     const key = e.key.toUpperCase();
+    if ((key === 'ARROWLEFT' || key === 'ARROWRIGHT') && (e.target as HTMLElement).id?.startsWith('goal-tab-')) {
+      e.preventDefault();
+      const index = Number((e.target as HTMLElement).id.slice(-1));
+      this.goalTab = (index + (key === 'ARROWLEFT' ? 2 : 1)) % 3;
+      this.els['goal-tab-' + this.goalTab].focus();
+      return;
+    }
     if (key === 'F' || key === 'G') {
       if (!this.drawerCovers()) this.selectCard(key === 'F' ? 'forecast' : 'goals');
       return;
@@ -406,6 +447,7 @@ export class UI {
         const bots = (document.getElementById('menu-bots') as HTMLInputElement | null)?.checked ?? true;
         this.gameStarted = true;
         this.flash = '';
+        this.goalTab = null;
         this.resetCompact();
         this.confirmUid = null;
         this.onNewGame(+arg, bots);
@@ -422,6 +464,7 @@ export class UI {
       case 'close': this.closeModal(); break;
       case 'landscape': goLandscape(); break;
       case 'drawer': this.drawer(arg === 'close' ? false : !document.getElementById('app')!.classList.contains('drawer-open')); break;
+      case 'goal-tab': this.goalTab = Number(arg); break;
       case 'section': this.selectCard(arg as Section, true); break;
       case 'lang': setLang(arg as Lang); this.last = {}; this.graphicsDirty = true; this.renderRotate(); this.renderModal(); break;
       case 'info': this.openModal({ kind: 'info', key: arg as InfoKey }); break;
@@ -781,13 +824,25 @@ export class UI {
     header.setAttribute('aria-keyshortcuts', key);
     header.setAttribute('aria-pressed', String(active));
     header.title = t('shortcut').replace('{key}', key);
-    const miniForecast = !active && name === 'forecast';
-    if (miniForecast) header.setAttribute('aria-label', t(name));
-    else header.removeAttribute('aria-label');
-    const cap = keyCap(key).trim();
-    const title = miniForecast ? cap : `<span>${t(name)}${cap}</span>`;
+    const caption = t(name) + keyCap(key);
+    this.set(name + '-measure', caption);
+    const title = `<span class="card-title">${caption}</span>`;
     this.set(name + '-header', title + summary);
-    this.set(name + '-details', open ? details : '');
+    if (name === 'forecast') this.set('forecast-details', open ? details : '');
+    else this.els['goals-details'].hidden = !open;
+  }
+
+  private renderGoals(card: ReturnType<typeof goalCard>) {
+    card.tabs.forEach((html, i) => {
+      const id = 'goal-tab-' + i;
+      const tab = this.els[id];
+      tab.tabIndex = i === card.selected ? 0 : -1;
+      tab.setAttribute('aria-selected', String(i === card.selected));
+      tab.setAttribute('aria-label', card.labels[i]);
+      this.set(id, html);
+    });
+    this.els['goal-panel'].setAttribute('aria-labelledby', 'goal-tab-' + card.selected);
+    this.set('goal-panel', card.panel);
   }
 
   private renderForecast(s: GameState) {
@@ -813,7 +868,8 @@ export class UI {
     const level = `<div class="lvl">${t('warningLevel')} ${lvl}${s.forcedWarning !== null ? '*' : ''}</div>`;
     this.renderSection('forecast', 'F', summary, level + body + shelterLine);
     const progress = goalProgress(s);
-    this.renderSection('goals', 'G', mini ? '' : goalSummary(s, progress), goalCard(s, progress));
+    this.renderSection('goals', 'G', mini ? '' : goalSummary(s, progress), '');
+    if (!this.els['goals-details'].hidden) this.renderGoals(goalCard(s, progress, this.goalTab));
   }
 
   private renderBanner(s: GameState) {

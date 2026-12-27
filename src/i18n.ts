@@ -674,6 +674,8 @@ const en = {
   // The climb: the goal, mountain land and the victory screen
   "goal.waves": "Survive {n} waves",
   "goal.claim": "Claim land in the mountains",
+  "goal.claimDone": "Claim land in the mountains: done",
+  "goal.claimPending": "Claim land in the mountains: not yet",
   "goal.hold": "Keep every building there undamaged for half a wave",
   "goal.where": "The mountains start {n} regions north of the home land. One of the offered regions always leads closer.",
   "goal.noBuildings": "Nothing is built on your mountain land yet.",
@@ -1450,6 +1452,8 @@ const es: Record<StrKey, string> = {
   // The climb: the goal, mountain land and the victory screen
   "goal.waves": "Supera {n} oleadas",
   "goal.claim": "Reclama tierra en las montañas",
+  "goal.claimDone": "Reclama tierra en las montañas: completado",
+  "goal.claimPending": "Reclama tierra en las montañas: pendiente",
   "goal.hold": "Mantén todos sus edificios sin daños durante media oleada",
   "goal.where": "Las montañas empiezan {n} regiones al norte de la tierra inicial. Siempre hay una región en oferta que te acerca.",
   "goal.noBuildings": "Aún no hay nada construido en tu tierra de montaña.",

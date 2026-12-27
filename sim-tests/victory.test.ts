@@ -1,4 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { ok } from './setup.ts';
+
+const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+ok('Both expanded cards and compact overlays share the Forecast limit',
+  ['.card:not(.mini)', '.details:not(:empty)'].every(selector =>
+    css.split('#forecast ' + selector + ' {').slice(1).some(rule => rule.split('}')[0].includes('max-height: var(--card-max-height)'))));
 
 const st = await import('../src/state.ts');
 const sim = await import('../src/sim.ts');
@@ -193,10 +199,16 @@ const held = (s: any) => sim.goalProgress(s).held;
       setLang(lang);
       const s = createState(1);
       const pages: string[] = [];
-      const panel = () => { const h = goal.goalCard(s); pages.push(h, goal.goalSummary(s)); return h; };
+      const panel = () => {
+        const card = goal.goalCard(s);
+        const html = card.tabs.join('') + card.panel;
+        pages.push(html, goal.goalSummary(s));
+        return html;
+      };
       ok(`${lang}: both goals views show from the start`, panel().includes('0/20') && goal.goalSummary(s).includes("0/20"));
       ok(`${lang}: Build has no goal`, !buildPanel(s, null, defaultTheme()).includes('class="goal"'));
-      ok(`${lang}: hold ring starts muted`, panel().includes('class="ring muted"'));
+      ok(`${lang}: hold ring starts muted`, goal.goalCard(s).tabs[2].includes('class="ring muted"'));
+      ok(`${lang}: waves selected first`, goal.goalCard(s).selected === 0);
       s.wave.elapsedSec = s.wave.durationSec / 2;
       ok(`${lang}: mid-wave progress fills both rings fractionally with a rounded label`,
         [panel(), goal.goalSummary(s)].every(h => h.includes('--fill:2.5%') && h.includes('>3%</span>')));
@@ -205,7 +217,8 @@ const held = (s: any) => sim.goalProgress(s).held;
       const header = { parentElement: { classList: { toggle() {} } }, setAttribute() {}, removeAttribute() {} };
       const card = Object.assign(Object.create(UI.prototype), {
         desktopCard: 'forecast',
-        els: { 'forecast-header': header, 'goals-header': header },
+        els: { 'forecast-header': header, 'goals-header': header, 'goals-details': {}, 'goal-panel': header,
+          'goal-tab-0': { ...header }, 'goal-tab-1': { ...header }, 'goal-tab-2': { ...header } },
         set(name: string, html: string) { lines[name] = html; },
       });
       const line = () => { card.renderForecast(s); return lines['forecast-header'] + lines['forecast-details']; };
@@ -214,16 +227,19 @@ const held = (s: any) => sim.goalProgress(s).held;
       ok(`${lang}: known disaster and time`, line().includes(t('d.' + s.wave.events[0])) && /\d+:\d+/.test(line()));
       card.desktopCard = 'goals';
       line();
-      ok(`${lang}: mini Forecast only shows time`, /^<kbd aria-hidden="true">F<\/kbd><b class="danger">\d+:\d+<\/b>$/.test(lines['forecast-header']));
+      ok(`${lang}: only the default wave tab is in the tab order`,
+        [0, 1, 2].map(i => card.els['goal-tab-' + i].tabIndex).join() === '0,-1,-1');
+      ok(`${lang}: mini Forecast only shows time`, lines['forecast-header'].startsWith(`<span class="card-title">${t('forecast')} `) &&
+        /<kbd aria-hidden="true">F<\/kbd><\/span><b class="danger">\d+:\d+<\/b>$/.test(lines['forecast-header']));
       s.wave.impactTriggered = true;
-      ok(`${lang}: mini impact pill and shortcut`, line().includes(`>F</kbd><span class="alert">${t('forecast.now')}</span>`));
+      ok(`${lang}: mini impact pill and shortcut`, line().includes(`>F</kbd></span><span class="alert">${t('forecast.now')}</span>`));
       card.desktopCard = 'forecast';
       ok(`${lang}: impact alert`, line().includes(t('forecast.now')));
       s.wave.impactEnded = true;
       ok(`${lang}: recovery countdown`, line().includes(t('nextWave')) && /\d+:\d+/.test(line()));
       startWave(s, 21);
       ok(`${lang}: full wave ring and empty hold ring`, panel().includes('--fill:100%') && goal.goalSummary(s).includes('--fill:0%'));
-      ok(`${lang}: unchecked mountain step and climb hint`, panel().includes('aria-checked="false"') && panel().includes(t('goal.where').replace('{n}', String(-MOUNTAIN.topRow))));
+      ok(`${lang}: unchecked mountain step and climb hint`, goal.goalCard(s).selected === 1 && goal.goalCard(s).tabs[1].includes(`class="ring muted" style="--fill:0%" role="img" aria-label="${t('goal.claimPending')}"`) && panel().includes(t('goal.where').replace('{n}', String(-MOUNTAIN.topRow))));
       s.resources.materials = 5000;
       const r = generateRegion(50, 0, -2, 7);
       s.frontier[0] = generateRegion(51, 0, -3, 8);
@@ -231,6 +247,10 @@ const held = (s: any) => sim.goalProgress(s).held;
       s.regions.push(r);
       applyRegions(s);
       quiet(s);
+      const { regionName } = await load('/src/sim.ts');
+      ok(`${lang}: full region name in the claim label and tooltip`,
+        goal.goalCard(s).tabs[1].includes(`title="${regionName(r)}" aria-label="${regionName(r)}">${regionName(r)}</b>`));
+      ok(`${lang}: claimed region selects Hold with construction hint`, goal.goalCard(s).selected === 2 && panel().includes(t('goal.noBuildings')));
       const p = PLOTS.find((q: any) => q.region === r.id);
       const plot = buildPanel(s, { sector: p.sector, slot: p.slotIndex }, defaultTheme());
       pages.push(plot);
@@ -239,9 +259,11 @@ const held = (s: any) => sim.goalProgress(s).held;
       b.progress = 1;
       advanceClock(s, 90, true);
       ok(`${lang}: the Goals header and the card count the time held`, goal.goalSummary(s).includes('01:30') && panel().includes('01:30 / 07:30'));
-      ok(`${lang}: checked claim and partial hold`, panel().includes('aria-checked="true"') && goal.goalSummary(s).includes('--fill:20%'));
+      ok(`${lang}: checked claim and partial hold`, goal.goalCard(s).tabs[1].includes(`class="ring won" style="--fill:100%" role="img" aria-label="${t('goal.claimDone')}">✓`) && goal.goalSummary(s).includes('--fill:20%'));
       b.hp -= 5;
       ok(`${lang}: a damaged building is pointed out`, panel().includes('class="small warn"') && goal.goalSummary(s).includes('warn'));
+      const picked = goal.goalCard(s, undefined, 0);
+      ok(`${lang}: manual tab keeps the damage warning`, picked.selected === 0 && picked.tabs[2].includes('ring warn'));
       ok(`${lang}: expanded hold ring warns about damage`, panel().includes('class="ring warn"'));
       b.hp = b.maxHp;
       advanceClock(s, 460, true);

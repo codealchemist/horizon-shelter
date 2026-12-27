@@ -92,7 +92,7 @@ aside { width: 360px; display: flex; flex-direction: column; background: var(--p
 
 .card { background: rgba(23, 27, 34, 0.9); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; backdrop-filter: blur(4px); }
 #forecast .lvl { font-weight: 400; color: var(--muted); font-size: 12px; }
-#forecast .danger { color: var(--bad); font-weight: 700; font-size: 16px; }
+#forecast .danger { color: var(--bad); font-weight: 700; font-size: 13px; }
 #forecast .alert { color: #fff; background: var(--impact); border-radius: 6px; padding: 2px 8px; font-weight: 700; display: inline-block; animation: blink 0.8s infinite alternate; }
 @keyframes blink { to { opacity: 0.6; } }
 #banner { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; border-color: var(--warn); color: var(--warn); font-weight: 600; }
@@ -645,8 +645,6 @@ button.toggled { border-color: var(--accent); background: rgba(78, 225, 193, 0.1
 .land-chip { border-color: #ffd36b !important; color: #ffd36b; }
 
 /* The climb to the win: goal card and victory screen */
-.goal-step { display: flex; align-items: center; gap: 8px; font-size: 12px; }
-.goal-step b { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .dash-title h2.good { color: var(--good); }
 .victory { max-width: 620px; text-align: center; }
 .victory-scene { position: relative; height: 210px; margin-bottom: 14px; border-radius: 12px; overflow: hidden;
@@ -695,35 +693,49 @@ button.toggled { border-color: var(--accent); background: rgba(78, 225, 193, 0.1
   #banner:not([hidden]) ~ #signal-note { bottom: 96px; }
 }
 
-#forecast { position: absolute; top: 10px; left: 10px; width: 320px; display: flex; gap: 6px; align-items: flex-start; font-size: 13px; pointer-events: none; }
-#forecast .card { width: calc(100% - 94px); padding: 0; transition: width 220ms ease; }
-#forecast .mini { width: 88px; }
+/* Allow the Spanish warning, risk sectors and shelter count the same space in either selection. */
+#forecast { --card-max-height: 168px; --mini: calc(max(var(--forecast-width, 0px), var(--goals-width, 0px)) + 14px);
+  position: absolute; top: 10px; left: 10px; width: 392px; display: flex; gap: 6px; align-items: flex-start; font-size: 13px; pointer-events: none; }
+#forecast [data-title] { position: absolute; visibility: hidden; width: max-content; font: bold 12px system-ui; }
+#forecast .card { width: calc(100% - var(--mini) - 6px); padding: 0; transition: width 220ms ease; }
+#forecast .card:not(.mini) { height: var(--card-max-height); max-height: var(--card-max-height); }
+#forecast .mini { width: var(--mini); }
 @media (prefers-reduced-motion: reduce) { #forecast .card { transition: none; } }
 #forecast button { pointer-events: auto; }
-#forecast .card > button { display: flex; align-items: center; justify-content: space-between; gap: 3px; flex-wrap: wrap; width: 100%; min-height: 38px;
-  font-size: inherit; font-weight: 700; padding: 6px 8px; background: transparent; border: none; overflow: hidden; }
+#forecast .card > button { display: flex; align-items: center; justify-content: space-between; gap: 3px; flex-wrap: wrap; width: 100%; min-height: 34px;
+  font-size: inherit; font-weight: 700; padding: 4px 7px; background: transparent; border: none; overflow: hidden; }
+.card-title { white-space: nowrap; }
 #forecast .card > button:hover { background: var(--panel2); }
-#forecast .mini > button { flex-flow: column nowrap; justify-content: center; padding: 5px 0; min-height: 68px; font-size: 11px; white-space: nowrap; }
-#forecast .mini .alert { white-space: normal; padding: 2px; font-size: 10px; }
-#forecast .mini:first-child b { font-size: 18px; }
-#forecast .details:not(:empty) { padding: 0 8px 8px; }
-.goal { display: flex; flex-direction: column; gap: 4px; }
-.ring, .claim { display: inline-grid; place-items: center; width: 42px; flex: none; }
-.ring { height: 42px; font: bold 10px monospace; border-radius: 50%; background: radial-gradient(circle closest-side, var(--panel) 82%, transparent 85%), conic-gradient(var(--accent) var(--fill), var(--line) 0); }
-.claim { font-size: 20px; }
-.claim[aria-checked=true] { color: var(--accent); }
+#forecast .mini > button { flex-flow: column nowrap; justify-content: center; padding: 4px; min-height: 68px; font: bold 12px system-ui; }
+#forecast .mini .alert { padding: 4px 6px; font-size: 10px; line-height: 12px; max-width: 100%; }
+#forecast .mini b { font-size: 18px; }
+#forecast .details { padding: 0 6px 4px; font-size: 12px; line-height: 14px; }
+.ring { display: inline-grid; place-items: center; width: 42px; height: 42px; font: bold 10px monospace; border-radius: 50%; background: radial-gradient(circle closest-side, var(--panel) 82%, transparent 85%), conic-gradient(var(--accent) var(--fill), var(--line) 0); }
+.ring.won { color: var(--accent); font-size: 18px; }
+.ring.warn { --accent: var(--warn); }
+#forecast [role=tablist] { display: grid; grid-template-columns: 21% 1fr max(88px, 36%); }
+#forecast [role=tab] { min-width: 0; padding: 1px; background: transparent; border: none; border-bottom: 2px solid var(--line); border-radius: 4px; }
+#forecast [role=tab][aria-selected=true] { background: var(--panel2); border-color: var(--accent); }
+#forecast [role=tab] b { display: block; font: bold 11px/14px system-ui; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ring.warn + b { color: var(--warn); }
+.ring.muted + b { color: var(--muted); }
+#goal-panel { padding-top: 3px; font-size: 11px; line-height: 13px; }
+#goal-panel .small { font-size: inherit; }
 @media (min-width: 861px) and (min-height: 501px) {
-  #banner { left: 340px; right: 10px; top: 64px; transform: none; flex-wrap: wrap; width: fit-content; }
+  #banner { left: 412px; right: 10px; top: 64px; transform: none; flex-wrap: wrap; width: fit-content; }
+}
+@media (min-width: 861px) and (max-width: 1020px) and (min-height: 501px) {
+  #forecast { width: 352px; }
+  #forecast .details { font-size: 11px; line-height: 13px; }
+  .view-overview #viewbar { flex-direction: column; }
 }
 @media (max-width: 860px), (max-height: 500px) {
-  #forecast { --closed-height: 68px; top: 6px; left: 6px; font-size: 12px; max-width: calc(100% - 12px); height: var(--closed-height); }
+  #forecast { --closed-height: 68px; --card-max-height: 112px; top: 6px; left: 6px; width: min(350px, 59%); font-size: 12px; height: var(--closed-height); }
+  #forecast .card:not(.mini) { height: var(--closed-height); }
   #forecast .card > button { height: calc(var(--closed-height) - 2px); min-height: 0; padding-block: 1px; }
   #forecast .details:not(:empty) { position: absolute; left: 0; top: 100%; width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
-    padding: 5px; max-height: calc(100dvh - 120px - var(--bar-inset, 42px)); overflow: auto; pointer-events: auto; }
+    line-height: 15px; padding: 3px 5px; height: var(--card-max-height); max-height: var(--card-max-height); pointer-events: auto; }
   #forecast .card { backdrop-filter: none; }
-  #forecast .danger { font-size: 13px; }
-  .goal { gap: 2px; }
-  .goal .ring { width: 34px; height: 34px; font-size: 9px; }
-  .goal .claim { width: 34px; font-size: 16px; }
-  .goal-step, .goal .small { font-size: 11px; }
+  #forecast .ring { width: 34px; height: 34px; font-size: 9px; }
+  #forecast .ring.won { font-size: 16px; }
 }
