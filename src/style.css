@@ -180,7 +180,15 @@ label { font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
 .resume:hover:not(:disabled) { filter: brightness(1.06); border-color: transparent; }
 
 /* ── Start / pause menu ─────────────────────── */
-.menu { text-align: center; max-width: 540px; width: 100%; padding: 28px !important; }
+.menu { text-align: center; max-width: 540px; width: 100%; --py: 28px; --px: 28px; padding: var(--py) var(--px) !important; }
+.menu-foot { position: sticky; bottom: calc(-1 * var(--py)); display: grid; gap: 8px;
+  margin: 12px calc(-1 * var(--px)) calc(-1 * var(--py)); padding: 12px var(--px);
+  background: #161a21; border-top: 1px solid #39414e; }
+.menu-foot .install { background: #292f39; border-color: #aab4c3; }
+@media (orientation: landscape) and (max-height: 540px) {
+  .menu-foot:has(.resume):has(.install) { grid-template-columns: repeat(2, 1fr); }
+  .menu-foot > div { grid-column: 1 / -1; }
+}
 .menu-lang { position: absolute; top: 14px; right: 14px; display: flex; gap: 4px; }
 .menu-lang .chip { padding: 3px 9px; font-size: 12px; }
 .menu-logo { font-size: 40px; line-height: 1; margin-top: 4px; filter: drop-shadow(0 4px 12px rgba(78, 225, 193, 0.35)); }
@@ -301,7 +309,7 @@ table.kv td:last-child { text-align: right; font-variant-numeric: tabular-nums; 
 @media (max-width: 860px) {
   #modal { padding: 8px; }
   #modal > .card { padding: 18px 16px; border-radius: 14px; max-height: calc(100dvh - 16px); }
-  .menu { padding: 22px 16px !important; }
+  .menu { --py: 22px; --px: 16px; }
   .menu-grid { grid-template-columns: 1fr; }
   .dash { padding: 16px !important; }
   .mx .modal-foot, .dash-foot { bottom: -16px; margin: 8px -16px -16px; padding: 12px 16px 14px; }

@@ -1,3 +1,4 @@
+import { version } from '../package.json';
 import { BuildingType, DISASTER_DEFS, DisasterId, PHASES, SECTOR_RECTS, SectorId, TechId } from './config';
 import { getLang, Lang, setLang, t } from './i18n';
 import { ic, iconize } from './icons';
@@ -297,6 +298,7 @@ export class UI {
 
   private menuHtml(): string {
     const lang = getLang();
+    const install = this.install.kind;
     const slotRow = (slot: string, label: string) => {
       const info = slotInfo(slot);
       const meta = info
@@ -313,10 +315,8 @@ export class UI {
         <div class="menu-lang">${(['en', 'es'] as Lang[]).map((l) => `<button class="chip ${l === lang ? 'on' : ''}" data-act="lang:${l}">${l.toUpperCase()}</button>`).join('')}</div>
         <div class="menu-logo">🏙️</div>
         <h1>${t('title')}</h1>
+        <small class="muted">v${version}</small>
         <p class="muted">${this.gameStarted ? `⏸ ${t('paused')}` : t('subtitle')}</p>
-        ${this.install.kind ? `<button class="chip" data-act="install">⬇ ${t('install')}</button>` : ''}
-        ${this.installSteps && this.install.kind && this.install.kind !== 'prompt' ? `<div class="card">${t(`install.${this.install.kind}`)}</div>` : ''}
-        ${this.gameStarted ? `<button class="big resume" data-act="resume">▶ ${t('resume')}</button>` : ''}
         ${this.flash ? `<div class="flash">${esc(this.flash)}</div>` : ''}
         <h4>${t('newGame')}</h4>
         <div class="menu-grid">
@@ -334,6 +334,11 @@ export class UI {
           <button class="chip" data-act="importgame">⬆ ${t('importJson')}</button>
           <input type="file" id="game-file" accept="application/json,.json" hidden>
         </div>
+        ${this.gameStarted || install ? `<footer class="menu-foot">
+          ${this.installSteps && install && install !== 'prompt' ? `<div>${t(`install.${install}`)}</div>` : ''}
+          ${this.gameStarted ? `<button class="big resume" data-act="resume">▶ ${t('resume')}</button>` : ''}
+          ${install ? `<button class="big install" data-act="install">⬇ ${t('install')}</button>` : ''}
+        </footer>` : ''}
       </div>`;
   }
 

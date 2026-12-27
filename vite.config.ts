@@ -82,7 +82,20 @@ function saveShareImages(): Plugin {
  */
 function siteUrl(): Plugin {
   const url = (process.env.SITE_URL || process.env.URL || '').replace(/\/$/, '');
-  return { name: 'hs-site-url', transformIndexHtml: (html) => html.replaceAll('%SITE_URL%', url) };
+  return {
+    name: 'hs-site-url',
+    transformIndexHtml: (html) => html.replaceAll('%SITE_URL%', url),
+    writeBundle(options) {
+      if (!url || !options.dir) return;
+      // Desktop Chromium compares the related app ID with the resolved manifest ID.
+      const file = join(options.dir, 'manifest.webmanifest');
+      const manifest = JSON.parse(readFileSync(file, 'utf8'));
+      const app = manifest.related_applications[0];
+      app.id = new URL(manifest.id, url).href;
+      app.url = new URL(app.url, url).href;
+      writeFileSync(file, JSON.stringify(manifest, null, 2));
+    },
+  };
 }
 
 /**
