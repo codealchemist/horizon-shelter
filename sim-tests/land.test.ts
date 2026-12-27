@@ -67,6 +67,7 @@ const plotWith = (r: any, tag: string, not: string[] = []) => st.PLOTS.find((p: 
 // 3. Geothermal plots power plants up; ore plots dig more
 {
   const s = fresh();
+  s.defects = { periodEnd: Infinity, queue: [] }; // Compare terrain bonuses with both generators operational.
   const r = landWith(s, 'geothermal');
   const p = plotWith(r, 'geothermal', ['acid']) ?? plotWith(r, 'geothermal');
   const hot = sim.build(s, 'generator', p.sector, p.slotIndex, 0, p.tags.includes('acid'))!;
@@ -74,7 +75,7 @@ const plotWith = (r: any, tag: string, not: string[] = []) => st.PLOTS.find((p: 
   const cold = sim.build(s, 'generator', p.sector, st.PLOTS.find((q: any) => q.sector === p.sector && !q.region)!.slotIndex)!;
   sim.advanceClock(s, 60, true);
   const out = (b: any) => sim.energy(s).sources.find((x: any) => x.label === b.uid)?.value ?? 0;
-  ok(`a power plant on geothermal ground makes more (${out(hot).toFixed(1)} vs ${out(cold).toFixed(1)})`, out(hot) > out(cold) * 1.3);
+  ok(`a power plant on geothermal ground makes more (${out(hot).toFixed(1)} vs ${out(cold).toFixed(1)})`, out(cold) > 0 && out(hot) > out(cold) * 1.3);
 }
 
 // 4. Eruptions damage buildings next to a geyser; reinforced ones take less
