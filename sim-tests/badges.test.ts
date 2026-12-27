@@ -99,6 +99,41 @@ try {
   ok(`selection outline drawn before the badges (${outline} < ${count})`, outline >= 0 && outline < count);
   delete renderer.drawPlots;
 
+  const { batteryMarker } = await load('/src/batteryMarkers.ts');
+  const robot = { ...s.people[0], battery: 0.19, inside: null, dest: { kind: 'charge', uid: home.uid } };
+  ok('low on the way to a plug', batteryMarker(robot) === 'low');
+  ok('above threshold on the way', batteryMarker({ ...robot, battery: 0.2 }) === null);
+  for (const state of [{ injured: true }, { battery: 0 }, { carrying: home.uid }, { returning: true }]) {
+    ok('other markers take priority over low battery', batteryMarker({ ...robot, ...state }) === null);
+  }
+  robot.inside = 'charge';
+  ok('plugged in below threshold', batteryMarker(robot) === 'charging');
+  robot.inside = null;
+  ok('cancel while low', batteryMarker(robot) === 'low');
+  ok('full and waiting', batteryMarker({ ...robot, battery: 1, parked: home.uid }) === null);
+
+  const bottom = free.filter((p: any) => p.region).sort((a: any, b: any) => b.y - a.y)[0];
+  const bay = build(s, 'charging_bay', bottom.sector, bottom.slotIndex, 0, true);
+  bay.progress = 1;
+  bay.spares = 1;
+  for (const [station, plugs] of [[home, 4], [bay, 3]] as const) {
+    const plot = renderer.plotOf(station);
+    const arcs: number[][] = [];
+    known.arc = (...args: number[]) => arcs.push(args);
+    theme.layers.badges = station === bay;
+    s.people = s.people.slice(0, plugs);
+    renderer.people = new Map();
+    s.people.forEach((p: any, i: number) => {
+      Object.assign(p, { inside: 'charge', at: station.uid, battery: 0.1 + i * 0.25 });
+      renderer.people.set(p.id, { x: plot.x, z: plot.y + 30 });
+    });
+    renderer.draw(s, 0.1, 0);
+    const rings = arcs.filter(a => a[3] === -Math.PI / 2);
+    ok(`${plugs} occupied plugs show separate rings with the current charge at ${station.type}`,
+      rings.length === plugs && rings.every(([x, , radius, start, end], i) =>
+        (!i || x - rings[i - 1][0] > radius * 2) && Math.abs(end - start - 2 * Math.PI * s.people[i].battery) < 1e-6));
+  }
+
   // An old theme with the removed layers off still draws all of them
   renderer.theme = mergeTheme(defaultTheme(), { layers: { grid: false, labels: false, workers: false, coverage: false, badges: false } } as any);
   const always = ['drawPlots', 'drawCoverage', 'drawPeople', 'drawNoSignal', 'drawLabels'];

@@ -11,6 +11,7 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { BuildingType, DISASTER_DEFS, DisasterId, HOME, inRect, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, WORLD } from '../config';
 import { droneTargets } from '../bots';
 import { t } from '../i18n';
+import { batteryMarker, ChargingRows, drawLowBattery } from '../batteryMarkers';
 import { bootProgress, carrierOf, defenseRadius, hasSignal, truckFor } from '../people';
 import { activeEvents, forecast } from '../sim';
 import { isParked } from '../trucks';
@@ -168,6 +169,8 @@ export class World3D {
 
   constructor(canvas: HTMLCanvasElement, private labelLayer: HTMLElement, private getPreviewFx: () => DisasterId[]) {
     this.canvas = canvas;
+    this.batteries.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none';
+    this.labelLayer.appendChild(this.batteries);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -635,7 +638,7 @@ export class World3D {
 
     if (!this.map) {
       this.render(this.camera);
-      this.placeLabels(s);
+      this.placeLabels(s, this.drawBatteries(s));
       return;
     }
     const now = performance.now();
@@ -885,6 +888,34 @@ export class World3D {
     a.needsUpdate = true;
   }
 
+  // Project onto the overview label layer so markers stay legible through buildings
+  // at any distance. The map hides this layer and draws its own markers.
+  private batteries = document.createElement('canvas');
+  private drawBatteries(s: GameState) {
+    const { w, h } = this.size;
+    const canvas = this.batteries;
+    const scale = Math.min(window.devicePixelRatio, 2);
+    if (canvas.width !== Math.round(w * scale) || canvas.height !== Math.round(h * scale)) {
+      canvas.width = Math.round(w * scale);
+      canvas.height = Math.round(h * scale);
+    }
+    const ctx = canvas.getContext('2d')!;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const charging = new ChargingRows();
+    for (const p of s.people) {
+      const marker = batteryMarker(p);
+      const d = this.disp.get(p.id);
+      if (!marker || !d) continue;
+      const pos = new THREE.Vector3(d.x - OX, heightAt(d.x, d.z) + 45, d.z - OZ).project(this.camera);
+      if (pos.z > 1) continue;
+      const x = (pos.x + 1) * w / 2, y = (1 - pos.y) * h / 2;
+      if (marker === 'charging') charging.add(p, x, y);
+      else drawLowBattery(ctx, x - 15, y - (hasSignal(s, p) ? 15 : 40), 30);
+    }
+    return charging.draw(ctx, 30, 26);
+  }
+
   /** No-signal icons over robots in the overview, one sprite each, reused (on the map the canvas draws them). */
   private noSignal = new THREE.Group();
   private noSignalMat: THREE.SpriteMaterial | null = null;
@@ -1105,14 +1136,25 @@ export class World3D {
     void s;
   }
 
-  private placeLabels(s: GameState) {
+  private placeLabels(s: GameState, rows: ReturnType<ChargingRows['draw']>) {
     const r = this.canvas.getBoundingClientRect();
+    const position = (p: THREE.Vector3) => {
+      const x = (p.x + 1) * r.width / 2;
+      let y = (1 - p.y) * r.height / 2;
+      // Leave a label-height gap around the charging row without measuring DOM text every frame.
+      for (const row of rows) {
+        if (Math.abs(x - row.x) < row.halfWidth + 100 && Math.abs(y - row.y) < 30) {
+          y = row.y + (y > row.y + 10 ? 32 : -32);
+        }
+      }
+      return `translate(-50%, -50%) translate(${x}px, ${y}px)`;
+    };
     const fc = forecast(s);
     const events = activeEvents(s);
     const striking = new Set(events.flatMap((e) => DISASTER_DEFS[e].sectors));
     const threatened = (sector: SectorId) => striking.has(sector) || (fc.revealed && fc.riskSectors.includes(sector) && !s.wave.impactEnded);
     for (const [key, el] of this.labels) {
-      if (key.startsWith('r:')) { this.placeRegionLabel(s, key.slice(2), el, r, threatened); continue; }
+      if (key.startsWith('r:')) { this.placeRegionLabel(s, key.slice(2), el, position, threatened); continue; }
       const [sector, wing] = key.split(':') as [SectorId, string];
       const rect = SECTOR_RECTS[sector][Number(wing)];
       // anchor near the front edge of the sector, toward the camera
@@ -1120,7 +1162,7 @@ export class World3D {
       const p = new THREE.Vector3(x - OX, heightAt(x, y) + 8, y - OZ).project(this.camera);
       const visible = p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05;
       el.style.display = visible ? '' : 'none';
-      el.style.transform = `translate(-50%, -50%) translate(${((p.x + 1) / 2) * r.width}px, ${((1 - p.y) / 2) * r.height}px)`;
+      el.style.transform = position(p);
       const danger = threatened(sector);
       const n = s.buildings.filter((b) => b.sector === sector && !plotOf(b).region).length;
       const text = `${danger ? '⚠ ' : ''}${t('s.' + sector)} · ${n}`;
@@ -1132,14 +1174,14 @@ export class World3D {
 
   // ── New land ──────────────────────────────────────────────────────────────
 
-  private placeRegionLabel(s: GameState, id: string, el: HTMLElement, box: DOMRect, threatened: (sector: SectorId) => boolean) {
+  private placeRegionLabel(s: GameState, id: string, el: HTMLElement, position: (p: THREE.Vector3) => string, threatened: (sector: SectorId) => boolean) {
     const reg = s.regions.find((x) => x.id === id);
     if (!reg) { el.style.display = 'none'; return; }
     const q = regionRect(reg);
     const x = q.x + q.w / 2, y = q.y + q.h * 0.8;
     const p = new THREE.Vector3(x - OX, heightAt(x, y) + 8, y - OZ).project(this.camera);
     el.style.display = p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05 ? '' : 'none';
-    el.style.transform = `translate(-50%, -50%) translate(${((p.x + 1) / 2) * box.width}px, ${((1 - p.y) / 2) * box.height}px)`;
+    el.style.transform = position(p);
     const n = s.buildings.filter((b) => plotOf(b).region === id).length;
     const danger = threatened(reg.climate);
     el.classList.toggle('danger', danger);

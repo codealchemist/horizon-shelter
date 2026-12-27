@@ -4,6 +4,7 @@
  * pan/zoom/pinch) and the taps, and draws what the player reads: free plots, construction and damage,
  * badges, power lines, coverage, risk, the selection and markers on people.
  */
+import { batteryMarker, ChargingRows, drawLowBattery } from './batteryMarkers';
 import { iconImage, IconName } from './icons';
 import { DisasterId, DRONES, HOME, inRect, PLOT_SIZE, SECTOR_RECTS, SECTORS, SectorId, TRUCKS, WORLD } from './config';
 import { PlotTag, regionRect } from './regions';
@@ -12,7 +13,7 @@ import { activeEvents, energy, forecast } from './sim';
 import { bootProgress, coverageAt, defenseRadius, hasSignal, insideAt, repairQueue, repairStations, shelterCounts, workingCounts } from './people';
 import { trucksOf } from './trucks';
 import {
-  Building, buildingAtPlot, emergencyRepair, flat, GameState, isActive, isBuilt, LAND, lacksCrew, lowBattery, Plot, plotAt, PLOTS, protection,
+  Building, buildingAtPlot, emergencyRepair, flat, GameState, isActive, isBuilt, LAND, lacksCrew, Plot, plotAt, PLOTS, protection,
   sectorRects,
 } from './state';
 import { regionName } from './sim';
@@ -285,10 +286,13 @@ export class Renderer {
     this.drawPowerLines(s, time);
     this.drawCoverage(s);
     for (const b of s.buildings) this.drawBuilding(b, time);
-    this.drawPeople(s, time);
+    const charging = new ChargingRows();
+    this.drawPeople(s, time, charging);
     this.drawSelection(time); // under the badges, so its outline never crosses their text
     this.drawBadges(s);
     this.drawNoSignal(s);
+    const size = Math.max(24, Math.min(34, 20 / this.cam.zoom));
+    charging.draw(ctx, size, 30 + size / 2);
     this.drawLabels();
     if (area) ctx.restore();
 
@@ -438,11 +442,11 @@ export class Renderer {
   }
 
   /** Markers on the 3D robots: damaged, battery flat or low, carrying a spare to a flat one, and the selected one. */
-  private drawPeople(s: GameState, time: number) {
+  private drawPeople(s: GameState, time: number, charging: ChargingRows) {
     const { ctx } = this;
-    const mark = (name: IconName, color: string, x: number, y: number, size = 14) => {
+    const mark = (name: IconName, color: string, x: number, y: number) => {
       const img = iconImage(name, color);
-      if (img.complete) ctx.drawImage(img, x, y, size, size);
+      if (img.complete) ctx.drawImage(img, x, y, 14, 14);
     };
     for (const p of s.people) {
       if (p.inside === 'shelter') continue;
@@ -455,10 +459,12 @@ export class Renderer {
         ctx.strokeStyle = '#7bd389'; ctx.lineWidth = 4;
         ctx.beginPath(); ctx.arc(d.x, d.z, 16, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * boot); ctx.stroke();
       }
-      if (p.injured) mark('settings-exclamation', '#ff5d5d', x, y);
+      const marker = batteryMarker(p);
+      if (marker === 'charging') charging.add(p, d.x, d.z);
+      else if (p.injured) mark('settings-exclamation', '#ff5d5d', x, y);
       else if (flat(p)) mark('battery-off', '#ffb347', x, y - Math.abs(Math.sin(time * 3 + p.id)) * 3);
       else if (p.carrying || p.returning) mark('battery-charging', '#c6f68d', x, y);
-      else if (lowBattery(p)) mark('battery-2', '#ff8a3d', x, y, 12);
+      else if (marker === 'low') drawLowBattery(ctx, x, y, 12);
     }
     this.drawSelectedPerson(s, time);
   }
