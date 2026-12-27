@@ -637,7 +637,7 @@ button.toggled { border-color: var(--accent); background: rgba(78, 225, 193, 0.1
 .land-chip { border-color: #ffd36b !important; color: #ffd36b; }
 
 /* The climb to the win: goal card and victory screen */
-.goal-step { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.goal-step { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .goal-step b { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .dash-title h2.good { color: var(--good); }
 .victory { max-width: 620px; text-align: center; }
@@ -687,25 +687,34 @@ button.toggled { border-color: var(--accent); background: rgba(78, 225, 193, 0.1
   #banner:not([hidden]) ~ #signal-note { bottom: 96px; }
 }
 
-#forecast { position: absolute; top: 10px; left: 10px; width: 320px; padding: 5px 9px; font-size: 13px; pointer-events: none; }
+#forecast { position: absolute; top: 10px; left: 10px; width: 320px; display: flex; gap: 6px; align-items: flex-start; font-size: 13px; pointer-events: none; }
+#forecast .card { width: calc(100% - 94px); padding: 0; transition: width 220ms ease; }
+#forecast .mini { width: 88px; }
+@media (prefers-reduced-motion: reduce) { #forecast .card { transition: none; } }
 #forecast button { pointer-events: auto; }
-#forecast > button { display: flex; align-items: center; gap: 5px; width: 100%; height: 30px; white-space: nowrap;
-  font-size: inherit; font-weight: 700; padding: 0; background: transparent; border: none; }
-#forecast > button:hover { background: var(--panel2); }
-#forecast > button > :last-child { margin-left: auto; }
-#forecast button .danger { overflow: hidden; text-overflow: ellipsis; font-size: inherit; margin-left: auto; }
-#forecast button .danger + b { margin-left: 0; }
-#forecast > div:not(:empty) { padding: 3px 0 6px; }
+#forecast .card > button { display: flex; align-items: center; justify-content: space-between; gap: 3px; flex-wrap: wrap; width: 100%; min-height: 38px;
+  font-size: inherit; font-weight: 700; padding: 6px 8px; background: transparent; border: none; overflow: hidden; }
+#forecast .card > button:hover { background: var(--panel2); }
+#forecast .mini > button { flex-flow: column nowrap; justify-content: center; padding: 5px 0; min-height: 68px; font-size: 11px; white-space: nowrap; }
+#forecast .mini:first-child b { font-size: 18px; }
+#forecast .details:not(:empty) { padding: 0 8px 8px; }
 .goal { display: flex; flex-direction: column; gap: 4px; }
+.ring, .claim { display: inline-grid; place-items: center; width: 42px; flex: none; }
+.ring { height: 42px; font: bold 10px monospace; border-radius: 50%; background: radial-gradient(circle closest-side, var(--panel) 82%, transparent 85%), conic-gradient(var(--accent) var(--fill), var(--line) 0); }
+.claim { font-size: 20px; }
+.claim[aria-checked=true] { color: var(--accent); }
 @media (min-width: 861px) and (min-height: 501px) {
   #banner { left: 340px; right: 10px; top: 64px; transform: none; flex-wrap: wrap; width: fit-content; }
 }
 @media (max-width: 860px), (max-height: 500px) {
-  #forecast { --closed-height: 58px; top: 6px; left: 6px; padding: 2px 6px; font-size: 12px; max-width: calc(100% - 12px);
-    max-height: calc(100% - 54px); overflow-y: auto; pointer-events: auto; }
-  #forecast > button { height: 26px; }
-  #forecast > div:not(:empty) { padding: 0 0 2px; }
+  #forecast { --closed-height: 68px; top: 6px; left: 6px; font-size: 12px; max-width: calc(100% - 12px); height: var(--closed-height); }
+  #forecast .card > button { height: calc(var(--closed-height) - 2px); min-height: 0; padding-block: 1px; }
+  #forecast .details:not(:empty) { position: absolute; left: 0; top: 100%; width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 5px; max-height: calc(100dvh - 120px - var(--bar-inset, 42px)); overflow: auto; pointer-events: auto; }
+  #forecast .card { backdrop-filter: none; }
   #forecast .danger { font-size: 13px; }
   .goal { gap: 2px; }
+  .goal .ring { width: 34px; height: 34px; font-size: 9px; }
+  .goal .claim { width: 34px; font-size: 16px; }
   .goal-step, .goal .small { font-size: 11px; }
 }

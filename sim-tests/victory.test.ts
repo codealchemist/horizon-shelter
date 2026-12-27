@@ -198,19 +198,24 @@ const held = (s: any) => sim.goalProgress(s).held;
       ok(`${lang}: Build has no goal`, !buildPanel(s, null, defaultTheme()).includes('class="goal"'));
       const lines: Record<string, string> = {};
       const card = Object.assign(Object.create(UI.prototype), {
-        sections: { forecast: false, goals: false },
-        renderSection(name: string, key: string, line: string) { lines[name] = line; },
+        desktopCard: 'forecast',
+        renderSection(name: string, key: string, line: string, details: string) { lines[name] = line + details; },
       });
       const line = () => { card.renderForecast(s); return lines.forecast; };
       ok(`${lang}: unknown impact countdown`, line().includes(t('forecast.in')) && /\d+:\d+/.test(line()));
       s.wave.revealedAt = 0;
       ok(`${lang}: known disaster and time`, line().includes(t('d.' + s.wave.events[0])) && /\d+:\d+/.test(line()));
+      card.desktopCard = 'goals';
+      line();
+      ok(`${lang}: mini Forecast only shows time`, /^<b>\d+:\d+<\/b>$/.test(lines.forecast.split('<div')[0]));
+      card.desktopCard = 'forecast';
       s.wave.impactTriggered = true;
       ok(`${lang}: impact alert`, line().includes(t('forecast.now')));
       s.wave.impactEnded = true;
       ok(`${lang}: recovery countdown`, line().includes(t('nextWave')) && /\d+:\d+/.test(line()));
       startWave(s, 21);
-      ok(`${lang}: climb prompt`, goal.goalSummary(s).includes(t('goal.chipClimb')));
+      ok(`${lang}: full wave ring and empty hold ring`, panel().includes('--fill:100%') && goal.goalSummary(s).includes('--fill:0%'));
+      ok(`${lang}: unchecked mountain step and climb hint`, panel().includes('aria-checked="false"') && panel().includes(t('goal.where').split('{')[0]));
       s.resources.materials = 5000;
       const r = generateRegion(50, 0, -2, 7);
       s.frontier[0] = generateRegion(51, 0, -3, 8);
@@ -226,6 +231,7 @@ const held = (s: any) => sim.goalProgress(s).held;
       b.progress = 1;
       advanceClock(s, 90, true);
       ok(`${lang}: the Goals header and the card count the time held`, goal.goalSummary(s).includes('01:30') && panel().includes('01:30 / 07:30'));
+      ok(`${lang}: checked claim and partial hold`, panel().includes('aria-checked="true"') && goal.goalSummary(s).includes('--fill:20%'));
       b.hp -= 5;
       ok(`${lang}: a damaged building is pointed out`, panel().includes('class="small warn"') && goal.goalSummary(s).includes('warn'));
       b.hp = b.maxHp;

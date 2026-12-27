@@ -672,7 +672,6 @@ const en = {
   "feat.ruins": "{n} ruins",
   "feat1.ruins": "1 ruin",
   // The climb: the goal, mountain land and the victory screen
-  "goal.title": "Goal: hold the mountains",
   "goal.waves": "Survive {n} waves",
   "goal.claim": "Claim land in the mountains",
   "goal.hold": "Keep every building there undamaged for half a wave",
@@ -680,8 +679,6 @@ const en = {
   "goal.noBuildings": "Nothing is built on your mountain land yet.",
   "goal.damaged": "{n} buildings there need repair: the time starts over.",
   "goal.damaged1": "1 building there needs repair: the time starts over.",
-  "goal.chipWaves": "{n}/{of} waves",
-  "goal.chipClimb": "Climb north",
   "goal.chipWon": "Victory",
   "goal.unlocked": "The mountains can be won: hold a region there",
   "goal.reset": "Mountain land damaged, the time starts over",
@@ -1451,7 +1448,6 @@ const es: Record<StrKey, string> = {
   "feat.ruins": "{n} ruinas",
   "feat1.ruins": "1 ruina",
   // The climb: the goal, mountain land and the victory screen
-  "goal.title": "Objetivo: resistir en las montañas",
   "goal.waves": "Supera {n} oleadas",
   "goal.claim": "Reclama tierra en las montañas",
   "goal.hold": "Mantén todos sus edificios sin daños durante media oleada",
@@ -1459,8 +1455,6 @@ const es: Record<StrKey, string> = {
   "goal.noBuildings": "Aún no hay nada construido en tu tierra de montaña.",
   "goal.damaged": "{n} edificios de allí necesitan reparación: el tiempo vuelve a empezar.",
   "goal.damaged1": "1 edificio de allí necesita reparación: el tiempo vuelve a empezar.",
-  "goal.chipWaves": "{n}/{of} oleadas",
-  "goal.chipClimb": "Sube al norte",
   "goal.chipWon": "Victoria",
   "goal.unlocked": "Ya puedes ganar en las montañas: resiste en una región de allí",
   "goal.reset": "Daños en la tierra de montaña, el tiempo vuelve a empezar",

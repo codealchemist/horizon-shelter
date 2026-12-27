@@ -107,6 +107,44 @@ try {
   ok('valid east perimeter action opens its wing', opened.length === 1 && opened[0].sector === 'perimeter' && opened[0].wing === 1);
 
   const { Renderer, AREAS, areaRect } = await server.ssrLoadModule('/src/render.ts');
+  const frame = Object.assign(Object.create(Renderer.prototype), {
+    area: AREAS[0], size: { w: 800, h: 400 }, insets: { top: 390, left: 340, bottom: 50 },
+  });
+  ok('A tall card leaves more room beside it', frame.viewBox().left === 340);
+  frame.insets = { top: 80, left: 790, bottom: 50 };
+  ok('A short card leaves more room below it', frame.viewBox().top === 80);
+  frame.size.h = 40;
+  ok('Zoom stays positive even with no room', frame.fitZoom() === 0.01);
+
+  const savedDocument = globalThis.document;
+  const savedStyle = globalThis.getComputedStyle;
+  try {
+    const card = { top: 6, right: 326, bottom: 74, height: 68 };
+    const bar = { top: 350, height: 50 };
+    (globalThis as any).document = { getElementById: (id: string) => ({
+      getBoundingClientRect: () => id === 'forecast' ? card : bar,
+    }) };
+    (globalThis as any).getComputedStyle = () => ({ getPropertyValue: () => '68px' });
+    const style = new Map<string, string>();
+    frame.canvas = {
+      getBoundingClientRect: () => ({ width: 800, height: 400, top: 0, bottom: 400, left: 0 }),
+      parentElement: { style: { getPropertyValue: style.get.bind(style), setProperty: style.set.bind(style) } },
+    };
+    frame.measureInsets(false);
+    const compact = JSON.stringify(frame.insets);
+    card.bottom += 120;
+    card.height += 120;
+    frame.measureInsets(false);
+    ok('Compact details leave camera space unchanged', frame.insets.top === 84 && JSON.stringify(frame.insets) === compact);
+    frame.userMoved = true;
+    bar.top -= 30;
+    frame.measureInsets();
+    ok('Wrapped bar lifts the log without reframing', style.get('--bar-inset') === '90px' && JSON.stringify(frame.insets) === compact);
+  } finally {
+    globalThis.document = savedDocument;
+    globalThis.getComputedStyle = savedStyle;
+  }
+
   const renderer = Object.assign(Object.create(Renderer.prototype), {
     cam: {}, viewBox: () => ({ W: 800, H: 400, left: 0, right: 800, top: 0, bottom: 400 }),
   });

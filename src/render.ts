@@ -104,19 +104,21 @@ export class Renderer {
       const r = el?.getBoundingClientRect();
       return r && r.height > 0 ? r : null;
     };
+    const bar = below('viewbar');
+    const bottom = bar && bar.top > c.top + c.height / 2 ? Math.max(14, c.bottom - bar.top + 10) : 14;
+    const style = this.canvas.parentElement?.style;
+    if (style && style.getPropertyValue('--bar-inset') !== `${bottom}px`) style.setProperty('--bar-inset', `${bottom}px`);
     // clampCam also uses these insets every frame. Keep them stable after manual camera movement.
     if (refit && this.userMoved) return;
     const fc = below('forecast');
     const closed = fc && parseFloat(getComputedStyle(document.getElementById('forecast')!).getPropertyValue('--closed-height'));
-    const bar = below('viewbar');
     const next = {
       left: fc && !closed ? fc.right - c.left + 10 : 0,
       top: fc ? Math.max(14, (closed ? fc.top + closed : fc.bottom) - c.top + 10) : 14,
-      bottom: bar && bar.top > c.top + c.height / 2 ? Math.max(14, c.bottom - bar.top + 10) : 14,
+      bottom,
     };
     const changed = next.left !== this.insets.left || Math.abs(next.top - this.insets.top) > 2 || Math.abs(next.bottom - this.insets.bottom) > 2;
     this.insets = next;
-    if (changed) this.canvas.parentElement?.style.setProperty('--bar-inset', `${next.bottom}px`); // keeps the ticker above a wrapped bar
     if (changed && refit && !this.userMoved) this.fit();
   }
 

@@ -8,7 +8,7 @@ const setItem = localStorage.setItem;
 try {
   const compact = { matches: false };
   (globalThis as any).matchMedia = (query: string) => query.includes('860px') ? compact : { matches: false };
-  const { UI, readSections } = await server.ssrLoadModule('/src/ui.ts');
+  const { UI, readExpandedCard } = await server.ssrLoadModule('/src/ui.ts');
   const { graphicsPanel } = await server.ssrLoadModule('/src/ui/side.ts');
   const { defaultTheme, mergeTheme } = await server.ssrLoadModule('/src/theme.ts');
 
@@ -63,35 +63,50 @@ try {
     ['with Ctrl', { ctrlKey: true }], ['with Cmd', { metaKey: true }], ['with Alt', { altKey: true }], ['held down', { repeat: true }], ['as another key', { key: 'n' }],
   ];
   for (const [when, key, on] of ignored) ok(`B does nothing ${when}`, !flips(key, on) && saved === null);
-  ui.sections = readSections();
-  ok('Both sections start open', ui.sections.forecast && ui.sections.goals);
+  ui.desktopCard = readExpandedCard();
+  ui.resetCompact();
+  ui.drawerCovers = () => false;
+  localStorage.setItem = (key, value) => { if (key === 'hs.expandedCard') saved = value; };
+  ok('Forecast starts expanded', ui.expandedCard === 'forecast');
   const press = (key: string) => ui.onKey({ key, target: body });
   for (const [when, event, state] of ignored) {
     if (state?.view) continue;
     const before = { modal: ui.modal, gameStarted: ui.gameStarted };
     Object.assign(ui, state).onKey({ key: 'g', target: body, ...event });
-    ok(`G does nothing ${when}`, ui.sections.goals);
+    ok(`G does nothing ${when}`, ui.expandedCard === 'forecast');
     Object.assign(ui, before);
   }
   ui.view = 'overview';
   press('f');
-  ok('F closes only Forecast in overview', !ui.sections.forecast && ui.sections.goals);
+  ok('F leaves expanded Forecast alone', ui.expandedCard === 'forecast' && saved === null);
+  ui.drawerCovers = () => true;
+  press('g');
+  ok('Drawer blocks Goals', ui.expandedCard === 'forecast');
+  ui.drawerCovers = () => false;
   ui.view = 'map';
   press('G');
   const desktop = saved;
   const getItem = localStorage.getItem;
-  localStorage.getItem = () => JSON.stringify(desktop);
-  const restored = readSections();
+  localStorage.getItem = () => desktop;
+  const restored = readExpandedCard();
+  localStorage.getItem = () => 'invalid';
+  ok('Invalid preference falls back to Forecast', readExpandedCard() === 'forecast');
   localStorage.getItem = getItem;
-  ok('G works on map and both choices persist', !restored.forecast && !restored.goals);
+  ok('G selects Goals on the map and persists it', restored === 'goals' && ui.expandedCard === 'goals');
   compact.matches = true;
+  ok('Compact starts with Forecast and no overlay', ui.expandedCard === 'forecast' && !ui.detailsOpen);
   click('section:forecast');
-  ok('Compact Forecast opens', ui.compactSection === 'forecast');
+  ok('Compact Forecast opens', ui.detailsOpen);
   press('g');
-  ok('Compact Goals replaces Forecast', ui.compactSection === 'goals');
+  ok('Compact Goals replaces Forecast', ui.expandedCard === 'goals' && ui.detailsOpen);
+  press('g');
+  ok('Active key leaves details open', ui.detailsOpen);
   click('section:goals');
-  ok('Compact choices never overwrite desktop', ui.compactSection === null && saved === desktop);
+  ok('Click closes details', !ui.detailsOpen);
+  click('section:forecast');
+  ok('Compact choices never overwrite desktop', ui.expandedCard === 'forecast' && saved === desktop);
   compact.matches = false;
+  ok('Desktop selection returns', ui.expandedCard === 'goals');
   ok('Only the badges row shows a shortcut', [...graphicsPanel(theme).matchAll(/<kbd[^>]*>([^<]*)<\/kbd>/g)].map((m) => m[1]).join() === 'B');
 
   // The number keys: the bottom bar's areas, in its order, from the map and the overview

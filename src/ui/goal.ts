@@ -8,32 +8,30 @@ import { fmt } from './helpers';
 const fill = (key: string, vars: Record<string, string | number>) =>
   Object.entries(vars).reduce((text, [k, v]) => text.replace(`{${k}}`, String(v)), t(key));
 
-/** Current step in the Goals header. */
-export function goalSummary(s: GameState, g = goalProgress(s)): string {
-  const open = g.survived >= MOUNTAIN.waves;
-  const text = s.victory ? t('goal.chipWon')
-    : !open ? fill('goal.chipWaves', { n: g.survived, of: MOUNTAIN.waves })
-    : !g.region ? t('goal.chipClimb')
-    : `<b>${fmt(g.held)}</b> / ${fmt(g.need)}`;
-  return `<span class="${!s.victory && open && g.damaged ? 'warn' : ''}">${s.victory ? '🏆' : '⛰'} ${text}</span>`;
+function ring(value: number, target: number, label: string) {
+  const percent = Math.min(100, value / target * 100);
+  return `<span class="ring" style="--fill:${percent}%" role="img" aria-label="${label}">${label}</span>`;
 }
 
-/** Goals details: the three steps to win, and what is holding up the last one. */
+const waveRing = (survived: number) => ring(survived, MOUNTAIN.waves, `${survived}/${MOUNTAIN.waves}`);
+
+export function goalSummary(s: GameState, g = goalProgress(s)): string {
+  if (s.victory) return `🏆 ${t('goal.chipWon')}`;
+  if (g.survived < MOUNTAIN.waves) return waveRing(g.survived);
+  return `<span class="${g.damaged ? 'warn' : ''}">${ring(g.held, g.need, fmt(g.held))}</span>`;
+}
+
 export function goalCard(s: GameState, g = goalProgress(s)): string {
   if (s.victory) return `<section class="goal"><button class="big" data-act="goal">🏆 ${t('goal.report')}</button></section>`;
   const open = g.survived >= MOUNTAIN.waves;
-  const step = (done: boolean, text: string, value = '') =>
-    `<div class="goal-step ${done ? 'good' : ''}"><span>${done ? '✓' : '○'} ${text}</span>${value ? `<b>${value}</b>` : ''}</div>`;
   const stall = !g.region ? fill('goal.where', { n: -MOUNTAIN.topRow })
     : !g.buildings ? t('goal.noBuildings')
     : open && g.damaged ? fill(g.damaged === 1 ? 'goal.damaged1' : 'goal.damaged', { n: g.damaged })
     : '';
   return `<section class="goal">
-    <b>⛰ ${t('goal.title')}</b>
-    ${step(open, fill('goal.waves', { n: MOUNTAIN.waves }), `${g.survived}/${MOUNTAIN.waves}`)}
-    ${step(!!g.region, t('goal.claim'), g.region ? regionName(g.region) : '')}
-    ${step(false, t('goal.hold'), `${fmt(g.held)} / ${fmt(g.need)}`)}
-    <div class="sbar thin"><div style="width:${Math.min(100, (g.held / g.need) * 100).toFixed(1)}%;background:var(--accent)"></div></div>
+    <div class="goal-step">${waveRing(g.survived)} ${fill('goal.waves', { n: MOUNTAIN.waves })}</div>
+    <div class="goal-step"><span class="claim" role="checkbox" aria-label="${t('goal.claim')}" aria-readonly="true" aria-checked="${!!g.region}">${g.region ? '✓' : '□'}</span> ${t('goal.claim')}</div>
+    <div class="goal-step">${ring(g.held, g.need, fmt(g.held))}<span>${t('goal.hold')} <b>${fmt(g.held)} / ${fmt(g.need)}</b></span></div>
     ${stall ? `<div class="small ${g.region ? 'warn' : 'muted'}">${stall}</div>` : ''}
   </section>`;
 }

@@ -34,15 +34,11 @@ export type View = 'overview' | 'map';
 const areaAction = (a: Area) => `area:${a.sector}.${a.wing}`;
 const compactCard = matchMedia('(max-width: 860px), (max-height: 500px)');
 type Section = 'forecast' | 'goals';
-const preferenceKey = 'hs.forecastSections';
+const preferenceKey = 'hs.expandedCard';
 
-export function readSections() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(preferenceKey) ?? '{}');
-    return { forecast: saved.forecast !== false, goals: saved.goals !== false };
-  } catch {
-    return { forecast: true, goals: true };
-  }
+export function readExpandedCard(): Section {
+  try { return localStorage.getItem(preferenceKey) === 'goals' ? 'goals' : 'forecast'; }
+  catch { return 'forecast'; }
 }
 
 /** The number key that opens the area at this position in the bottom bar; only the first nine have one. */
@@ -92,8 +88,9 @@ export class UI {
   offer: string | null = null;
   /** The Build tab lists the damaged robots that need pickup (opened from the header's alert). */
   pickups = false;
-  private sections = readSections();
-  private compactSection: Section | null = null;
+  private desktopCard = readExpandedCard();
+  private compactSelection: Section = 'forecast';
+  private detailsOpen = false;
   private last: Record<string, string> = {};
   private els: Record<string, HTMLElement> = {};
 
@@ -108,12 +105,16 @@ export class UI {
     for (const id of ['hud', 'phasebar', 'forecast', 'banner', 'ticker', 'signal-note', 'tabs', 'panel', 'modal', 'viewbar', 'view-hint', 'pip-btn']) {
       this.els[id] = document.getElementById(id)!;
     }
-    compactCard.addEventListener('change', () => { this.compactSection = null; });
+    compactCard.addEventListener('change', () => { this.resetCompact(); });
     for (const name of ['forecast', 'goals'] as const) {
       const button = document.createElement('button');
       button.dataset.act = 'section:' + name;
       const details = document.createElement('div');
-      this.els.forecast.append(button, details);
+      const card = document.createElement('div');
+      card.className = 'card';
+      details.className = 'details';
+      card.append(button, details);
+      this.els.forecast.append(card);
       this.els[name + '-header'] = button;
       this.els[name + '-details'] = details;
     }
@@ -348,7 +349,7 @@ export class UI {
   private loadState(st: GameState) {
     this.gameStarted = true;
     this.flash = '';
-    this.compactSection = null;
+    this.resetCompact();
     this.confirmUid = null;
     this.onLoadState(st);
     goLandscape();
@@ -370,8 +371,8 @@ export class UI {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || isTextField(e.target as HTMLElement)) return;
     const key = e.key.toUpperCase();
     if (key === 'F' || key === 'G') {
-      if (matchMedia('(orientation: landscape) and (max-height: 500px)').matches && document.querySelector('#app.drawer-open')) return;
-      return this.toggleSection(key === 'F' ? 'forecast' : 'goals');
+      if (!this.drawerCovers()) this.selectCard(key === 'F' ? 'forecast' : 'goals');
+      return;
     }
     const area = AREAS.find((_, i) => areaShortcut(i) === e.key);
     if (area && !this.drawerCovers()) this.openArea(area);
@@ -400,7 +401,7 @@ export class UI {
         const bots = (document.getElementById('menu-bots') as HTMLInputElement | null)?.checked ?? true;
         this.gameStarted = true;
         this.flash = '';
-        this.compactSection = null;
+        this.resetCompact();
         this.confirmUid = null;
         this.onNewGame(+arg, bots);
         goLandscape();
@@ -416,7 +417,7 @@ export class UI {
       case 'close': this.closeModal(); break;
       case 'landscape': goLandscape(); break;
       case 'drawer': this.drawer(arg === 'close' ? false : !document.getElementById('app')!.classList.contains('drawer-open')); break;
-      case 'section': this.toggleSection(arg as Section); break;
+      case 'section': this.selectCard(arg as Section, true); break;
       case 'lang': setLang(arg as Lang); this.last = {}; this.graphicsDirty = true; this.renderRotate(); this.renderModal(); break;
       case 'info': this.openModal({ kind: 'info', key: arg as InfoKey }); break;
       case 'report': this.openModal({ kind: 'report', id: +arg }); break;
@@ -747,26 +748,39 @@ export class UI {
     this.set('phasebar', `${segs}<div class="cursor" style="left:${(frac * 100).toFixed(2)}%"></div>`);
   }
 
-  private toggleSection(name: Section) {
+  private resetCompact() {
+    this.compactSelection = 'forecast';
+    this.detailsOpen = false;
+  }
+
+  private get expandedCard() {
+    return compactCard.matches ? this.compactSelection : this.desktopCard;
+  }
+
+  private selectCard(name: Section, click = false) {
     if (compactCard.matches) {
-      this.compactSection = this.compactSection === name ? null : name;
-    } else {
-      this.sections[name] = !this.sections[name];
-      try { localStorage.setItem(preferenceKey, JSON.stringify(this.sections)); } catch { /* storage disabled */ }
+      if (click && name === this.compactSelection) this.detailsOpen = !this.detailsOpen;
+      this.compactSelection = name;
+    } else if (name !== this.desktopCard) {
+      this.desktopCard = name;
+      try { localStorage.setItem(preferenceKey, name); } catch { /* storage disabled */ }
     }
   }
 
-  private sectionOpen(name: Section) {
-    return compactCard.matches ? this.compactSection === name : this.sections[name];
-  }
-
   private renderSection(name: Section, key: string, summary: string, details: string) {
-    const open = this.sectionOpen(name);
+    const active = this.expandedCard === name;
+    const open = active && (!compactCard.matches || this.detailsOpen);
     const header = this.els[name + '-header'];
+    header.parentElement!.classList.toggle('mini', !active);
     header.setAttribute('aria-expanded', String(open));
     header.setAttribute('aria-keyshortcuts', key);
+    header.setAttribute('aria-pressed', String(active));
     header.title = t('shortcut').replace('{key}', key);
-    this.set(name + '-header', `<span aria-hidden="true">${open ? '▾' : '▸'}</span>${t(name)}<kbd>${key}</kbd>${summary}`);
+    const timerOnly = !active && name === 'forecast';
+    if (timerOnly) header.setAttribute('aria-label', t(name));
+    else header.removeAttribute('aria-label');
+    const title = timerOnly ? '' : `<span>${t(name)}${keyCap(key).trim()}</span>`;
+    this.set(name + '-header', title + summary);
     this.set(name + '-details', open ? details : '');
   }
 
@@ -774,16 +788,16 @@ export class UI {
     const fc = forecast(s);
     const lvl = warningLevel(s);
     const names = s.wave.events.map((e) => t('d.' + e)).join(' + ');
-    let summary = `<b>${t('forecast.in')} ${fmt(fc.secondsToImpact)}</b>`;
+    const mini = this.expandedCard === 'goals';
+    let summary = `<b>${mini ? '' : t('forecast.in') + ' '}${fmt(fc.secondsToImpact)}</b>`;
     let body: string;
     if (s.wave.impactTriggered && !s.wave.impactEnded) {
-      summary = `<span class="alert">${t('forecast.now')}</span>`;
+      summary = mini ? `<b class="danger">${fmt(PHASES[2].end * s.wave.durationSec - s.wave.elapsedSec)}</b>` : `<span class="alert">${t('forecast.now')}</span>`;
       body = `<div>${names}</div>`;
     } else if (s.wave.impactEnded) {
-      summary = `<b>${t('nextWave')} ${fmt(s.wave.durationSec - s.wave.elapsedSec)}</b>`;
+      summary = `<b>${mini ? '' : t('nextWave') + ' '}${fmt(s.wave.durationSec - s.wave.elapsedSec)}</b>`;
       body = t('phase.recovery');
     } else if (fc.revealed) {
-      if (!this.sectionOpen('forecast')) summary = `<span class="danger">${names}</span><b>${fmt(fc.secondsToImpact)}</b>`;
       body = `<div class="danger">${names}</div>
         ${fc.riskSectors.length ? `<div class="muted">${t('forecast.riskSectors')}: ${fc.riskSectors.map((x) => t('s.' + x)).join(', ')}</div>` : ''}`;
     } else {
@@ -793,7 +807,7 @@ export class UI {
     const level = `<div class="lvl">${t('warningLevel')} ${lvl}${s.forcedWarning !== null ? '*' : ''}</div>`;
     this.renderSection('forecast', 'F', summary, level + body + shelterLine);
     const progress = goalProgress(s);
-    this.renderSection('goals', 'G', goalSummary(s, progress), goalCard(s, progress));
+    this.renderSection('goals', 'G', mini ? '' : goalSummary(s, progress), goalCard(s, progress));
   }
 
   private renderBanner(s: GameState) {
