@@ -2,11 +2,11 @@
 
 Every release of this project, the newest first.
 
-## v1.1.0 (2026-12-28)
+## v1.2.0 (2026-12-28)
 
-You can now win the game: reach the harsh northern mountains, survive 20 waves and keep a claimed region there undamaged, then play on if you like. Robots also need more care. They build up damage in strikes and wait to be carried to repair, while you can shelter them, pick repair crews and send out trucks to collect them.
+You can now win the game: climb into the harsher northern mountains, survive 20 waves and hold a claimed region there, then play on if you like. Strikes matter more for your robots, which build up damage and may need to be carried or trucked to a Repair Facility. In return, you can shelter single robots or whole crews, choose who does a repair and swap in spare batteries.
 
-Defenses, research, charging and cargo drones follow new rules, so your city may need a different plan. Maps and building panels show more clearly what robots are doing, touch controls are more reliable, and the game now has sound and can be installed from supported browsers.
+Research, sewers, domes and Detection Stations follow new rules, so check your city's defenses. The map and building panels show more at a glance, the game has sound, and you can install it from supported browsers.
 
 ### Features
 
