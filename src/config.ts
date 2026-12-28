@@ -1,8 +1,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // Horizon & Shelter — balance configuration.
-// Every tunable number lives here. Values from the GDD are marked [GDD];
-// everything else is a prototype choice, documented in the GDD's
-// "Prototype Tuning" section.
+// Every tunable number lives here. Values from the original spec are marked [GDD];
+// everything else is a prototype choice. The GDD (docs/gdd/) documents them all.
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type SectorId = 'center' | 'lowlands' | 'north_ridge' | 'perimeter';
