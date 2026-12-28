@@ -1,6 +1,6 @@
 # Horizon & Shelter: Component Inventory
 
-**Date:** 2026-12-27
+**Date:** 2026-12-28
 
 This catalog lists the game's content (buildings, disasters, techs, robots), its systems, its UI panels and its 3D
 pieces, with the file that owns each. Numbers come from `src/config.ts` on `master`.

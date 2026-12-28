@@ -1,7 +1,7 @@
 # Horizon & Shelter: Contribution Guide
 
-**Date:** 2026-12-27
-**Sources:** `CLAUDE.md`, the repository's labels and the history of issues #1–#99 and PRs #4–#104.
+**Date:** 2026-12-28
+**Sources:** `CLAUDE.md`, the repository's labels and the history of issues #1–#99 and PRs #4–#106.
 
 ## Who contributes
 
@@ -44,7 +44,7 @@ Copilot is assigned automatically by `.github/workflows/assign-copilot-on-label.
 1. `npm run check` passes (types, sim tests, build).
 2. For balance changes, `npm run balance` compared before and after over several runs.
 3. For visual changes, one screenshot per change; check the phone layout too.
-4. The design doc (chapters in `docs/design/`) is updated when a mechanic or a panel changes,
+4. The GDD (section files in `docs/gdd/`) is updated when a mechanic or a panel changes,
    and the README code map when files move.
 
 ## Code standards

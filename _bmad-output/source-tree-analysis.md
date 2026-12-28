@@ -1,12 +1,12 @@
 # Horizon & Shelter: Source Tree Analysis
 
-**Date:** 2026-12-27
+**Date:** 2026-12-28
 
 ## Overview
 
 A single Vite + TypeScript project at the repository root. Game code is in `src/`, headless tests in `sim-tests/`,
-art source in `art/`, shipped assets in `public/`. Line counts are approximate, from `master` on 2026-12-27
-(`src/` is about 13,400 lines of TypeScript).
+art source in `art/`, shipped assets in `public/`. Line counts are approximate, from `master` on 2026-12-28
+after PR #106 (`src/` is about 14,900 lines of TypeScript in 90 files).
 
 ## Complete Directory Structure
 
@@ -19,7 +19,6 @@ horizon-shelter/
 ├── netlify.toml                # Build command, publish dir, Node 22, cache and security headers
 ├── CLAUDE.md                   # Agent rules: workflow, conventions, in-page globals
 ├── README.md                   # Commands, deploy/install, 3D model pipeline, sim tests, code map
-├── horizon-shelter-game-design-prototype-specs-gdd.md   # Design doc index (19 chapters in docs/design/)
 ├── skills-lock.json            # Pinned BMAD / Game Dev Studio skills (installed by PR #104)
 ├── src/                        # ── The game ──
 │   ├── main.ts                 # ★ ENTRY POINT: creates state, UI, renderer, minimap; lazy-loads World3D; frame loop; `hs` globals
@@ -27,7 +26,7 @@ horizon-shelter/
 │   ├── config.ts               # ★ Every balance number and the map layout ([GDD] marks spec values)
 │   ├── state.ts                # ★ GameState and entity types, plots, regions applied, derived values, createState
 │   ├── sim.ts                  # ★ Simulation step: waves, disasters, economy, research, collapse, land, victory
-│   ├── people.ts               # ★ Robots: each turn's steps, which live in the files below
+│   ├── people.ts               # ★ Robots: the turn's step lists (DEST_STEPS, TURN_STEPS); re-exports the files below for old branches
 │   ├── orders.ts, cancel.ts, dest.ts, movement.ts, crews.ts, cover.ts, batteries.ts,
 │   │   pickup.ts, maintenance.ts, damage.ts, drones.ts, domes.ts   # Robots by concern
 │   ├── trucks.ts               # Truck depots and their trucks
@@ -66,6 +65,8 @@ horizon-shelter/
 │       ├── actions/            # What each button does, one file per area
 │       ├── keys.ts             # Keyboard shortcuts
 │       ├── hud.ts, forecast.ts, menu.ts, modals.ts, sidePanel.ts …   # Header, card, menu, modals, open tab
+│       ├── areas.ts, screen.ts, themeEdit.ts   # Area buttons and keys, phone orientation notice, theme sliders
+│       ├── side.ts             # Re-exports of side/ for old branches (removal is issue #99 step 9)
 │       ├── side/               # Side tabs, one file each; buildings/ has each building type's card section
 │       ├── report.ts           # Event report modal and history
 │       ├── goal.ts             # Goals rows, progress ring, victory screen
@@ -80,7 +81,7 @@ horizon-shelter/
 │   ├── run.ts                  # Runner: every *.test.ts, or those matching an argument
 │   ├── setup.ts                # Stubs localStorage/document, check helpers, counters
 │   ├── balance.ts              # Bot-played games: collapses per wave, --trace
-│   └── *.test.ts               # 20 topic files (badges … victory)
+│   └── *.test.ts               # 21 topic files (badges … victory), including structure.test.ts for the layout rules
 ├── scripts/
 │   └── check.ts                # `npm run check`: types, tests, build, failures only
 ├── art/                        # ── 3D content source (not shipped) ──
@@ -101,6 +102,7 @@ horizon-shelter/
 │   ├── og-image.jpg            # Link preview image
 │   └── manifest.webmanifest    # Web app manifest (fullscreen, landscape)
 ├── docs/
+│   ├── gdd/                    # Game Design Document: gdd.md (index), 22 section files, epics.md, decision-log.md
 │   └── captures/               # Before/after images used in PRs
 ├── .github/workflows/
 │   ├── assign-copilot-on-label.yml   # Assigns Copilot to issues labelled agent:copilot + status:ready

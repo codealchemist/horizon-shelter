@@ -1,6 +1,6 @@
 # Horizon & Shelter: Deployment Guide
 
-**Date:** 2026-12-27
+**Date:** 2026-12-28
 
 ## Infrastructure
 
