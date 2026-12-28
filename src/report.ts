@@ -1,7 +1,19 @@
 import { DisasterId, PHASES } from './config';
 import { t } from './i18n';
 import { incomeCapacity } from './sim';
-import { GameState, isBuilt, operational, Prosperity, Report, sectorAt, sheltered, standing, struckSectors, Tip, totalPlaces } from './state';
+import {
+  GameState,
+  isBuilt,
+  operational,
+  Prosperity,
+  Report,
+  sectorAt,
+  sheltered,
+  standing,
+  struckSectors,
+  Tip,
+  totalPlaces,
+} from './state';
 
 export function prosperity(s: GameState): Prosperity {
   const pop = s.people.length;

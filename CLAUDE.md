@@ -2,7 +2,7 @@
 
 Wave-based survival prototype: Vite + TypeScript, Three.js world (overview + top-down map) with a 2D information canvas over the map, EN/ES text. 3D is required: there is no 2D-only fallback.
 README.md has the commands, the code map (what each file holds) and how the sim tests work. Read it before exploring.
-Design doc: `horizon-shelter-game-design-prototype-specs-gdd.md`. Update it when a mechanic or a panel changes.
+Design doc: one file per chapter in `docs/design/`, indexed in `horizon-shelter-game-design-prototype-specs-gdd.md`. When a mechanic or a panel changes, update the chapter file for it: one sentence per line, no line over 300 characters.
 
 ## Workflow
 - **Git:** commit directly on master. The remote is `origin` (GitHub, `codealchemist/horizon-shelter`). Commit only after the user says so, then ask about the next step. Push only when the user asks.
@@ -26,14 +26,23 @@ Design doc: `horizon-shelter-game-design-prototype-specs-gdd.md`. Update it when
 - `hs.dev.run(seconds)` advances the game; `hs.dev.summary()` returns the summary line.
 - `hs.ui.openModal({ kind: 'info', key: 'materials' | 'energy' | 'stability' | 'wave' | 'population' })` and `{ kind: 'report', id }` open panels directly.
 
+## Keeping changes apart
+Several branches are open at once, so unrelated features must not edit the same lines (`npm test -- structure` checks part of this):
+- **Imports:** more than four names, or a line over 120 characters: one name per line, sorted. Import from the file that defines a name, never from the re-exports `src/people.ts` and `src/ui/side.ts` (kept for older branches).
+- **Shared lists and tables:** insert in sorted order, never at the end. Lists where order matters (`DEST_STEPS`, `TURN_STEPS`) say so.
+- **A new button** goes in its area's file in `src/ui/actions/`; **a new shortcut** is a row in `src/ui/keys.ts`.
+- **What only one building shows** on its card goes in its own file in `src/ui/side/buildings/`, listed in `index.ts` there.
+- **A new robot behaviour** is a step in its concern's file (`batteries.ts`, `pickup.ts`, `cover.ts`…) and a line in `DEST_STEPS` or `TURN_STEPS` (`src/people.ts`), or a row in `STOPS` (`src/movement.ts`) for what it does on arrival.
+- **New tests** go in a new `sim-tests/<feature>.test.ts`, not at the end of an existing file.
+
 ## Conventions
 - **Strings:** every user-facing string is an i18n key with both EN and ES in `src/i18n.ts`, with new keys grouped by panel. Plain words: no jargon, no abbreviations a player wouldn't know. Use singular forms (`…1` keys) for counts of 1.
 - **Numbers:** balance numbers live in `src/config.ts`, never inline. Rule texts read their values from config (`{n}` placeholders).
 - **UI:** the UI builds HTML strings. Read only the file for the panel you change:
-  - `src/ui.ts`: the `UI` class (HUD, menu, modal state). Clicks go through `data-act="act:arg"`, handled by the switch in `onClick`.
+  - `src/ui.ts`: the `UI` class (state, modals, redraw). Clicks go through `data-act="act:arg"`, handled by `act`'s entry in `src/ui/actions/<area>.ts`. The header is `src/ui/hud.ts`, the main menu `src/ui/menu.ts`.
   - `src/ui/panels/<name>.ts`: one info panel each (`materials`, `energy`, `stability`, `wave`, `population`), a function taking `InfoCtx` (state, tab, filter, theme).
-  - `src/ui/report.ts`: event report modal and history. `src/ui/side.ts`: Build / Research / Reports / Log / Graphics / Dev panels.
-  - **Dev features go in the Dev tab** (`devPanel`, `devLive` in `src/ui/side.ts`), which only the dev build shows (`import.meta.env.DEV`). Graphics holds only player settings.
+  - `src/ui/report.ts`: event report modal and history. `src/ui/side/<name>.ts`: the side panel, one file per tab, with the Build tab split into `plot`, `building`, `crew`, `robot` and `pickup`.
+  - **Dev features go in the Dev tab** (`devPanel`, `devLive` in `src/ui/side/dev.ts`), which only the dev build shows (`import.meta.env.DEV`). Graphics holds only player settings.
   - Info panels use `mxFrame` (headline, chips, one `insight` line, tabs) with the shared helpers in `src/ui/helpers.ts`: `stackBar`, `meter`, `sparkline`, `miniBars`, `chip`, `tabsRow`, `filterRow`, `ruleCards`.
   - Panel files return HTML only; `iconize` runs where `UI` writes it (`set`, `renderModal`). New UI state lives on `UI` and is passed in.
   - Colour meanings: green, yellow and red only for status. Each resource has its own hue: materials amber, energy yellow, robots blue, stability teal.
@@ -44,4 +53,4 @@ Design doc: `horizon-shelter-game-design-prototype-specs-gdd.md`. Update it when
 - **Graphics defaults:** the game's starting Graphics settings are the built-in values in `src/theme.ts` plus `src/theme.defaults.json`. In the dev build, Dev → Save as game defaults writes the user's current settings (only what differs from built-in) to that file through a dev-server endpoint in `vite.config.ts`. Commit the file like code.
 - **Map layers:** the map is the 3D world seen straight down (orthographic, `World3D.drawMap`), so map coordinates line up with the canvas in `src/render.ts` with no projection. Art belongs in the 3D world (Blender models, or Sculta as the alternative: see README "3D models: two tools"). Before writing a model, read `art/BLENDER_NOTES.md` (Blender, run through `art/run_in_blender.py`) or `art/sculta/NOTES.md` (Sculta, run only through `art/sculta/sculta.sh`). The canvas draws only information (rings, bars, badges, markers) and takes the taps.
 - **Robots:** the game's workers are robots, but the code still calls them people (`Person`, `s.people`, `injured` = damaged). User-facing text always says robots.
-- **Headless code:** sim code (`sim.ts`, `people.ts`, `state.ts`, `bots.ts`) must run in Node with no DOM. Don't import `ui`, `render`, `icons` or Vite-only `?raw` imports there.
+- **Headless code:** sim code (`sim.ts`, `people.ts` and the robot files it steps through, `state.ts`, `bots.ts`) must run in Node with no DOM. Don't import `ui`, `render`, `icons` or Vite-only `?raw` imports there.

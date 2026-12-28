@@ -1,9 +1,33 @@
 import { BATTERY, WEAR } from '../../config';
+import { coverException, shelterCounts } from '../../cover';
+import { nextDroneIn } from '../../drones';
 import { t } from '../../i18n';
-import { coverException, freeStations, needPickup, nextDroneIn, serviceCandidates, shelterCounts } from '../../people';
-import { batteryStock, flat, lowBattery, operational, padOf, Person } from '../../state';
+import { serviceCandidates } from '../../maintenance';
+import { freeStations, needPickup } from '../../pickup';
 import {
-  chip, crewActivity, energyBar, filterRow, hrs, InfoCtx, insight, meter, mxFrame, PStatus, pStatus, ruleCards, sparkline, stackBar, STATUS_COLOR,
+  batteryStock,
+  flat,
+  lowBattery,
+  operational,
+  padOf,
+  Person,
+} from '../../state';
+import {
+  chip,
+  crewActivity,
+  energyBar,
+  filterRow,
+  hrs,
+  InfoCtx,
+  insight,
+  meter,
+  mxFrame,
+  PStatus,
+  pStatus,
+  ruleCards,
+  sparkline,
+  stackBar,
+  STATUS_COLOR,
   STATUS_ICON,
 } from '../helpers';
 

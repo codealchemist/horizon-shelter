@@ -1,12 +1,52 @@
-import { BATTERY, BUILDINGS, BuildingType, COOP, FACTORY, MOUNTAIN, SectorId, TECHS, TechId, TRUCKS, WEAR } from './config';
-import { t } from './i18n';
-import { assignJob, chargePlugs, coverageAt, defenseRadius, freeStations, sendForService, sendPickups, serviceCandidates, unassignJob, workerCap } from './people';
-import { build, canBuildInZone, claimLand, energy, forecast, repair, repairCost, setCover, startResearch, techAvailable, underStrike, wavesSurvived } from './sim';
+import { chargePlugs } from './batteries';
 import {
-  activeEvents, buildingAtPlot, GameState, idleWorkers, isBuilt, log, materialCap, Plot, plotBuildCost, plotOf, PLOTS,
-  standing, totalPlaces,
-} from './state';
+  BATTERY,
+  BUILDINGS,
+  BuildingType,
+  COOP,
+  FACTORY,
+  MOUNTAIN,
+  SectorId,
+  TechId,
+  TECHS,
+  TRUCKS,
+  WEAR,
+} from './config';
+import { assignJob, unassignJob, workerCap } from './crews';
+import { coverageAt, defenseRadius } from './domes';
+import { t } from './i18n';
+import { sendForService, serviceCandidates } from './maintenance';
+import { freeStations, sendPickups } from './pickup';
 import { inMountains, Region } from './regions';
+import {
+  build,
+  canBuildInZone,
+  claimLand,
+  energy,
+  forecast,
+  repair,
+  repairCost,
+  setCover,
+  startResearch,
+  techAvailable,
+  underStrike,
+  wavesSurvived,
+} from './sim';
+import {
+  activeEvents,
+  buildingAtPlot,
+  GameState,
+  idleWorkers,
+  isBuilt,
+  log,
+  materialCap,
+  Plot,
+  plotBuildCost,
+  plotOf,
+  PLOTS,
+  standing,
+  totalPlaces,
+} from './state';
 
 /** Preferred sectors per building type (first free plot wins). */
 const PREFERRED: Record<BuildingType, SectorId[]> = {

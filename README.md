@@ -1,6 +1,6 @@
 # Horizon & Shelter — prototype
 
-Wave-based urban survival / resource management prototype. Spec: [horizon-shelter-game-design-prototype-specs-gdd.md](horizon-shelter-game-design-prototype-specs-gdd.md).
+Wave-based urban survival / resource management prototype. Spec: [index](horizon-shelter-game-design-prototype-specs-gdd.md), with one file per chapter in `docs/design/`.
 
 The self-running Drone Landing Area stores up to three crates; idle robots carry deliveries to the Main Shelter before supplies enter stock.
 
@@ -66,7 +66,7 @@ Every model the game loads from `public/models/` (all but `scenery.glb`) comes w
 
 Both commands run the real game code in Node with no browser (`setup.ts` stubs `localStorage` and `document`).
 
-* **`npm test`** runs every `*.test.ts`: it builds small cities, triggers disasters on purpose and checks the rules (collapses, self-running buildings and defects, robot batteries, charging plugs and orders, rescues, wear and repairs, pickups and the repair queue, truck depots, overlapping defense domes, cargo drones and the robot factory, crews and sheltering, take-cover areas and emergency repairs, orders lost in a lightning storm, new land: claims, plot traits, reinforced buildings, eruptions, salvage, saves, the win: holding a mountain region, the Graphics tab switches, the sound each action and change of phase asks for). Exits non-zero on any FAIL. A few checks measure rates over random games, so a rare FAIL can be noise: run again first.
+* **`npm test`** runs every `*.test.ts`: it builds small cities, triggers disasters on purpose and checks the rules (collapses, self-running buildings and defects, robot batteries, charging plugs and orders, rescues, wear and repairs, pickups and the repair queue, truck depots, overlapping defense domes, cargo drones and the robot factory, crews and sheltering, take-cover areas and emergency repairs, orders lost in a lightning storm, new land: claims, plot traits, reinforced buildings, eruptions, salvage, saves, the win: holding a mountain region, the Graphics tab switches, the sound each action and change of phase asks for, the code layout rules in CLAUDE.md). Each feature has its own test file: add a new one instead of appending to a long one. Exits non-zero on any FAIL. A few checks measure rates over random games, so a rare FAIL can be noise: run again first.
 * **`npm run balance`** plays whole games and prints collapses per wave and the city at the end. Options: `--players 1,3` `--runs 5` `--waves 18` (`--waves 30` with `--players 1` also shows whether the autopilot wins, and in which wave), and `--trace` for one game wave by wave (the city before each strike, then damage, stability lost and collapses).
   * Co-op games use the real bot allies. Solo has no bot in the game, so one bot does every task every 9 s; it never pauses, so it plays better than a person alone would.
   * Disasters, breakdowns and drone deliveries are random, so compare several runs, and treat bot results as a comparison between rule versions, not real difficulty.
@@ -79,7 +79,15 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/state.ts` | Game state, plots (the starting map's plus claimed regions', rebuilt by `applyRegions`), claims and offered regions, derived values (clock, robot batteries and spares, places and protection, struck and covered areas, drone pad, cargo drone pose), canonical snapshot |
 | `src/sim.ts` | Simulation: energy, waves/phases, construction, research, disasters, damage to robots, battery recharging, the robot factory, collapse, claiming land, terrain hazards (eruptions, rockslides), salvage, reinforced builds, the climb (`goalProgress`, the hold count and the win) |
 | `src/regions.ts` | New land: seeded generation of regions (theme, features, 16 plots, plot traits, name), grid cells and frontier cells, the mountain area (`inMountains`); plain math |
-| `src/people.ts` | Individual robots (still `Person` in code): orders and lost signal (`orderArrives`, which every order must pass), jobs, battery drain, charging at the nearest free plug (and the player's charge / work-until-flat / back-to-work orders), rescues of flat robots, wear and breakdowns, walking, taking cover (only in the threatened areas), emergency repair crews, pickups of damaged robots (helpers, carrying, `sendPickup`), Repair facility stations and queue (self-running; damaged robots first) and maintenance orders, defense coverage, damage, and cargo drone deliveries carried from the pad to the Main Shelter |
+| `src/people.ts` | One turn of every robot (still `Person` in code): where it goes (`DEST_STEPS`) and what happens to it (`TURN_STEPS`), both ordered lists of steps that live in the files below. It re-exports what used to be here, for older imports |
+| `src/orders.ts`, `src/cancel.ts` | Orders and lost signal (`orderArrives`, which every order must pass), who can be sent to help, and taking back a robot's latest order |
+| `src/dest.ts`, `src/movement.ts` | A robot's destination, distances and the step types; walking, and what it does on arrival (`STOPS`) |
+| `src/crews.ts` | Jobs, crews and repair crews, orders for a whole crew |
+| `src/cover.ts` | Taking cover (only in the threatened areas), shelter counts, sheltering at the workplace |
+| `src/batteries.ts` | Battery drain, spares, charging at the nearest free plug (and the player's charge / work-until-flat / back-to-work orders), rescues of flat robots |
+| `src/pickup.ts` | Pickups of damaged robots (helpers, carrying, `sendPickup`), Repair facility stations and queue (self-running; damaged robots first) |
+| `src/maintenance.ts`, `src/damage.ts` | Maintenance orders; wear and breakdowns, strikes, repairs and robots destroyed |
+| `src/drones.ts`, `src/domes.ts` | Cargo drone deliveries, carried from the pad to the Main Shelter; defense coverage |
 | `src/trucks.ts` | Truck depots: building trucks, answering damaged robots' signals in their zone, driving (never into a struck area) and the trip to a Repair facility |
 | `src/report.ts` | Event reports: scoring, prosperity, lessons, shareable PNG card |
 | `src/save.ts` | Save slots, autosave, JSON export/import |
@@ -91,14 +99,20 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/sw.js` | Service worker template (offline play of the installed game); the build fills in its version and file list |
 | `src/minimap.ts` | The overview's minimap: all the land at low resolution (starting land by sector, claimed regions with features and buildings, offered regions dashed); taps fly the overview to an area or show an offered region's card |
 | `src/poster.ts` | Dev build only: the share images (link preview with the title, install screenshot) from the overview |
-| `src/ui.ts` | `UI` class: HUD, collapsible Forecast and Goals side card and compact map warning, view bar, menu (saves), modal state, click dispatch (`data-act` switch), keyboard shortcuts, theme editing |
+| `src/ui.ts` | `UI` class: its state, modals, navigation between views, and what is redrawn each frame |
+| `src/ui/actions/*.ts` | What each button does (`data-act="act:arg"`), one file per area: `menu`, `map`, `build`, `robot`, `graphics`, `dev`; `index.ts` merges them and runs the clicked one. The sounds of the player's actions are asked for here |
+| `src/ui/keys.ts` | Keyboard shortcuts, one row per key |
+| `src/ui/hud.ts`, `src/ui/forecast.ts`, `src/ui/areas.ts` | Header, phase bar, view bar, banner and messages; the collapsible Forecast and Goals card and compact map warning; the map areas' buttons and keys |
+| `src/ui/menu.ts`, `src/ui/modals.ts`, `src/ui/screen.ts` | Main menu (saves, install); which modal is open and its HTML; phones in landscape |
+| `src/ui/sidePanel.ts`, `src/ui/themeEdit.ts` | Draws the side panel's open tab; the Graphics and Dev sliders, colours and theme files |
 | `src/ui/helpers.ts` | Shared HTML helpers (`mxFrame`, `stackBar`, `meter`, `sparkline`, `miniBars`, `chip`, `tabsRow`, `filterRow`, `insight`, `ruleCards`, `trendDelta`, `pStatus`…) and the `InfoCtx` panels receive |
 | `src/ui/panels/*.ts` | One info panel per file: `materials`, `energy`, `stability`, `wave`, `population` |
 | `src/ui/land.ts` | Offered regions with their features, plot traits and claim buttons; plot trait lines for the plot panel |
 | `src/ui/goal.ts` | The climb to the win: expanded goal rows, collapsed progress ring and claim status, mountain ground rule, victory screen (placeholder scene, then the final report) |
 | `src/ui/report.ts` | Event report modal, casualties, history list and trend charts |
-| `src/ui/side.ts` | Side panels: Build (plot panel with plot traits and the reinforced toggle; building panel listing every robot tied to it, spares and charging, factory progress, a depot's trucks; robot panel with battery and wear; the list of damaged robots that need pickup), Research, Reports, Log, Graphics, and Dev (dev build only: sandbox controls, camera, effect previews, assets, save defaults) |
-| `src/sound.ts` | Every sound, made in code with Web Audio (no audio files): `sound.play(name)`, the on/off and volume setting (`hs.sound` in localStorage, apart from the theme), and `waveSounds`, which `src/main.ts` calls each frame to sound the changes of phase. The sounds of the player's actions are asked for in `src/ui.ts` |
+| `src/ui/side/*.ts` | Side panels, one file each: `build` (picks what the Build tab shows), `plot` (city overview; empty plot with traits, the reinforced toggle and the build list), `building` (the building card), `crew` (every robot tied to a building, and crew orders), `robot` (one robot, with battery and wear), `pickup` (damaged robots that need pickup), `research`, `reports` (Reports and Log), `graphics`, and `dev` (dev build only: sandbox controls, camera, effect previews, assets, save defaults). `src/ui/side.ts` only re-exports them, for older imports |
+| `src/ui/side/buildings/*.ts` | What one building type adds to its card (plugs and spares, stations and queue, dome cut, deliveries, factory progress, a depot's trucks); listed in `index.ts` (`BUILDING_CARDS`) |
+| `src/sound.ts` | Every sound, made in code with Web Audio (no audio files): `sound.play(name)`, the on/off and volume setting (`hs.sound` in localStorage, apart from the theme), and `waveSounds`, which `src/main.ts` calls each frame to sound the changes of phase. The sounds of the player's actions are asked for in `src/ui/actions/` |
 | `src/i18n.ts` | English + Spanish strings |
 | `src/icons.ts` | One icon set (Tabler outline): emoji in UI text become inline SVG icons; cached icon images for the canvas |
 | `src/three/world.ts` | 3D world (Three.js, display-only): syncs buildings, robots, drones, the cargo drone, coverage domes, scan beams, risk holograms. Draws the overview with low-battery and charging markers (tap a sector to open the map) or, while the map is open, the map straight down (orthographic, following the canvas camera) plus the overview in the side panel's preview at a low frame rate and resolution |

@@ -5,8 +5,33 @@ import * as THREE from 'three';
 import { HOME, WORLD } from '../config';
 import { SOIL } from '../soil';
 
-export { clamp01, fbm, HILL_H, heightAt, LOW_H, MESA_H, OX, OZ, padHeight, RIVER_LEVEL, riverY, smooth } from '../ground';
-import { fbm, HILL_H, heightAt, lakeLevel, MESA_H, OX, OZ, regionAt, REGION_LEVEL, RIVER_LEVEL, riverY } from '../ground';
+export {
+  clamp01,
+  fbm,
+  heightAt,
+  HILL_H,
+  LOW_H,
+  MESA_H,
+  OX,
+  OZ,
+  padHeight,
+  RIVER_LEVEL,
+  riverY,
+  smooth,
+} from '../ground';
+import {
+  fbm,
+  heightAt,
+  HILL_H,
+  lakeLevel,
+  MESA_H,
+  OX,
+  OZ,
+  REGION_LEVEL,
+  regionAt,
+  RIVER_LEVEL,
+  riverY,
+} from '../ground';
 
 // ── Toon helpers ────────────────────────────────────────────────────────────
 

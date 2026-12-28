@@ -1,6 +1,45 @@
-import { BATTERY, BUILDINGS, BuildingType, CAPS, CLOCK, COOP, DISASTER_DEFS, DisasterId, DRONES, FACTORY, HOME, PhaseId, PHASES, MOUNTAIN, PLOT_GRID, REGIONS, REINFORCED, SECTOR_RECTS, SectorId, SECTORS, SEWER, SHELTER, SHELTER_DEFAULT, START, TechId, THREAT_PER_WAVE, TRUCKS, WAVE_INTRO, waveDuration, WEAR } from './config';
+import {
+  BATTERY,
+  BUILDINGS,
+  BuildingType,
+  CAPS,
+  CLOCK,
+  COOP,
+  DISASTER_DEFS,
+  DisasterId,
+  DRONES,
+  FACTORY,
+  HOME,
+  MOUNTAIN,
+  PhaseId,
+  PHASES,
+  PLOT_GRID,
+  REGIONS,
+  REINFORCED,
+  SECTOR_RECTS,
+  SectorId,
+  SECTORS,
+  SEWER,
+  SHELTER,
+  SHELTER_DEFAULT,
+  START,
+  TechId,
+  THREAT_PER_WAVE,
+  TRUCKS,
+  WAVE_INTRO,
+  waveDuration,
+  WEAR,
+} from './config';
 import { setGroundRegions } from './ground';
-import { frontierCells, generateRegion, inMountains, PlotTag, Region, regionRect, regionSlot } from './regions';
+import {
+  frontierCells,
+  generateRegion,
+  inMountains,
+  PlotTag,
+  Region,
+  regionRect,
+  regionSlot,
+} from './regions';
 
 export const SAVE_VERSION = 8;
 

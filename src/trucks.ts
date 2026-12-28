@@ -1,9 +1,28 @@
 // Truck depots and their solar trucks: building them, answering damaged robots' signals, and driving. Runs in Node (no DOM).
-import { CLOCK, REPAIR, SectorId, SECTORS, TRUCKS } from './config';
-import { t } from './i18n';
-import { joinQueue, nearestFacility, needPickup, stranded } from './people';
 import {
-  activeEvents, Building, GameState, isActive, log, operational, plotOf, regionAt, sectorAt, sectorRects, standing, struckSectors, Truck, truckCost,
+  CLOCK,
+  REPAIR,
+  SectorId,
+  SECTORS,
+  TRUCKS,
+} from './config';
+import { t } from './i18n';
+import { joinQueue, nearestFacility, needPickup, stranded } from './pickup';
+import {
+  activeEvents,
+  Building,
+  GameState,
+  isActive,
+  log,
+  operational,
+  plotOf,
+  regionAt,
+  sectorAt,
+  sectorRects,
+  standing,
+  struckSectors,
+  Truck,
+  truckCost,
 } from './state';
 
 interface Spot { x: number; y: number }

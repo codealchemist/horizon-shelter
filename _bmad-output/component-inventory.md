@@ -61,9 +61,9 @@ Known forecasts also cut damage by 10% / 18% / 28% at levels 1 / 2 / 3.
 | Actor | Code | Behaviour |
 | --- | --- | --- |
 | Robot (`Person`) | `people.ts`, `state.ts` | Job, walking (55 u/s), battery (24 h of work), charging, spares, wear (breakdowns after 72 h), damage and toughness, injury/death, take cover, lost signal |
-| Helper roles | `people.ts` | Rescue (bring a spare), pickup and haul (carry a damaged robot), cargo carrier (crate to shelter), repair crews, emergency crews |
+| Helper roles | `batteries.ts`, `pickup.ts`, `crews.ts` | Rescue (bring a spare), pickup and haul (carry a damaged robot), cargo carrier (crate to shelter), repair crews, emergency crews |
 | Solar truck | `trucks.ts` | 110 u/s, never damaged, no battery, serves one zone, avoids struck areas |
-| Cargo drone | `people.ts` (`updateDrones`) | Lands on the pad with the most needed supply: batteries, Materials or repair parts |
+| Cargo drone | `drones.ts` (`updateDrones`) | Lands on the pad with the most needed supply: batteries, Materials or repair parts |
 | Bot ally drones | `bots.ts`, `three/world.ts` | Show where each bot acts; numbered, team-coloured |
 
 ## 5. Game systems
@@ -74,15 +74,15 @@ Known forecasts also cut damage by 10% / 18% / 28% at levels 1 / 2 / 3.
 | Disasters and reports | `sim.ts`, `report.ts` | `triggerManual`, `activeEvents`, `startReport`, `finalizeReport`, `prosperity` |
 | Early warning | `sim.ts` | `forecast`, `warningLevel` |
 | Energy and economy | `sim.ts` | `energy`, `materialRate`, `incomeCapacity`, `stabilityRegen`, `worksSpeed` |
-| Construction and repair | `sim.ts`, `people.ts` | `build`, `canBuild`, `repair`, `repairCost`, `demolish`, `demolitionRefund`, `joinRepair` |
+| Construction and repair | `sim.ts`, `crews.ts` | `build`, `canBuild`, `repair`, `repairCost`, `demolish`, `demolitionRefund`, `joinRepair` |
 | Research | `sim.ts` | `startResearch`, `techAvailable`, `researchSpeed`, `researchBonus` |
-| Crews and jobs | `people.ts` | `assignJob`, `unassignJob`, `trimCrew`, `workerCap`, `workingCounts` |
-| Batteries | `people.ts` | `orderCharge`, `orderSpare`, `setUntilFlat`, `backToWork`, `chargePlugs`, `rechargeBatteries` |
-| Pickup and repair queue | `people.ts` | `needPickup`, `pickupHelpers`, `sendPickup`, `sendPickups`, `repairQueue`, `leaveQueue`, `nearestFacility` |
-| Maintenance | `people.ts` | `sendForService`, `serviceWorn`, `serviceCandidates`, `freeStations` |
-| Take cover and shelter | `sim.ts`, `people.ts` | `setCover`, `shelterHere`, `restartWorker`, `mustCover`, `coverException`, `shelterCounts` |
-| Lost signal | `people.ts` | `orderArrives`, `hasSignal`, `signalLeft` |
-| Defense coverage | `people.ts` | `coverageAt`, `domesOver`, `defenseRadius` |
+| Crews and jobs | `crews.ts` | `assignJob`, `unassignJob`, `trimCrew`, `workerCap`, `workingCounts` |
+| Batteries | `batteries.ts` | `orderCharge`, `orderSpare`, `setUntilFlat`, `backToWork`, `chargePlugs`, `rechargeBatteries` |
+| Pickup and repair queue | `pickup.ts` | `needPickup`, `pickupHelpers`, `sendPickup`, `sendPickups`, `repairQueue`, `leaveQueue`, `nearestFacility` |
+| Maintenance | `maintenance.ts`, `pickup.ts` | `sendForService`, `serviceWorn`, `serviceCandidates`, `freeStations` |
+| Take cover and shelter | `sim.ts`, `cover.ts`, `crews.ts` | `setCover`, `shelterHere`, `restartWorker`, `mustCover`, `coverException`, `shelterCounts` |
+| Lost signal | `orders.ts` | `orderArrives`, `hasSignal`, `signalLeft` |
+| Defense coverage | `domes.ts` | `coverageAt`, `domesOver`, `defenseRadius` |
 | Collapse and recovery | `sim.ts` | `collapse`, `regroup` |
 | New land | `regions.ts`, `state.ts`, `sim.ts` | `generateRegion`, `frontierCells`, `applyRegions`, `refillFrontier`, `claimLand`, `regionName` |
 | Victory | `sim.ts` | `goalProgress`, `wavesSurvived`, `holdNeeded` |
@@ -102,18 +102,18 @@ Known forecasts also cut damage by 10% / 18% / 28% at levels 1 / 2 / 3.
 
 | Component | File | Contents |
 | --- | --- | --- |
-| HUD, menu, modals | `ui.ts` | Header blocks that open info panels; main menu with saves, install, version; Forecast and Goals card; key shortcuts |
+| HUD, menu, modals | `ui.ts`, `ui/hud.ts`, `ui/menu.ts`, `ui/modals.ts`, `ui/keys.ts` | Header blocks that open info panels; main menu with saves, install, version; Forecast and Goals card; key shortcuts |
 | Info panel frame | `ui/helpers.ts` (`mxFrame`) | Headline + chips, one "what to do now" line, tabs (Overview, list, How it works) |
 | Materials panel | `ui/panels/materials.ts` | Stock, cap, producers, losses |
 | Energy panel | `ui/panels/energy.ts` | Sources, consumers, ratio |
 | Stability panel | `ui/panels/stability.ts` | Gauge, regen, drains |
 | Wave panel | `ui/panels/wave.ts` | Timeline, phases, warning levels, past waves |
 | Population panel | `ui/panels/population.ts` | Robots, places, batteries, wear, maintenance |
-| Build tab | `ui/side.ts` | Plot panel (build list, traits, reinforced toggle); building card (HP, chips, facts, Work crew card, robot list, crew orders, Repair card, Demolish with confirmation); robot panel; pickup list |
-| Research tab | `ui/side.ts` | Tech tree, current research and bonus, warnings |
-| Reports tab, Log tab | `ui/side.ts` | Past event reports; event log |
-| Graphics tab | `ui/side.ts` | Switches (high quality, automatic overview, building badges), effect strength, sound |
-| Dev tab (dev build only) | `ui/side.ts` | Speed, wave jumps, disaster triggers, cheats, camera sliders, effect previews, colours, save defaults, share images |
+| Build tab | `ui/side/` (`plot`, `building`, `buildings/`, `crew`, `robot`, `pickup`) | Plot panel (build list, traits, reinforced toggle); building card (HP, chips, facts, Work crew card, robot list, crew orders, Repair card, Demolish with confirmation); robot panel; pickup list |
+| Research tab | `ui/side/research.ts` | Tech tree, current research and bonus, warnings |
+| Reports tab, Log tab | `ui/side/reports.ts` | Past event reports; event log |
+| Graphics tab | `ui/side/graphics.ts` | Switches (high quality, automatic overview, building badges), effect strength, sound |
+| Dev tab (dev build only) | `ui/side/dev.ts` | Speed, wave jumps, disaster triggers, cheats, camera sliders, effect previews, colours, save defaults, share images |
 | Event report | `ui/report.ts` | Summary, Damage, People, History tabs; share card |
 | Offered land | `ui/land.ts` | Region cards with features and plot traits; claim buttons |
 | Goals and victory | `ui/goal.ts` | Goal rows, progress ring, victory screen and final report |

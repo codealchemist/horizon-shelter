@@ -108,8 +108,6 @@ A single Vite project. Game code in `src/` (with `src/three/` for 3D and `src/ui
 ## Current State and Known Gaps
 
 - `npm run check` passes on master (2026-12-27): types OK, 1,006 checks passed, 0 failed, build OK.
-- One open issue: #99, splitting the hotspot files (`src/ui/side.ts`, `src/ui.ts`, `src/people.ts`, the design doc) so
-  parallel agent PRs stop conflicting.
 - The victory scene is a placeholder; a rendered video of a robot reaching the summit is planned as separate work.
 - The design doc has drifted from the code in a few places (see below).
 

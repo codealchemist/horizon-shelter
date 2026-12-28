@@ -1,19 +1,94 @@
+import { rechargeBatteries } from './batteries';
 import {
-  BATTERY, BUNKER, BUILDINGS, BuildingType, CLOCK, DEFECT_TYPES, DEFECTS, DISASTER_DEFS, DisasterId, FACTORY, IMPACT, INJURY, MOUNTAIN, PEOPLE, PHASES, PRODUCTION,
-  REGIONS, REINFORCED, RESEARCH, SectorId, TECH_EFFECTS, TECHS, TechId, TERRAIN, WARNING, waveDuration,
+  BATTERY,
+  BUILDINGS,
+  BuildingType,
+  BUNKER,
+  CLOCK,
+  DEFECT_TYPES,
+  DEFECTS,
+  DISASTER_DEFS,
+  DisasterId,
+  FACTORY,
+  IMPACT,
+  INJURY,
+  MOUNTAIN,
+  PEOPLE,
+  PHASES,
+  PRODUCTION,
+  REGIONS,
+  REINFORCED,
+  RESEARCH,
+  SectorId,
+  TECH_EFFECTS,
+  TechId,
+  TECHS,
+  TERRAIN,
+  WARNING,
+  waveDuration,
 } from './config';
-import { t } from './i18n';
+import { inCoverArea } from './cover';
 import {
-  assignJob, finishRepair, hasSignal, inCoverArea, joinRepair, orderArrives, repairCandidates, coverageAt, evacuate, rechargeBatteries, strikeRobot, syncBuildings, trimCrew, updateDrones, updatePeople,
-} from './people';
+  assignJob,
+  evacuate,
+  finishRepair,
+  joinRepair,
+  repairCandidates,
+  syncBuildings,
+  trimCrew,
+} from './crews';
+import { strikeRobot } from './damage';
+import { coverageAt } from './domes';
+import { updateDrones } from './drones';
+import { t } from './i18n';
+import { hasSignal, orderArrives } from './orders';
+import { updatePeople } from './people';
+import { inMountains, type Region } from './regions';
 import { finalizeReport, startReport } from './report';
 import {
-  activeEvents, departDrone, dronePose, addPerson, Building, buildCost, canWork, Person, buildingAtPlot, coopSpeed, emergencyRepair, eventsForWave, GameState, hasTech,
-  hpEfficiency, hpFrac, isActive, isBuilt, log, materialCap, newBuilding, sewerGuard, operational, phaseAt, plotOf, protection, regionAt, sectorAt, sheltered, standing,
-  robotCost, startPopulation, struckSectors, threat, totalPlaces, applyRegions, claimRegion, plotAt, plotBuildCost, refillFrontier, PLOTS,
+  activeEvents,
+  addPerson,
+  applyRegions,
+  buildCost,
+  Building,
+  buildingAtPlot,
+  canWork,
+  claimRegion,
+  coopSpeed,
+  departDrone,
+  dronePose,
+  emergencyRepair,
+  eventsForWave,
+  GameState,
+  hasTech,
+  hpEfficiency,
+  hpFrac,
+  isActive,
+  isBuilt,
+  log,
+  materialCap,
+  newBuilding,
+  operational,
+  Person,
+  phaseAt,
   type Plot,
+  plotAt,
+  plotBuildCost,
+  plotOf,
+  PLOTS,
+  protection,
+  refillFrontier,
+  regionAt,
+  robotCost,
+  sectorAt,
+  sewerGuard,
+  sheltered,
+  standing,
+  startPopulation,
+  struckSectors,
+  threat,
+  totalPlaces,
 } from './state';
-import { inMountains, type Region } from './regions';
 import { updateDepots, updateTrucks } from './trucks';
 
 export { activeEvents };

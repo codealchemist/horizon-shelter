@@ -44,7 +44,7 @@ Copilot is assigned automatically by `.github/workflows/assign-copilot-on-label.
 1. `npm run check` passes (types, sim tests, build).
 2. For balance changes, `npm run balance` compared before and after over several runs.
 3. For visual changes, one screenshot per change; check the phone layout too.
-4. The design doc (`horizon-shelter-game-design-prototype-specs-gdd.md`) is updated when a mechanic or a panel changes,
+4. The design doc (chapters in `docs/design/`) is updated when a mechanic or a panel changes,
    and the README code map when files move.
 
 ## Code standards
@@ -59,6 +59,6 @@ Copilot is assigned automatically by `.github/workflows/assign-copilot-on-label.
 
 ## Avoiding merge conflicts
 
-Parallel agent PRs often conflict in a few hotspot files (`src/ui/side.ts`, `src/ui.ts`, `src/people.ts`, the design
-doc, `sim-tests/cover.test.ts`, `sim-tests/robots.test.ts`). Until issue #99 lands, keep edits in those files small,
-insert into shared lists in sorted order, and put new tests in a new file named after the feature.
+The files that caused most conflicts between parallel agent PRs were split by issue #99. Follow "Keeping changes apart" in
+`CLAUDE.md`: one import per line, a feature's code in its own file, sorted inserts into shared lists, and new tests in a new
+file named after the feature.
