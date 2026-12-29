@@ -1,0 +1,26 @@
+name: Fix
+description: "Something in the game does not work as it should."
+labels: ['type:fix', 'release:patch']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This form sets the labels `type:fix` and `release:patch`, which the release notes group by.
+        If the fix changes how something works on purpose, use the Feature form instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What is wrong
+    validations:
+      required: true
+  - type: textarea
+    id: where
+    attributes:
+      label: Where in the code
+      description: Files and functions, if known.
+  - type: textarea
+    id: check
+    attributes:
+      label: How to check it is done
+    validations:
+      required: true
