@@ -35,10 +35,10 @@ Online co-op with other people is still a goal (owner, 2026-12-28).
 - **One shared city:** `2` to `4` human players run the same city together, with the same co-op scaling as bot allies; empty seats can be filled by bots.
 - **Shared authority:** every player can give every order; the event report and Log name who did what.
 - **Join flow:** a host starts a game and shares a link or code; others join from the welcome menu.
-- **Pause:** in online games, panels and reports don't pause the shared clock; only the host can pause for everyone.
-  [ASSUMPTION]
+- **No pause:** online games never pause; menus, panels, the event report and a phone turned upright don't stop the shared clock (owner, 2026-12-29).
 - **Cover and claims:** any player can order Take cover or spend a claim; the HUD shows who did.
 - **Leaving:** a player who leaves is replaced by a bot so the city keeps its work split.
 - **Saves:** the host's browser keeps the save.
+- **Host leaving:** if the host leaves, another player becomes host and the game goes on without a cut; the new host keeps saving (owner, 2026-12-29).
 
-Architecture, networking and hosting choices belong in the game architecture document, not here.
+Architecture, networking and hosting choices belong in the game architecture document ([`docs/architecture/`](../architecture/architecture.md), §8), not here.

@@ -12,8 +12,7 @@
 
 Items tagged `[ASSUMPTION]` or `[NOTE FOR DESIGNER]`, still open:
 
-1. Online co-op pause rule: only the host pauses (§12); settle it with the co-op architecture.
-2. Soundtrack style, length and phase behaviour (§17); settle it in epic 4.
+1. Soundtrack style, length and phase behaviour (§17); settle it in epic 4.
 
 ## Notes for the designer
 
