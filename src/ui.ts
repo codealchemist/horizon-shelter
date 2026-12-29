@@ -34,6 +34,7 @@ export { readForecastExpanded } from './ui/forecast';
 
 export class UI {
   tab: Tab = 'build';
+  requestRedraw?: () => void;
   /** Overview = display-only 3D city; map = the interactive 2D map. */
   view: View = 'overview';
   /** Set by main once the 3D world is up. */
@@ -188,6 +189,7 @@ export class UI {
 
   /** The "turn your phone sideways" screen, shown by CSS on upright phones. */
   private renderRotate() {
+    this.requestRedraw?.();
     document.getElementById('rotate')!.innerHTML = rotateHtml();
     document.getElementById('drawer-btn')!.title = t('panels');
   }
@@ -208,6 +210,7 @@ export class UI {
 
   openModal(m: Modal) {
     this.modal = m;
+    this.requestRedraw?.();
     this.installSteps = false;
     this.modalTab = '';
     this.modalFilter = 'all';
@@ -219,6 +222,7 @@ export class UI {
   closeModal() {
     if (!this.gameStarted) return; // the start menu stays until a game begins
     this.modal = null;
+    this.requestRedraw?.();
     this.menuConfirm = null;
     this.els.modal.hidden = true;
     this.els.modal.innerHTML = '';
@@ -313,6 +317,7 @@ export class UI {
   /** Saves the theme and redraws the Graphics or Dev tab. */
   themeChanged() {
     saveTheme(this.theme);
+    this.requestRedraw?.();
     this.graphicsDirty = true;
   }
 

@@ -1,5 +1,6 @@
 import './style.css';
 import { runBots } from './bots';
+import { shouldDrawFrame } from './frame';
 import { getLang, setLang, t } from './i18n';
 import { Install } from './install';
 import { Minimap } from './minimap';
@@ -50,6 +51,7 @@ import('./three/world')
       document.getElementById('world-labels')!,
       () => renderer.previewFx,
     );
+    world.requestRedraw = requestRedraw;
     world.setQuality(theme.view.quality);
     world.setPerspective(theme.view.tilt);
     world.setLook(theme.view.look);
@@ -117,17 +119,53 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 // Expose for console debugging.
 (window as unknown as { hs: unknown }).hs = { get state() { return state; }, ui, renderer, get world() { return world; }, dev };
 
-let lastFrame = performance.now();
+let lastFrame: number | null = null;
+let redraw = false;
+let scheduled = false;
+
+function scheduleFrame() {
+  if (scheduled) return;
+  scheduled = true;
+  requestAnimationFrame(frame);
+}
+
+function requestRedraw() {
+  redraw = true;
+  scheduleFrame();
+}
+
+ui.requestRedraw = requestRedraw;
+renderer.requestRedraw = requestRedraw;
+
+// A browser can suspend animation frames before the first hidden callback.
+// Use its visibility timeline when available, without registering DOM listeners.
+const visibility = PerformanceObserver.supportedEntryTypes.includes('visibility-state')
+  ? new PerformanceObserver(() => { lastFrame = null; })
+  : null;
+visibility?.observe({ type: 'visibility-state' });
+let frameFinished = 0;
+
 let uiAccum = 0;
 let miniAccum = 0;
 /** Shared animation time, advanced only while the game runs. */
 let animationTime = 0;
 let wasStriking = false;
 function frame(now: number) {
-  const realDt = Math.min(0.1, (now - lastFrame) / 1000);
-  lastFrame = now;
-  // Any open modal (menu, info, report) freezes the clock, events and animations.
-  const dt = running && !ui.paused ? realDt : 0;
+  scheduled = false;
+  const paused = !running || ui.paused;
+  const hidden = document.hidden;
+  if (!shouldDrawFrame(paused, hidden, redraw)) {
+    lastFrame = null;
+    if (hidden) scheduleFrame();
+    return;
+  }
+
+  redraw = false;
+  // A visibility entry may still be queued when the first visible frame arrives.
+  // Elsewhere, detect suspension by idle time, excluding time spent drawing.
+  const resumed = visibility ? visibility.takeRecords().length > 0 : now - frameFinished > 1000;
+  const dt = paused || resumed || lastFrame === null ? 0 : Math.min(0.1, (now - lastFrame) / 1000);
+  lastFrame = paused ? null : now;
   animationTime += dt;
   if (dt > 0) {
     const previousPhase = state.wave.phase;
@@ -154,14 +192,15 @@ function frame(now: number) {
   // after the world, so markers sit on where people are drawn this frame
   if (onMap) renderer.draw(state, dt, animationTime);
   // the minimap, in the overview only, a few times a second (it is small and low-res)
-  miniAccum += realDt;
-  if (!onMap && miniAccum >= 0.1) {
+  miniAccum += dt;
+  if (!onMap && (paused || miniAccum >= 0.1)) {
     miniAccum = 0;
     minimap.draw(state, world?.focusId ?? 'home', ui.offer, animationTime);
   }
-  uiAccum += realDt;
-  if (uiAccum >= 0.2) { uiAccum = 0; ui.update(); }
-  requestAnimationFrame(frame);
+  uiAccum += dt;
+  if (paused || uiAccum >= 0.2) { uiAccum = 0; ui.update(); }
+  if (!visibility) frameFinished = performance.now();
+  if (!paused) scheduleFrame();
 }
 ui.update();
-requestAnimationFrame(frame);
+requestRedraw();

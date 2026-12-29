@@ -249,7 +249,7 @@ export class World3D {
 
     // people: the Blender survivor once loaded, capsules until then
     this.people = new Crowd(MAX_PEOPLE);
-    this.people.load();
+    this.people.load(() => this.requestRedraw?.());
     sc.add(this.people.group, this.noSignal);
     this.padCrates = new THREE.InstancedMesh(new THREE.BoxGeometry(14, 12, 14), new THREE.MeshLambertMaterial({ color: '#ad713d' }), 3);
     this.padCrates.castShadow = true;
@@ -318,12 +318,14 @@ export class World3D {
    * at the top fifth, and the camera moves in to fit the city: low = narrow lens from far away, high = wide lens up close.
    */
   setPerspective(deg: number) {
+    this.requestRedraw?.();
     this.camCfg.pitch = Math.min(30, Math.max(8, deg));
     this.fitCamera();
   }
 
   /** Turn the camera up (+) or down (-) by this many degrees from where it stands; nothing else moves. */
   setLook(deg: number) {
+    this.requestRedraw?.();
     this.camCfg.look = Math.min(20, Math.max(-20, deg));
     this.aimCamera();
   }
@@ -331,6 +333,7 @@ export class World3D {
   /** Point the camera along its framing direction, turned up or down by `look`. */
   /** Move the camera from its framed spot (no re-framing). */
   setCameraMove(m: Partial<World3D['camMove']>) {
+    this.requestRedraw?.();
     Object.assign(this.camMove, m);
     this.camMove.zoom = Math.min(4, Math.max(1, this.camMove.zoom));
     this.moveCamera();
@@ -362,6 +365,7 @@ export class World3D {
 
   /** Camera angle in degrees around the city (0 = straight from the front); re-frames at once. */
   setAngle(deg: number) {
+    this.requestRedraw?.();
     this.camCfg.yaw = Math.min(45, Math.max(-45, deg));
     this.fitCamera();
   }
@@ -391,17 +395,20 @@ export class World3D {
       const r = canvas.getBoundingClientRect();
       canvas.width = Math.max(1, Math.round(r.width * PIP_RES));
       canvas.height = Math.max(1, Math.round(r.height * PIP_RES));
-      if (this.map) this.fitCamera();
+      if (this.map) { this.fitCamera(); this.requestRedraw?.(); }
     }).observe(canvas);
   }
 
   /** True while the preview is on screen (it has no size when hidden, e.g. on phones). */
   private get pipShown() { return !!this.pip && this.pip.canvas.clientWidth > 1; }
 
+  requestRedraw?: () => void;
+
   resize() {
     const r = this.canvas.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) return;
     const dpr = Math.min(window.devicePixelRatio || 1, this.quality === 'high' ? 2 : 1);
+    this.requestRedraw?.();
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(r.width, r.height, false);
     this.resolution.set(r.width * dpr, r.height * dpr);
@@ -690,7 +697,15 @@ export class World3D {
       return;
     }
     const now = performance.now();
-    if (this.pipShown && !this.pip!.busy && now - this.pip!.last >= 1000 / PIP_FPS) { this.pip!.last = now; this.drawPreview(); }
+    const pip = this.pip;
+    if (pip && this.pipShown) {
+      // A paused redraw may be the last frame. Retry after any outstanding pixel read.
+      if (dt === 0) pip.last = 0;
+      if (!pip.busy && (!pip.last || now - pip.last >= 1000 / PIP_FPS)) {
+        pip.last = now;
+        this.drawPreview();
+      }
+    }
     this.drawMap(shake);
   }
 
@@ -749,7 +764,10 @@ export class World3D {
         pip.ctx.putImageData(img, 0, 0);
       })
       .catch(() => { /* lost context or resized mid-read: the next frame tries again */ })
-      .finally(() => (pip.busy = false));
+      .finally(() => {
+        pip.busy = false;
+        if (!pip.last) this.requestRedraw?.();
+      });
   }
 
   /**
@@ -804,6 +822,7 @@ export class World3D {
       e.root.remove(e.model.group);
       e.model = makeModel(type);
       e.root.add(e.model.group);
+      this.requestRedraw?.();
     }
   }
 
@@ -812,6 +831,7 @@ export class World3D {
    * scene (the cargo drone and trucks are made again when next drawn).
    */
   private swapPieces(kind: PieceKind) {
+    this.requestRedraw?.();
     if (kind === 'scaffold') {
       for (const e of this.entries.values()) {
         if (!e.scaffold) continue;
@@ -1245,6 +1265,7 @@ export class World3D {
         if (this.scenery) { this.scene.remove(this.scenery); this.scenery.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); }
         this.scenery = g;
         this.scene.add(g);
+        this.requestRedraw?.();
       })
       .catch((e) => console.warn('Scenery not loaded; the overview shows bare ground.', e));
   }

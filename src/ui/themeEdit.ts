@@ -53,6 +53,7 @@ export function onThemeInput(ui: UI, el: HTMLInputElement, committed: boolean) {
     }
   } else INPUTS[kind]?.(ui, el, rest);
   saveTheme(ui.theme);
+  ui.requestRedraw?.();
 }
 
 export function exportTheme(theme: Theme) {
