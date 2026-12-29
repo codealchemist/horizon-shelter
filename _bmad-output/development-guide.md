@@ -1,6 +1,6 @@
 # Horizon & Shelter: Development Guide
 
-**Date:** 2026-12-27
+**Date:** 2026-12-28
 
 ## Prerequisites
 
@@ -59,8 +59,8 @@ previews, building colours, theme export/import, **Save as game defaults** (writ
 ## Common tasks
 
 ### Change a balance number
-Edit `src/config.ts` (keep the `[GDD]` mark if the value comes from the design doc), update the design doc's tuning
-section, run `npm run check` and compare `npm run balance` before and after.
+Edit `src/config.ts` (keep the `[GDD]` mark if the value comes from the original spec), update the GDD section that
+states it (`docs/gdd/`), run `npm run check` and compare `npm run balance` before and after.
 
 ### Add a building type
 1. Add the id to `BuildingType` and `BUILDING_TYPES`, and a `BuildingDef` in `BUILDINGS` (`src/config.ts`); add
@@ -92,7 +92,7 @@ npm test -- models                                                             #
 ```
 
 ### Add a sim test
-Add checks in a topic file under `sim-tests/` (prefer a new file named after the feature; see #99), using the helpers
+Add checks in a topic file under `sim-tests/` (a new file named after the feature, as `CLAUDE.md` asks), using the helpers
 in `sim-tests/setup.ts`. Tests import the real sim modules, so they must not import UI or 3D code.
 
 ## Code conventions (from `CLAUDE.md`)

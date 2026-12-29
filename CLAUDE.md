@@ -2,7 +2,7 @@
 
 Wave-based survival prototype: Vite + TypeScript, Three.js world (overview + top-down map) with a 2D information canvas over the map, EN/ES text. 3D is required: there is no 2D-only fallback.
 README.md has the commands, the code map (what each file holds) and how the sim tests work. Read it before exploring.
-Design doc: one file per chapter in `docs/design/`, indexed in `horizon-shelter-game-design-prototype-specs-gdd.md`. When a mechanic or a panel changes, update the chapter file for it: one sentence per line, no line over 300 characters.
+Design: the Game Design Document (GDD) in `docs/gdd/`, one file per section, indexed in `docs/gdd/gdd.md`. When a mechanic or a panel changes, update the section file for it: one sentence per line, no line over 300 characters.
 
 ## Workflow
 - **Git:** commit directly on master. The remote is `origin` (GitHub, `codealchemist/horizon-shelter`). Commit only after the user says so, then ask about the next step. Push only when the user asks.

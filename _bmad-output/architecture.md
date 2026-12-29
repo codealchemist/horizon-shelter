@@ -1,7 +1,7 @@
 # Horizon & Shelter: Architecture
 
-**Date:** 2026-12-27
-**Scope:** the whole repository (single part), as it is on `master` after PR #104
+**Date:** 2026-12-28
+**Scope:** the whole repository (single part), as it is on `master` after PR #106 (issue #99, steps 1–8)
 **Scan level:** deep (critical directories read; the largest files read by outline and key functions)
 
 ## 1. Executive Summary
@@ -147,7 +147,7 @@ A fuller catalog, including UI panels and 3D pieces, is in [component-inventory.
 
 ### 7.1 3D world (`src/three/`)
 
-- `World3D` (`world.ts`, about 1,360 lines) is loaded with a dynamic `import()` after the UI starts. It owns the
+- `World3D` (`world.ts`, about 1,410 lines) is loaded with a dynamic `import()` after the UI starts. It owns the
   WebGL renderer, scene, cameras, lights and label layer.
 - **Overview:** a low, wide-angle perspective camera framing the starting land, with sky, clouds, mesas and mountains.
   Camera framing is driven by theme values (perspective, angle, look, zoom and moves), adjustable in the Dev tab.
@@ -174,9 +174,13 @@ areas, the selection and robot markers (damaged, flat, low or charging battery, 
 
 - `UI` holds UI state (view, selection, open modal, tabs, filters) and writes HTML strings into fixed containers from
   `index.html` (`#hud`, `#phasebar`, `#viewbar`, `#forecast`, `#tabs`, `#panel`, `#modal`, …).
-- All clicks are delegated: elements carry `data-act="act:arg"`, and `onClick` dispatches on the action name in one
-  `switch`. Keyboard shortcuts live in `onKey` (Esc, number keys 1–5 for the five starting areas, B for building
-  badges).
+- All clicks are delegated: elements carry `data-act="act:arg"`. `UI.onClick` hands them to `runAction`
+  (`src/ui/actions/index.ts`), which looks the action name up in the per-area tables in `src/ui/actions/` (`build`,
+  `dev`, `graphics`, `map`, `menu`, `robot`). Keyboard shortcuts are rows in `SHORTCUTS` (`src/ui/keys.ts`): Esc,
+  number keys 1–5 for the five starting areas, B for building badges.
+- The header is `src/ui/hud.ts`, the main menu `src/ui/menu.ts`, the modal list `src/ui/modals.ts`, the side panel's
+  tabs `src/ui/sidePanel.ts` with one file per tab in `src/ui/side/` (and one per building type in
+  `src/ui/side/buildings/`).
 - Info panels (`src/ui/panels/*.ts`) are pure functions of an `InfoCtx` and share helpers from `src/ui/helpers.ts`
   (`mxFrame`, `stackBar`, `meter`, `sparkline`, `miniBars`, `chip`, `tabsRow`, `filterRow`, `ruleCards`).
 - `iconize` (`src/icons.ts`) swaps emoji for Tabler SVG icons when HTML is written. Text comes from `src/i18n.ts` (EN
@@ -210,11 +214,11 @@ Details: [deployment-guide.md](./deployment-guide.md).
 - **Sim tests** (`sim-tests/*.test.ts`, run by `sim-tests/run.ts` through `tsx`): build small cities in Node, trigger
   disasters on purpose and check rules. Topics: badges, buildings, collapse, cover, domes, graphics settings, install,
   land, map input, mechanics, models (every shipped GLB and sidecar), navigation, pickup, robots, scenery, signal, soil,
-  sound, trucks, victory. `sim-tests/setup.ts` stubs `localStorage` and `document` and holds the pass/fail counters.
+  sound, structure (the file layout rules in `CLAUDE.md`, and that every button has a handler), trucks, victory. `sim-tests/setup.ts` stubs `localStorage` and `document` and holds the pass/fail counters.
 - **Balance runs** (`sim-tests/balance.ts`): whole bot-played games; collapses per wave; `--trace` for one game wave by
   wave. Used to compare rule versions, not to measure human difficulty.
-- **One command:** `npm run check` (types, tests, build; failures only). On 2026-12-27 it reported 1,006 passed, 0
-  failed.
+- **One command:** `npm run check` (types, tests, build; failures only). On 2026-12-27, before PR #106, it reported
+  1,006 passed, 0 failed; PR #106 added the structure test, and the owner tested PR #106 locally before merging it.
 - **Browser checks:** agents use the `horizon-shelter` preview (port 5178) and the `hs.dev` helpers; Netlify deploy
   previews are for the owner's manual tests.
 - There is no unit-test framework, no browser end-to-end suite and no CI job that runs the tests on PRs (the only
@@ -225,9 +229,13 @@ Details: [deployment-guide.md](./deployment-guide.md).
 - **Headless rule:** new sim code must stay DOM-free, or the sim tests and balance runs break.
 - **Shared files:** issue #99 split the files that caused most merge conflicts between parallel agent PRs (side panel,
   clicks and keys, robots, design doc). `CLAUDE.md` ("Keeping changes apart") has the rules that keep them apart.
-- **Large files:** `src/i18n.ts` (about 1,590 lines), `src/three/world.ts` (about 1,360), `src/sim.ts` (about
-  840).
+  `src/people.ts` and `src/ui/side.ts` still re-export the split files for older branches; removing those re-exports
+  is step 9 of issue #99, still open.
+- **Large files:** `src/i18n.ts` (about 1,590 lines), `src/three/world.ts` (about 1,410), `src/sim.ts` (about
+  920), `src/state.ts` (about 790).
 - **Single-threaded sim:** the sim runs on the main thread with the renderer; fast-forward and bot runs share it.
-- **No networking:** "co-op" is local bots. Real multiplayer would need a different state ownership model.
+- **No networking yet:** "co-op" is local bots. Online co-op with other people is still a goal (owner, 2026-12-28), so
+  new systems should keep all rules in the headless sim and all changes going through the command functions, which
+  is what a later network layer would need. Real multiplayer still needs a decision on who owns the state.
 - **Naming debt:** robots are still `Person`, `people`, `injured` in code; user-facing text must say robots.
 - **3D is required:** there is no 2D-only fallback if WebGL fails.

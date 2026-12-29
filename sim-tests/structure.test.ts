@@ -13,11 +13,15 @@ const tooLong = (paths: string[], max: number, pick = (_line: string) => true) =
 
 const imports = tooLong(files('src', '.ts'), 120, (line) => /^(import|export) .* from '/.test(line));
 ok(`no import is longer than 120 characters: put one name per line (${imports.join(' ') || 'none'})`, !imports.length);
-const chapters = files('docs/design', '.md');
-const prose = tooLong(['horizon-shelter-game-design-prototype-specs-gdd.md', ...chapters], 300);
-ok(`no line of the design doc is longer than 300 characters: one sentence per line (${prose.join(' ') || 'none'})`, !prose.length);
-const index = read('horizon-shelter-game-design-prototype-specs-gdd.md');
-ok(`the design doc's index links all ${chapters.length} chapters`, chapters.length > 0 && chapters.every((path) => index.includes(`(${path})`)));
+const gdd = files('docs/gdd', '.md');
+const prose = tooLong(gdd, 300);
+ok(`no line of the GDD is longer than 300 characters: one sentence per line (${prose.join(' ') || 'none'})`, !prose.length);
+const index = read('docs/gdd/gdd.md');
+const sections = gdd.filter((path) => path !== 'docs/gdd/gdd.md').map((path) => path.slice('docs/gdd/'.length));
+ok(`the GDD's index links all ${sections.length} section files`, sections.length > 0 && sections.every((name) => index.includes(`(${name})`)));
+const linked = [...index.matchAll(/\]\(([\w-]+\.md)\)/g)].map((m) => m[1]);
+const broken = linked.filter((name) => !sections.includes(name));
+ok(`every file the GDD's index links exists (${broken.join(' ') || 'none missing'})`, linked.length > 0 && !broken.length);
 
 const before = (globalThis as any).matchMedia;
 const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });

@@ -1,6 +1,6 @@
 # Horizon & Shelter: Asset Inventory
 
-**Date:** 2026-12-27
+**Date:** 2026-12-28
 
 The game ships very few asset files: 3D models, icons and preview images. Sound and most visual effects are made in
 code. Total shipped asset size is about 3.6 MB, of which the models are about 3.2 MB.

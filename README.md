@@ -1,6 +1,6 @@
 # Horizon & Shelter — prototype
 
-Wave-based urban survival / resource management prototype. Spec: [index](horizon-shelter-game-design-prototype-specs-gdd.md), with one file per chapter in `docs/design/`.
+Wave-based urban survival / resource management prototype. Design: the [Game Design Document](docs/gdd/gdd.md), with one file per section in `docs/gdd/`.
 
 The self-running Drone Landing Area stores up to three crates; idle robots carry deliveries to the Main Shelter before supplies enter stock.
 
