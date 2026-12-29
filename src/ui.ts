@@ -6,7 +6,7 @@ import { ic, iconize } from './icons';
 import { Install } from './install';
 import { regionRect } from './regions';
 import { Area, Renderer } from './render';
-import { AUTOSAVE, importGame, saveSlot } from './save';
+import { importGame } from './save';
 import { sound } from './sound';
 import { GameState, Plot } from './state';
 import { saveTheme, Theme } from './theme';
@@ -206,7 +206,6 @@ export class UI {
     this.installSteps = false;
     this.modalTab = '';
     this.modalFilter = 'all';
-    if (m?.kind === 'menu' && this.gameStarted) saveSlot(AUTOSAVE, this.getState());
     this.renderModal();
   }
 

@@ -1,10 +1,14 @@
-import { BUILDINGS, PEOPLE } from "./config";
+import { BUILDINGS, PEOPLE, PhaseId } from "./config";
 import { isBuilt, applyRegions, createState, GameState, rollToughness, SAVE_VERSION } from './state';
 
 const FORMAT = 'horizon-shelter-save';
 const SLOT_KEY = (slot: string) => `hs.save.${slot}`;
 export const SLOTS = ['1', '2', '3'];
 export const AUTOSAVE = 'auto';
+
+export function autosaveDue(previous: PhaseId, current: PhaseId): boolean {
+  return previous === 'prep' && current === 'alert';
+}
 
 export interface SaveFile { format: string; version: number; savedAt: string; state: GameState }
 export interface SlotInfo { slot: string; savedAt: string; wave: number; pop: number; players: number }
