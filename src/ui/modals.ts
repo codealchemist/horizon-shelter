@@ -25,7 +25,14 @@ const INFO_PANELS: Record<InfoKey, (c: InfoCtx) => string> = {
 export function modalHtml(ui: UI, m: NonNullable<Modal>): string {
   const ctx = (): InfoCtx => ({ s: ui.getState(), tab: ui.modalTab, filter: ui.modalFilter, theme: ui.theme });
   switch (m.kind) {
-    case 'menu': return menuHtml({ gameStarted: ui.gameStarted, flash: ui.flash, install: ui.install.kind, installSteps: ui.installSteps });
+    case 'menu': return menuHtml({
+      bots: ui.menuBots,
+      confirm: ui.menuConfirm,
+      flash: ui.flash,
+      gameStarted: ui.gameStarted,
+      install: ui.install.kind,
+      installSteps: ui.installSteps,
+    });
     case 'info': return INFO_PANELS[m.key](ctx());
     case 'victory': return victoryHtml(ui.getState(), ui.modalTab);
     case 'report': return reportHtml(ctx(), m.id);

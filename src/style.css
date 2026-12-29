@@ -192,7 +192,7 @@ label { font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
 .menu h1 { margin: 8px 0 2px; font-size: 34px; letter-spacing: -0.01em; background: linear-gradient(90deg, #f2c14e, #4ee1c1); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .menu > p { margin: 0 0 16px; }
 .menu h4 { text-align: left; margin-top: 22px; }
-.menu-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 10px 0 12px; }
+.menu-grid { display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-flow: dense; gap: 10px; margin: 10px 0 12px; }
 .menu-grid .big:first-child { grid-column: 1 / -1; }
 .menu-grid .mode:not(:first-child) { font-size: 14px; padding: 12px 8px; }
 .mode { display: flex; flex-direction: column; align-items: center; gap: 4px; background: #202733; border-color: #313a48; transition: transform 0.12s, border-color 0.12s, background 0.12s; }
@@ -203,6 +203,12 @@ label { font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
 .slot { display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left; padding: 10px 12px; background: #1d232c; border: 1px solid #2a313c; border-radius: 12px; }
 .slot.empty { background: transparent; border-style: dashed; }
 .slot .row { margin: 0; }
+.slot.asking { flex-direction: column; align-items: stretch; }
+/* A confirmation takes the full width under its button; the margin keeps it clear of the sticky footer when scrolled to */
+.menu-confirm { grid-column: 1 / -1; flex-basis: 100%; text-align: left; scroll-margin: 12px 0 150px; }
+.slot .menu-confirm { margin: 0; }
+.menu-confirm button { min-height: 44px; }
+@media (orientation: landscape) and (max-height: 540px) { .menu-confirm { scroll-margin-bottom: 90px; } }
 .flash { background: rgba(255, 93, 93, 0.1); border: 1px solid rgba(255, 93, 93, 0.35); border-radius: 10px; padding: 8px 12px; margin: 10px 0; }
 
 /* ── Info modals ────────────────────────────── */

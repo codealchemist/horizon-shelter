@@ -538,6 +538,15 @@ const en = {
   savesTitle: "Saved games",
   delete: "Delete",
   newGame: "New game",
+  "confirm.deleteAsk": "Delete {slot}?",
+  "confirm.deleteLoss": "The save from wave {wave} ({date}) will be deleted. This cannot be undone.",
+  "confirm.importAsk": "Import a saved game?",
+  "confirm.loadAsk": "Load {slot}?",
+  "confirm.newAsk": "Start a new game?",
+  "confirm.overwrite": "Overwrite",
+  "confirm.overwriteAsk": "Overwrite {slot}?",
+  "confirm.overwriteLoss": "The save from wave {wave} ({date}) will be replaced and cannot be recovered.",
+  "confirm.replaceLoss": "The game in progress will close and its progress since your last save will be lost.",
   // Robots: batteries, wear, repairs, cargo drones, the factory
   // Damaged robots: pickup and the repair queue
   "ps.queued": "waiting for a repair station at",
@@ -1323,6 +1332,15 @@ const es: Record<StrKey, string> = {
   savesTitle: "Partidas guardadas",
   delete: "Borrar",
   newGame: "Nueva partida",
+  "confirm.deleteAsk": "¿Borrar {slot}?",
+  "confirm.deleteLoss": "La partida de la oleada {wave} ({date}) se borrará. No se puede deshacer.",
+  "confirm.importAsk": "¿Importar una partida guardada?",
+  "confirm.loadAsk": "¿Cargar {slot}?",
+  "confirm.newAsk": "¿Empezar una partida nueva?",
+  "confirm.overwrite": "Sobrescribir",
+  "confirm.overwriteAsk": "¿Sobrescribir {slot}?",
+  "confirm.overwriteLoss": "La partida de la oleada {wave} ({date}) se reemplazará y no se podrá recuperar.",
+  "confirm.replaceLoss": "La partida en curso se cerrará y se perderá lo que no hayas guardado.",
   // Robots: batteries, wear, repairs, cargo drones, the factory
   // Damaged robots: pickup and the repair queue
   "ps.queued": "esperando un puesto de reparación en",
