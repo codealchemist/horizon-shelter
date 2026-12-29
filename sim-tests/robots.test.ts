@@ -2,8 +2,26 @@ import { ok } from './setup.ts';
 
 const st = await import('../src/state.ts');
 const sim = await import('../src/sim.ts');
-const ppl = await import('../src/people.ts');
-const { buildPanel, crewList, personPanel } = await import('../src/ui/side.ts');
+const {
+  backToWork,
+  canCancelCharge,
+  chargePlugs,
+  chargersAt,
+  orderCharge,
+  orderSpare,
+  rechargeBatteries,
+  setUntilFlat,
+} = await import('../src/batteries.ts');
+const { reservedAt } = await import('../src/cover.ts');
+const { releasePerson, repairCandidates, syncBuildings, trimCrew } = await import('../src/crews.ts');
+const { kill, strikeRobot } = await import('../src/damage.ts');
+const { neededCargo, updateDrones } = await import('../src/drones.ts');
+const { sendForService, serviceWorn } = await import('../src/maintenance.ts');
+const { updatePeople } = await import('../src/people.ts');
+const { pickupHelpers, repairStations, sendPickup } = await import('../src/pickup.ts');
+const { buildPanel } = await import('../src/ui/side/build.ts');
+const { crewList } = await import('../src/ui/side/crew.ts');
+const { personPanel } = await import('../src/ui/side/robot.ts');
 const { t } = await import('../src/i18n.ts');
 const { defaultTheme } = await import('../src/theme.ts');
 const regions = await import('../src/regions.ts');
@@ -25,7 +43,7 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   ok(`work drains the battery (${crew.map((p) => p.battery.toFixed(2))})`, crew.every((p) => p.battery < 0.8 && p.battery > 0.6));
   const spares = main(s).spares;
   for (const p of crew) p.battery = BATTERY.lowAt - 0.01;
-  ppl.syncBuildings(s);
+  syncBuildings(s);
   ok(`a low battery cuts output (${e.output.toFixed(2)} < ${e.present})`, e.present > 0 && e.output < e.present);
   sim.advanceClock(s, 1 * H, true);
   ok(`low robots plug in at the Main Shelter (${crew.map((p) => p.inside)})`, crew.every((p) => p.inside === 'charge' && p.at === main(s).uid));
@@ -44,13 +62,13 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   ok(`no more robots charge than the Main Shelter has plugs (${plugged} ≤ ${BATTERY.plugsMain})`, plugged > 0 && plugged <= BATTERY.plugsMain);
   sim.advanceClock(s, (BATTERY.chargeH * 3) * H, true);
   const w = s.people.find((p) => p.job === e.uid)!;
-  ppl.orderCharge(s, w, true);
+  orderCharge(s, w, true);
   sim.advanceClock(s, (BATTERY.chargeH + 1) * H, true);
   ok(`a robot sent to charge waits at the station once full (${w.battery.toFixed(2)}, parked ${w.parked}, ${w.dest.kind})`, w.battery > 0.9 && w.parked === main(s).uid && w.dest.kind === 'loiter');
-  ppl.backToWork(s, w);
+  backToWork(s, w);
   sim.advanceClock(s, 1 * H, true);
   ok(`back to work sends it back to its job (${w.inside})`, w.inside === 'work' && !w.parked);
-  ppl.setUntilFlat(s, w, true);
+  setUntilFlat(s, w, true);
   w.battery = BATTERY.lowAt - 0.01;
   sim.advanceClock(s, 1 * H, true);
   ok(`told to work until flat, it keeps working below 20% (${w.inside}, ${w.battery.toFixed(2)})`, w.inside === 'work');
@@ -91,12 +109,12 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   const p = s.people[0];
   const { x, y } = st.plotOf(bay);
   p.x = x; p.y = y; p.battery = BATTERY.lowAt - 0.05;
-  ppl.updatePeople(s, 0.01, null);
-  ok("automatic Charging Bay trip can be cancelled", p.dest.uid === bay.uid && ppl.canCancelCharge(p));
-  ppl.orderCharge(s, p, false);
-  ok("cancelling frees the bay plug", p.untilFlat && !ppl.chargersAt(s, bay.uid));
+  updatePeople(s, 0.01, null);
+  ok("automatic Charging Bay trip can be cancelled", p.dest.uid === bay.uid && canCancelCharge(p));
+  orderCharge(s, p, false);
+  ok("cancelling frees the bay plug", p.untilFlat && !chargersAt(s, bay.uid));
   ok(`a bay has 4 places (${st.places(s, bay)})`, st.places(s, bay) === 4);
-  ok(`a bay has ${BATTERY.plugsPerBay} charging plugs (${ppl.chargePlugs(bay)})`, ppl.chargePlugs(bay) === BATTERY.plugsPerBay);
+  ok(`a bay has ${BATTERY.plugsPerBay} charging plugs (${chargePlugs(bay)})`, chargePlugs(bay) === BATTERY.plugsPerBay);
 }
 // 3b. A Charging Bay charges robots faster than the Main Shelter; robots still pick the nearest plug, and spares recharge at one speed
 {
@@ -106,17 +124,17 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   const [a, b, c, d] = s.people;
   for (const [p, at] of [[a, main(s)], [b, bay]] as const) { p.inside = 'charge'; p.at = at.uid; p.battery = 0; }
   for (const x of [main(s), bay]) { x.spares = 0; x.charging = [BATTERY.rechargeH]; }
-  ppl.rechargeBatteries(s, 2.49 * H, 1);
+  rechargeBatteries(s, 2.49 * H, 1);
   ok(`nearly full at the bay after 2.49 h (${b.battery.toFixed(3)})`, b.battery > 0.99 && b.battery < 1);
   a.battery = b.battery = 0;
   ok('the robot panel says full in 3.0 h at the shelter, 2.5 h at the bay', personPanel(s, a).includes('full in 3.0 h') && personPanel(s, b).includes('full in 2.5 h'));
-  ppl.rechargeBatteries(s, 2.501 * H, 1);
+  rechargeBatteries(s, 2.501 * H, 1);
   ok(`full at the bay after 2.5 h, not yet at the shelter (${b.battery}, ${a.battery.toFixed(2)})`, b.battery === 1 && Math.abs(a.battery - 2.5 / 3) < 0.01);
-  ppl.rechargeBatteries(s, 0.5 * H, 1);
+  rechargeBatteries(s, 0.5 * H, 1);
   ok(`full at the shelter after 3 h (${a.battery})`, a.battery === 1);
-  ppl.rechargeBatteries(s, 0.5 * H, 1); // 5.99 h so far
+  rechargeBatteries(s, 0.5 * H, 1); // 5.99 h so far
   ok('spares are not ready before 6 h, at the bay or the shelter', main(s).spares === 0 && bay.spares === 0);
-  ppl.rechargeBatteries(s, 0.02 * H, 1);
+  rechargeBatteries(s, 0.02 * H, 1);
   ok('...and both are ready after 6 h', main(s).spares === 1 && bay.spares === 1);
   for (const [p, x] of [[c, main(s)], [d, bay]] as const) {
     const pl = st.plotOf(x);
@@ -142,7 +160,7 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   sim.advanceClock(s, 20, true);
   const p = s.people.find((q) => !q.job)!;
   p.wear = 200; p.injured = true;
-  ppl.sendPickup(s, p, ppl.pickupHelpers(s, p).closest);
+  sendPickup(s, p, pickupHelpers(s, p).closest);
   sim.advanceClock(s, 30, true);
   ok(`the damaged robot is carried into the Repair Facility (${p.inside}), which needs no staff (${shop.present})`, p.inside === 'repair' && shop.present === 0);
   sim.advanceClock(s, 90, true);
@@ -153,17 +171,17 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   const s = fresh();
   const pad = sim.build(s, 'drone_pad', 'lowlands', 0)!;
   pad.progress = 1;
-  ppl.trimCrew(s, pad); ppl.syncBuildings(s);
+  trimCrew(s, pad); syncBuildings(s);
   ok(`the drone pad is unique`, !sim.canBuild(s, 'drone_pad'));
   s.resources.materials = 10;
-  ok(`low on materials → materials (${ppl.neededCargo(s)})`, ppl.neededCargo(s) === 'materials');
+  ok(`low on materials → materials (${neededCargo(s)})`, neededCargo(s) === 'materials');
   s.resources.materials = st.materialCap(s);
   main(s).spares = 0; main(s).charging = [5, 5]; s.people[0].battery = 0;
-  ok(`no charged spare and a flat robot → batteries (${ppl.neededCargo(s)})`, ppl.neededCargo(s) === 'batteries');
+  ok(`no charged spare and a flat robot → batteries (${neededCargo(s)})`, neededCargo(s) === 'batteries');
   main(s).charging = []; main(s).spares = 3; s.people[0].battery = 1;
   const ex = sim.build(s, 'extractor', 'center', 0)!; ex.progress = 1; ex.hp = ex.maxHp * 0.3;
   s.resources.materials = st.materialCap(s);
-  ok(`damaged buildings → repairs (${ppl.neededCargo(s)})`, ppl.neededCargo(s) === 'repairs');
+  ok(`damaged buildings → repairs (${neededCargo(s)})`, neededCargo(s) === 'repairs');
   ex.hp = ex.maxHp;
   s.resources.materials = 10;
   sim.advanceClock(s, (DRONES.firstH[1] + DRONES.intervalH[1] + 1) * H, true);
@@ -179,14 +197,14 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   sim.triggerManual(s, ['flood']);
   ok('even an unaffected pad waits', !s.drones.unloading && !st.dronePose(s));
   s.manualImpact = null;
-  ppl.updateDrones(s, true);
+  updateDrones(s, true);
   s.time += DRONES.approachSec / 2;
   ok('held drone flies in after clearance', st.dronePose(s)!.alt > 0);
   s.time += DRONES.approachSec / 2;
-  ppl.updateDrones(s, true);
+  updateDrones(s, true);
   s.time += DRONES.unloadSec - 1;
   sim.triggerManual(s, ['flood']);
-  ppl.updateDrones(s, false);
+  updateDrones(s, false);
   ok('interruption loses exactly one crate', !pad.cargo.length && !s.drones.deliveries &&
     s.log.filter(e => e.msg === t('cargo.lost')).length === 1);
   for (let i = 1; i < DRONES.approachSec; i++) {
@@ -202,9 +220,9 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   const pad = sim.build(s, 'drone_pad', 'center', 0)!;
   pad.progress = 1;
   s.drones.nextAt = s.time;
-  ppl.updateDrones(s, true);
+  updateDrones(s, true);
   s.time += DRONES.unloadSec;
-  ppl.updateDrones(s, true);
+  updateDrones(s, true);
   s.time++;
   const before = st.dronePose(s)!;
   sim.triggerManual(s, ['flood']);
@@ -220,30 +238,30 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   const s = fresh();
   const pad = sim.build(s, 'drone_pad', 'center', 0)!;
   pad.progress = 1;
-  ppl.trimCrew(s, pad); ppl.syncBuildings(s);
+  trimCrew(s, pad); syncBuildings(s);
   s.resources.materials = 10;
   s.drones.nextAt = s.time;
-  ppl.updateDrones(s, true);
+  updateDrones(s, true);
   s.time += DRONES.unloadSec - 1;
-  ppl.updateDrones(s, true);
+  updateDrones(s, true);
   ok('no crate before unload finishes', !pad.cargo.length && !s.drones.deliveries && st.dronePose(s)?.alt === 0);
   s.time++;
-  ppl.updateDrones(s, true);
+  updateDrones(s, true);
   ok(`an unstaffed pad receives a crate without changing stock (${pad.present} present, ${pad.cargo})`, pad.present === 0 && pad.cargo.length === 1 && s.resources.materials === 10);
   pad.cargo = ['materials', 'batteries', 'repairs'];
   s.drones.nextAt = null;
-  ppl.updateDrones(s, true);
+  updateDrones(s, true);
   ok(`a full pad does not start a new landing schedule (${s.drones.nextAt})`, s.drones.nextAt === null);
   s.drones.nextAt = s.time;
   const n = s.drones.deliveries;
-  ppl.updateDrones(s, true);
+  updateDrones(s, true);
   ok(`a full pad stops drone landings (${pad.cargo.length} crates)`, s.drones.deliveries === n && pad.cargo.length === DRONES.maxCrates);
   pad.cargo.shift();
-  ppl.updateDrones(s, true);
+  updateDrones(s, true);
   s.time += DRONES.approachSec;
-  ppl.updateDrones(s, true);
+  updateDrones(s, true);
   s.time += DRONES.unloadSec;
-  ppl.updateDrones(s, true);
+  updateDrones(s, true);
   ok(`delivery schedule resumes when a crate is cleared (${pad.cargo.length} crates)`, s.drones.deliveries === n + 1 && pad.cargo.length === DRONES.maxCrates);
 }
 
@@ -252,14 +270,14 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   const s = fresh();
   const pad = sim.build(s, 'drone_pad', 'center', 0)!;
   pad.progress = 1;
-  ppl.trimCrew(s, pad); ppl.syncBuildings(s);
+  trimCrew(s, pad); syncBuildings(s);
   const shelter = main(s);
   s.resources.materials = 10;
   pad.cargo = ['materials'];
   // Free the shelter crew so it acts as an available carrier.
   const carrier = s.people.find((p: any) => p.job === shelter.uid)!;
   carrier.job = null; carrier.at = null; carrier.inside = null; carrier.battery = 1;
-  for (let i = 0; i < 2000 && (pad.cargo.length || s.people.some((p: any) => p.cargo)); i++) ppl.updatePeople(s, 0.5, null);
+  for (let i = 0; i < 2000 && (pad.cargo.length || s.people.some((p: any) => p.cargo)); i++) updatePeople(s, 0.5, null);
   ok(`cargo enters stock only after a robot reaches the shelter (${pad.cargo.length} waiting, ${s.people.filter((p: any) => p.cargo).length} carrying, ${s.resources.materials})`, pad.cargo.length === 0 && s.people.every((p: any) => p.cargo === null) && s.resources.materials > 10);
   ok(`the log records the shelter delivery`, s.log.some((e: any) => e.msg.includes('cargo.reachedShelter') || e.msg.includes('delivered a cargo crate')));
 }
@@ -269,7 +287,7 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   const s = fresh();
   const pad = sim.build(s, 'drone_pad', 'center', 0)!;
   pad.progress = 1;
-  ppl.trimCrew(s, pad); ppl.syncBuildings(s);
+  trimCrew(s, pad); syncBuildings(s);
   pad.cargo = ['materials', 'repairs'];
   pad.hp = 0;
   s.manualImpact = { events: ['earthquake'], remaining: 2.5, total: 2.5 };
@@ -333,7 +351,7 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
     rows.includes(`data-act="person:${a.id}"`) && rows.includes(`data-act="pcancel:${a.id}"`) &&
     rows.includes(`data-act="person:${visitor.id}"`) && !rows.includes(`data-act="pcancel:${visitor.id}"`) &&
     !/<button\b[^>]*>(?:(?!<\/button>)[\s\S])*<button\b/.test(rows));
-  ppl.releasePerson(s, a);
+  releasePerson(s, a);
   ok(`one leaves (${a.job}), the other stays (${b.job === ex.uid}), crew count ${ex.workers}`, a.job === null && b.job === ex.uid && ex.workers === 1);
   ok(`released robot no longer has a release button`, !crewList(s, ex).includes(`data-act="pcancel:${a.id}"`));
 }
@@ -341,21 +359,21 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
 {
   const s = fresh();
   const p = s.people[0];
-  ok(`no maintenance without a Repair Facility`, !ppl.sendForService(s, p, true) && !p.service);
+  ok(`no maintenance without a Repair Facility`, !sendForService(s, p, true) && !p.service);
   const shop = sim.build(s, 'repair_shop', 'center', 0)!;
   const ex = sim.build(s, 'extractor', 'center', 2)!;
   sim.advanceClock(s, 30, true);
   const w = s.people.find((q) => q.job === ex.uid)!;
   w.wear = WEAR.safeH + 20;
-  ok(`the order is accepted`, ppl.sendForService(s, w, true));
+  ok(`the order is accepted`, sendForService(s, w, true));
   let entered = false;
   for (let k = 0; k < 60 && !entered; k++) { sim.advanceClock(s, 0.5, true); entered = w.inside === 'repair'; }
   ok(`it goes into the Repair Facility, keeping its job (staffed ${shop.present})`, entered && w.job === ex.uid);
   sim.advanceClock(s, 60, true);
   ok(`wear reset, order done, back at work (${w.wear}, ${w.service}, ${w.inside})`, w.wear < 3 && !w.service && w.inside === "work");
   for (const q of s.people) q.wear = WEAR.safeH + 5;
-  const sent = ppl.serviceWorn(s);
-  ok(`"send worn robots" fills the free stations only (${sent} ≤ ${ppl.repairStations(shop)})`, sent > 0 && sent <= ppl.repairStations(shop));
+  const sent = serviceWorn(s);
+  ok(`"send worn robots" fills the free stations only (${sent} ≤ ${repairStations(shop)})`, sent > 0 && sent <= repairStations(shop));
 }
 // 9. Damaged robots come first: a robot damaged while every station is held for maintenance bumps one of them
 {
@@ -363,15 +381,15 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   const shop = sim.build(s, 'repair_shop', 'center', 0)!;
   sim.advanceClock(s, 30, true);
   for (const q of s.people) q.wear = WEAR.safeH + 5;
-  ppl.serviceWorn(s);
+  serviceWorn(s);
   sim.advanceClock(s, 0.5, true);
   const victim = s.people.find((q) => !q.service)!;
   victim.injured = true; victim.injuredFor = 0;
   victim.dest = { kind: 'queue', uid: shop.uid }; // a helper set it down there
   sim.advanceClock(s, 0.1, true); // a robot in maintenance gives its station up
-  const held = ppl.reservedAt(s, shop.uid, 'repair');
-  ok(`the damaged robot gets a station (${victim.dest.kind}), stations still ${held} ≤ ${ppl.repairStations(shop)}`,
-    victim.dest.kind === 'repair' && held <= ppl.repairStations(shop));
+  const held = reservedAt(s, shop.uid, 'repair');
+  ok(`the damaged robot gets a station (${victim.dest.kind}), stations still ${held} ≤ ${repairStations(shop)}`,
+    victim.dest.kind === 'repair' && held <= repairStations(shop));
   ok(`a robot in maintenance is never sent on a rescue`, s.people.every((q) => !(q.service && q.rescue !== null)));
 }
 // 10. Damage builds up pulse by pulse in a strike, breaks a robot at 100%, and goes down evenly in the Repair Facility
@@ -405,14 +423,14 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   const s = fresh();
   const p = s.people[0];
   p.toughness = 1;
-  ppl.strikeRobot(s, p, 0.3, 'open', 0, null);
+  strikeRobot(s, p, 0.3, 'open', 0, null);
   const part = p.damage;
   ok(`below 100% it can still work (${part.toFixed(2)})`, part > 0.3 && part < 0.4 && !p.injured && st.canWork(p));
   const html = personPanel(s, p);
   ok('the bar is red and shows the percentage', html.includes('>36%</b>') && html.includes('width:36%;background:var(--bad)') && !html.includes(t('ps.injured')));
   p.damage = 0.999;
   ok('it never reads 100% while the robot can work', personPanel(s, p).includes('>99%</b>'));
-  ppl.strikeRobot(s, p, 0.3, 'open', 0, null);
+  strikeRobot(s, p, 0.3, 'open', 0, null);
   ok('at 100% it is damaged and cannot work', p.damage === 1 && p.injured && !st.canWork(p) && personPanel(s, p).includes('>100%</b>') && personPanel(s, p).includes(t('ps.injured')));
 
   const shop = sim.build(s, 'repair_shop', 'center', 0)!;
@@ -421,9 +439,9 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
     const at = st.plotOf(shop);
     p.x = at.x; p.y = at.y;
     if (p.injured) p.dest = { kind: 'queue', uid: shop.uid };
-    for (let i = 0; i < 100 && p.inside !== 'repair'; i++) ppl.updatePeople(s, 0.1, null);
+    for (let i = 0; i < 100 && p.inside !== 'repair'; i++) updatePeople(s, 0.1, null);
     const d: number[] = [p.damage];
-    for (let i = 0; i < sec * 2 + 4 && p.damage > 0; i++) { ppl.updatePeople(s, 0.5, null); d.push(p.damage); }
+    for (let i = 0; i < sec * 2 + 4 && p.damage > 0; i++) { updatePeople(s, 0.5, null); d.push(p.damage); }
     return d;
   };
   const fixed = repair(REPAIR.fixSec);
@@ -432,7 +450,7 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
     fixed.length > 40 && fixed.every((d, i) => i === 0 || d < fixed[i - 1]) && Math.abs(mid - 0.5) < 0.05 && !p.injured && p.damage === 0);
 
   p.damage = 0.6; p.wear = 10;
-  ppl.sendForService(s, p, true);
+  sendForService(s, p, true);
   const served = repair(REPAIR.serviceSec);
   ok(`maintenance repairs partial damage too (${served.length} steps)`, served.length > 30 && served.every((d, i) => i === 0 || d < served[i - 1]) && p.damage === 0 && p.wear < 1 && !p.service);
 
@@ -450,7 +468,7 @@ const main = (s: any) => s.buildings.find((b: any) => b.type === 'main_shelter')
   let broke = 0;
   for (let i = 0; i < N; i++) {
     p.damage = 0; p.toughness = st.rollToughness(); p.injured = false;
-    for (let k = 0; k < pulses && !p.injured; k++) ppl.strikeRobot(s, p, risk, 'open', 0, null);
+    for (let k = 0; k < pulses && !p.injured; k++) strikeRobot(s, p, risk, 'open', 0, null);
     if (p.injured) broke++;
   }
   const want = 1 - (1 - risk) ** pulses;
@@ -471,20 +489,20 @@ for (const ordered of [false, true]) {
   };
   for (const worker of crew) {
     worker.battery = ordered ? 0.6 : BATTERY.lowAt - 0.02;
-    if (ordered) ppl.orderCharge(s, worker, true);
+    if (ordered) orderCharge(s, worker, true);
   }
-  ppl.updatePeople(s, 0.01, null);
+  updatePeople(s, 0.01, null);
   ok('cancel replaces charging controls on the way', !p.inside && cancelShown());
   ok('charging crew has no redundant orders', !/data-act="b(charge|flat):/.test(crewList(s, e)));
-  ppl.orderCharge(s, p, false);
-  ppl.updatePeople(s, 0.01, null);
+  orderCharge(s, p, false);
+  updatePeople(s, 0.01, null);
   ok('cancel turns the robot around and restores work controls', p.dest.kind === 'job' && p.untilFlat === !ordered && personPanel(s, p).includes('data-act="pflat:'));
-  if (ordered) ppl.orderCharge(s, p, true);
-  else ppl.setUntilFlat(s, p, false);
+  if (ordered) orderCharge(s, p, true);
+  else setUntilFlat(s, p, false);
   sim.advanceClock(s, H, true);
   ok('cancel available while plugged in', p.inside === 'charge' && cancelShown());
-  ppl.orderCharge(s, p, false);
-  ok('cancel releases the plug immediately', !p.inside && !ppl.canCancelCharge(p) && !p.untilFlat);
+  orderCharge(s, p, false);
+  ok('cancel releases the plug immediately', !p.inside && !canCancelCharge(p) && !p.untilFlat);
   sim.advanceClock(s, H, true);
   ok('returns to work after unplugging', p.inside === 'work');
 }
@@ -497,8 +515,8 @@ for (const ordered of [false, true]) {
   const p = s.people[0];
   const pl = st.plotOf(bay);
   p.x = pl.x; p.y = pl.y; p.battery = 0.5;
-  ppl.orderSpare(s, p);
-  for (let i = 0; i < 300 && p.swapOrder; i++) ppl.updatePeople(s, 0.1, null);
+  orderSpare(s, p);
+  for (let i = 0; i < 300 && p.swapOrder; i++) updatePeople(s, 0.1, null);
   ok('self swap at nearest bay', p.battery > 0.99 && bay.spares === 0 && bay.charging.length === 1);
   ok('half-full spare needs about half the recharge time', Math.abs(bay.charging[0] - BATTERY.rechargeH / 2) < 0.1);
 }
@@ -510,10 +528,10 @@ for (const ordered of [false, true]) {
   const html = personPanel(s, p);
   ok('damaged robot sees unavailable spare reason', html.includes(t('ps.noSpare')) && html.includes('data-act="pspare:' + p.id + '" disabled'));
   main(s).spares = 1;
-  ppl.orderSpare(s, p);
-  for (let i = 0; i < 600 && p.swapOrder; i++) ppl.updatePeople(s, 0.1, null);
+  orderSpare(s, p);
+  for (let i = 0; i < 600 && p.swapOrder; i++) updatePeople(s, 0.1, null);
   ok('helper carries the old battery before recharge', p.battery === 1 && s.people.some(q => q.returning?.charge === 0.5) && !main(s).charging.length);
-  for (let i = 0; i < 600 && !main(s).charging.length; i++) ppl.updatePeople(s, 0.1, null);
+  for (let i = 0; i < 600 && !main(s).charging.length; i++) updatePeople(s, 0.1, null);
   ok('returned battery starts proportional recharge', main(s).charging[0] === BATTERY.rechargeH / 2);
 }
 
@@ -521,22 +539,22 @@ for (const ordered of [false, true]) {
   const s = fresh();
   const target = s.people[0];
   target.battery = 0;
-  ppl.orderSpare(s, target);
+  orderSpare(s, target);
   ok('pending swap is visible', personPanel(s, target).includes(t('ps.swapOrdered')));
   const total = () => {
     const stock = st.batteryStock(s);
     return stock.charged + stock.charging + s.people.filter(q => q.carrying || q.returning).length;
   };
   const initial = total();
-  for (let i = 0; i < 600 && !s.people.some(q => q.returning); i++) ppl.updatePeople(s, 0.1, null);
+  for (let i = 0; i < 600 && !s.people.some(q => q.returning); i++) updatePeople(s, 0.1, null);
   const helper = s.people.find(q => q.returning)!;
   const { pStatus } = await import('../src/ui/helpers.ts');
   ok('return trip still counts as rescuing', pStatus(helper) === 'rescuing' && total() === initial);
-  ok('returning helpers cannot join a repair crew', !ppl.repairCandidates(s, main(s)).includes(helper));
+  ok('returning helpers cannot join a repair crew', !repairCandidates(s, main(s)).includes(helper));
   s.shelter.minSurvivors = s.people.length;
-  ppl.kill(s, helper, null);
+  kill(s, helper, null);
   ok('protected survivor keeps the battery', s.people.includes(helper) && !!helper.returning && total() === initial && !main(s).charging.length);
   s.shelter.minSurvivors = 1;
-  ppl.kill(s, helper, null);
+  kill(s, helper, null);
   ok('destroyed helper returns battery to recharge without losing stock', !s.people.includes(helper) && total() === initial && main(s).charging[0] === BATTERY.rechargeH);
 }

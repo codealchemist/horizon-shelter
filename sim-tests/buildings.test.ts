@@ -2,7 +2,15 @@ import { ok } from './setup.ts';
 
 const st = await import('../src/state.ts');
 const sim = await import('../src/sim.ts');
-const ppl = await import('../src/people.ts');
+const {
+  assignJob,
+  repairCandidates,
+  syncBuildings,
+  trimCrew,
+  unassignJob,
+} = await import('../src/crews.ts');
+const { coverageAt } = await import('../src/domes.ts');
+const { updatePeople } = await import('../src/people.ts');
 const fresh = () => { const s = st.createState(1); s.resources.materials = 2000; s.instantBuild = true; return s; };
 const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.setCover(s, true); sim.advanceClock(s, 40, true); sim.triggerManual(s, [e]); sim.advanceClock(s, sec + 1, true); };
 
@@ -16,7 +24,7 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
   ok(`generator powers with 0 workers (${g.workers} workers, +${gen.toFixed(1)})`, g.workers === 0 && gen > 20);
   ok(`defense active with 0 workers (${d.workers})`, d.workers === 0 && st.isActive(d));
   sim.setCover(s, true); sim.advanceClock(s, 30, true);
-  ok(`defense still covers under cover (coverage ${ppl.coverageAt(s, st.plotOf(d).x, st.plotOf(d).y, 1)})`, ppl.coverageAt(s, st.plotOf(d).x, st.plotOf(d).y, 1) > 0);
+  ok(`defense still covers under cover (coverage ${coverageAt(s, st.plotOf(d).x, st.plotOf(d).y, 1)})`, coverageAt(s, st.plotOf(d).x, st.plotOf(d).y, 1) > 0);
 }
 // 2. Main Shelter takes no disaster damage; holds 20
 {
@@ -81,7 +89,7 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
   for (const p of s.people) if (p.job === g.uid) p.job = null;
   sim.advanceClock(s, 30, true);
   ok(`repair without crew makes no progress (auto-assigned ${w}, still defect ${g.defect})`, g.defect && g.hp < g.maxHp);
-  ppl.assignJob(s, g); ppl.assignJob(s, g); sim.advanceClock(s, 60, true);
+  assignJob(s, g); assignJob(s, g); sim.advanceClock(s, 60, true);
   ok(`crew repairs and clears the defect (${g.defect}, hp ${Math.round(g.hp)}, crew left ${g.workers})`, !g.defect && g.hp >= g.maxHp && g.workers === 0);
 }
 // 6. Bunker vault keeps 100 materials from flood loss
@@ -133,7 +141,7 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
   const b = sim.build(s, 'detection', 'north_ridge', 0)!;
   ok('unfinished station gives no warning', sim.warningLevel(s) === 0);
   sim.advanceClock(s, 60, true);
-  ok('station releases builders and runs automatically', b.workers === 0 && !ppl.assignJob(s, b) && sim.warningLevel(s) === 1);
+  ok('station releases builders and runs automatically', b.workers === 0 && !assignJob(s, b) && sim.warningLevel(s) === 1);
 
   const { fromSaveFile, toSaveFile } = await import('../src/save.ts');
   const save = structuredClone(toSaveFile(s));
@@ -167,7 +175,7 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
 {
   const s = fresh();
   s.defects = { periodEnd: 1e9, queue: [] };
-  const { researchPanel } = await import('../src/ui/side.ts');
+  const { researchPanel } = await import('../src/ui/side/research.ts');
   const { t } = await import('../src/i18n.ts');
   const warned = () => researchPanel(s).includes(t('researchNeedsHub'));
   const det = sim.build(s, 'detection', 'north_ridge', 0)!;
@@ -176,7 +184,7 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
   ok('research cannot start without an Engineering Hub', !sim.startResearch(s, 'det_1') && !sim.startResearch(s, 'pwr_1'));
   const hub = sim.build(s, 'engineering', 'center', 0)!;
   sim.advanceClock(s, 60, true);
-  while (ppl.unassignJob(s, hub)) { /* empty the hub */ }
+  while (unassignJob(s, hub)) { /* empty the hub */ }
   sim.advanceClock(s, 20, true);
   s.instantBuild = false; // listed research times
 
@@ -193,7 +201,7 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
     ok(`${id} stalls with robots only in the Detection Station (${det.present} there)`,
       det.present > 0 && hub.present === 0 && s.activeResearch!.progress === 0 && warned());
   }
-  ppl.assignJob(s, hub);
+  assignJob(s, hub);
   for (let i = 0; i < 60 && !hub.present; i++) sim.advanceClock(s, 0.5, true);
   for (const id of ['det_1', 'eng_1', 'pwr_1'] as const) {
     s.activeResearch = null;
@@ -222,7 +230,7 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
 
 // Extra robots across all hubs speed up research, each adding half of the one before.
 {
-  const { researchPanel } = await import('../src/ui/side.ts');
+  const { researchPanel } = await import('../src/ui/side/research.ts');
   const { t } = await import('../src/i18n.ts');
   const { BUILDINGS, RESEARCH } = await import('../src/config.ts');
   const s = fresh();
@@ -258,8 +266,8 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
   BUILDINGS.engineering.energy = need;
 
   // Real robots, through the clock: two in one hub, one in the other.
-  for (const h of hubs) while (ppl.unassignJob(s, h)) { /* empty the hubs */ }
-  ppl.assignJob(s, hubs[0]); ppl.assignJob(s, hubs[0]); ppl.assignJob(s, hubs[1]);
+  for (const h of hubs) while (unassignJob(s, h)) { /* empty the hubs */ }
+  assignJob(s, hubs[0]); assignJob(s, hubs[0]); assignJob(s, hubs[1]);
   for (let i = 0; i < 60 && hubs[0].present + hubs[1].present < 3; i++) sim.advanceClock(s, 0.5, true);
   s.resources.materials = 200;
   sim.startResearch(s, 'eng_1');
@@ -277,10 +285,10 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
     const ex = sim.build(s, 'extractor', 'lowlands', 0)!;
     const hub = sim.build(s, 'engineering', 'center', 0)!;
     sim.advanceClock(s, 60, true);
-    for (const b of [ex, hub]) while (ppl.unassignJob(s, b)) { /* release everyone */ }
+    for (const b of [ex, hub]) while (unassignJob(s, b)) { /* release everyone */ }
     if (!idle) {
       s.people.length = 2;
-      while (ppl.assignJob(s, ex)) { /* all of them mine */ }
+      while (assignJob(s, ex)) { /* all of them mine */ }
     }
     s.resources.materials = 200;
     sim.startResearch(s, 'eng_1');
@@ -303,14 +311,14 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
   other.job = b.uid; last.service = true;
   other.x = pl.x;
   ok('insiders, idle by distance, then busy',
-    ppl.repairCandidates(s, b).map(p => p.id).join() === [worker, guest, near, far, other, last].map(p => p.id).join());
+    repairCandidates(s, b).map(p => p.id).join() === [worker, guest, near, far, other, last].map(p => p.id).join());
   ok('pick a sheltered individual', sim.repair(s, b, 1, guest.id) && b.workers === 1 && !st.sheltered(guest) && !b.repairPresent);
   ok('add an insider without paying again', sim.repair(s, b, 1, worker.id) && b.repairPresent === 1);
-  ppl.updatePeople(s, 2, null);
-  ppl.syncBuildings(s);
+  updatePeople(s, 2, null);
+  syncBuildings(s);
   ok('no repair during shelter exit', !guest.inside && b.repairPresent === 1);
-  ppl.assignJob(s, b); ppl.assignJob(s, b);
-  ok('four maximum', b.workers === 4 && !ppl.assignJob(s, b));
+  assignJob(s, b); assignJob(s, b);
+  ok('four maximum', b.workers === 4 && !assignJob(s, b));
   sim.advanceClock(s, 20, false);
   ok('shelter and job restored', !b.repairing && st.sheltered(guest) && worker.job === b.uid);
 }
@@ -333,9 +341,9 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
   s.people = [builder];
   sim.repair(s, target);
   st.addPerson(s);
-  ppl.assignJob(s, site);
+  assignJob(s, site);
   site.progress = 1;
-  ppl.trimCrew(s, site);
+  trimCrew(s, site);
   sim.advanceClock(s, 40, false);
   ok('completed generator drops borrowed builder', !target.repairing && !builder.job && !site.workers);
 }
@@ -343,7 +351,7 @@ const strike = (s: any, e: any, sec = 20) => { s.wave.durationSec = 1e9; sim.set
   const s = fresh();
   const b = sim.build(s, 'extractor', 'north_ridge', 0)!;
   sim.advanceClock(s, 40, false);
-  ppl.assignJob(s, b);
+  assignJob(s, b);
   sim.advanceClock(s, 20, false);
   b.hp -= 20;
   const output = b.output;

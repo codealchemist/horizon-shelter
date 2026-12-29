@@ -1,7 +1,5 @@
 // Robots, step by step: where each one goes and what happens to it each turn. Every concern has its own file; a new behaviour
 // is a step there and a line in one of the lists below. The code still calls robots people (`Person`, `s.people`).
-//
-// Older imports and open branches keep working through these re-exports: import from the concern's own file instead.
 import {
   dispatchRescues,
   drainBattery,
@@ -34,71 +32,6 @@ import {
   moveLoad,
 } from './pickup';
 import { flat, GameState, Person, Report } from './state';
-
-export {
-  backToWork,
-  canCancelCharge,
-  canSetUntilFlat,
-  chargeHours,
-  chargePlugs,
-  chargersAt,
-  freeSpares,
-  hasSpare,
-  orderCharge,
-  orderSpare,
-  rechargeBatteries,
-  setUntilFlat,
-} from './batteries';
-export { cancelAction, cancelRobotOrder } from './cancel';
-export {
-  canShelterHere,
-  coverException,
-  guestRoom,
-  inCoverArea,
-  insideAt,
-  mustCover,
-  reservedAt,
-  restartPaused,
-  restartWorker,
-  shelterCounts,
-} from './cover';
-export {
-  assignJob,
-  evacuate,
-  finishRepair,
-  joinRepair,
-  releasePerson,
-  repairCandidates,
-  shelterHere,
-  syncBuildings,
-  trimCrew,
-  unassignJob,
-  workerCap,
-  workingCounts,
-} from './crews';
-export { injure, kill, strikeRobot } from './damage';
-export { coverageAt, defenseRadius, domesOver } from './domes';
-export { droneMaterials, neededCargo, nextDroneIn, updateDrones } from './drones';
-export { sendForService, serviceCandidates, serviceWorn } from './maintenance';
-export { hasSignal, orderArrives, signalLeft } from './orders';
-export {
-  bootProgress,
-  carrierOf,
-  freeStations,
-  helperOf,
-  isCarried,
-  joinQueue,
-  leaveQueue,
-  nearestFacility,
-  needPickup,
-  pickupHelpers,
-  repairQueue,
-  repairStations,
-  sendPickup,
-  sendPickups,
-  stranded,
-  truckFor,
-} from './pickup';
 
 /** Reasons to go somewhere, most pressing first: the first one that applies sets the destination. */
 const DEST_STEPS: DestStep[] = [
