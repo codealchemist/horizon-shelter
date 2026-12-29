@@ -1,3 +1,4 @@
+import { canCancelCharge } from '../../batteries';
 import { BATTERY, WEAR } from '../../config';
 import { coverException, shelterCounts } from '../../cover';
 import { nextDroneIn } from '../../drones';
@@ -11,10 +12,13 @@ import {
   operational,
   padOf,
   Person,
+  standing,
 } from '../../state';
 import {
   chip,
+  compactDamageBar,
   crewActivity,
+  damagePercent,
   energyBar,
   filterRow,
   hrs,
@@ -30,6 +34,29 @@ import {
   STATUS_COLOR,
   STATUS_ICON,
 } from '../helpers';
+
+function robotMeters(p: Person) {
+  const damage = damagePercent(p);
+  const hours = `${(p.battery * BATTERY.capacityH).toFixed(1)} ${t('h')}`;
+  const left = t('pop.left').replace('{h}', hours);
+  const label = damage ? t('pop.leftDamage').replace('{left}', left).replace('{damage}', `${damage}%`) : left;
+  return `<span class="pfat robot-meters">
+    <span>🔋 ${energyBar(p)}</span>
+    <span>✚ ${compactDamageBar(damage)}</span>
+    <small role="img" title="${label}" aria-label="${label}">${hours}${damage ? ` · <span class="bad">${damage}%</span>` : ''}</small>
+  </span>`;
+}
+
+function robotOrders(p: Person, shop: boolean) {
+  if (p.injured || flat(p) || p.localShelter) return '';
+  const charge = canCancelCharge(p);
+  const service = !!p.service;
+  const button = (act: string, icon: string, label: string, cancel: boolean, disabled = false) =>
+    `<button class="chip${cancel ? ' toggled' : ''}" data-act="${act}:${p.id}" aria-label="${label}"
+      title="${disabled ? t('ps.serviceNeeds') : label}" ${disabled ? 'disabled' : ''}>${cancel ? '× ' : ''}${icon}</button>`;
+  return button('pcharge', '🔌', t(charge ? 'ps.chargeCancel' : 'ps.charge'), charge)
+    + button('pservice', '🔧', t(service ? 'ps.serviceCancel' : 'ps.service'), service, !shop && !service);
+}
 
 export function populationHtml(c: InfoCtx): string {
   const s = c.s;
@@ -101,6 +128,7 @@ export function populationHtml(c: InfoCtx): string {
       all: t('m.all'), working: t('pop.st.working'), low: t('pop.low'), worn: t('pop.worn'), injured: t('pop.st.injured'), idle: t('pop.st.idle'),
     };
     const test = (filters.find(([id]) => id === f) ?? filters[0])[1];
+    const shop = standing(s, 'repair_shop').length > 0;
     const rows = ppl.filter(test).sort((a, b) => a.battery - b.battery);
     const bName = (uid: string | null) => {
       const b = uid ? s.buildings.find((x) => x.uid === uid) : undefined;
@@ -112,11 +140,13 @@ export function populationHtml(c: InfoCtx): string {
         const st = pStatus(p);
         const activity = st === 'working' || st === 'walking' ? crewActivity(s, p) : undefined;
         const reason = coverException(s, p);
-        return `<div class="prow">
+        return `<div class="prow robot-row">
           <span class="pdot" style="background:${STATUS_COLOR[st]}" title="${t('pop.st.' + st)}">${STATUS_ICON[st]}</span>
           <span class="pname"><span>#${p.id} · ${bName(p.job)}</span><small>${t('pop.st.' + (activity ?? st))}${reason ? ` · <span class="warn">${t(`cover.${reason}`)}</span>` : ''}${p.wear >= WEAR.safeH ? ` · <span class="warn">${t('pop.worn')}</span>` : ''}</small></span>
-          <span class="pfat">${energyBar(p)}<small>${t('pop.left').replace('{h}', `${(p.battery * BATTERY.capacityH).toFixed(1)} ${t('h')}`)}</small></span>
-          <button class="chip" data-act="person:${p.id}" title="${t('ps.select')}">◎</button>
+          ${robotMeters(p)}
+          <span class="robot-actions">${robotOrders(p, shop)}
+            <button class="chip" data-act="person:${p.id}" title="${t('ps.select')}" aria-label="${t('ps.select')}">◎</button>
+          </span>
         </div>`;
       }).join('')}</div>` : `<p class="muted empty-note">${t('pop.none')}</p>`);
   } else {

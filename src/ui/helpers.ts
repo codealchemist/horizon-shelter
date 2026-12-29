@@ -20,11 +20,17 @@ export const domeRule = () => {
   return t('dome.rule').replace('{each}', pct(DEFENSE.reductionPerDefense)).replace('{cap}', pct(DEFENSE.reductionCap))
     .replace('{n}', String(DEFENSE.stackedDomes)).replace('{top}', pct(DEFENSE.stackedReductionCap));
 };
+const compactBar = (label: string, pct: number, cls: string) => {
+  const text = `${label} ${pct}%`;
+  return `<span class="ebar ${cls}" role="img" title="${text}" aria-label="${text}"><i style="width:${pct}%"></i></span>`;
+};
+export const damagePercent = (p: Person) => Math.min(p.injured ? 100 : 99, Math.ceil(p.damage * 100));
+export const compactDamageBar = (pct: number) => compactBar(t('ps.damage'), pct, 'bad');
 /** Small battery bar (green → amber → red). */
 export const energyBar = (p: Person) => {
   const e = p.battery;
   const cls = flat(p) || lowBattery(p) ? 'bad' : e < 0.5 ? 'warn' : 'good';
-  return `<span class="ebar ${cls}" title="${t('energyLvl')} ${Math.round(e * 100)}%"><i style="width:${(e * 100).toFixed(0)}%"></i></span>`;
+  return compactBar(t('energyLvl'), Math.round(e * 100), cls);
 };
 /** Attributes that announce a button's keyboard shortcut, and the key cap that shows it (hidden on touch screens). */
 export const keyAttrs = (key?: string) => (key ? ` aria-keyshortcuts="${key}" title="${t('shortcut').replace('{key}', key)}"` : '');
@@ -48,7 +54,7 @@ export const meter = (label: string, used: number, total: number, color: string,
   meterRow(label, `${used} / ${total}`, total ? Math.min(100, (used / total) * 100) : 0, color, warn);
 /** A robot's damage: a red bar with its percentage. It only reads 100% once the robot can't work. */
 export const damageBar = (p: Person) => {
-  const pct = Math.min(p.injured ? 100 : 99, Math.ceil(p.damage * 100));
+  const pct = damagePercent(p);
   return meterRow(`✚ ${t('ps.damage')}`, `${pct}%`, pct, 'var(--bad)', pct > 0);
 };
 /** Tiny trend line for a header. */
