@@ -54,6 +54,7 @@ export class UI {
   /** The menu's "Bot allies" checkbox: kept here so writing the menu again doesn't tick it back. */
   menuBots = true;
   private pointerBusy = false;
+  private updateDeferred = false;
   private pressedDisabled: HTMLElement | null = null;
   graphicsDirty = true;
   gameStarted = false;
@@ -83,7 +84,7 @@ export class UI {
     document.addEventListener('click', (e) => this.onClick(e));
     // Don't swap DOM under a pressed pointer, or the click is lost.
     document.addEventListener('pointerdown', () => (this.pointerBusy = true));
-    window.addEventListener('pointerup', () => setTimeout(() => (this.pointerBusy = false), 0));
+    window.addEventListener('pointerup', () => setTimeout(() => this.releasePointer(), 0));
     // Browsers send no click from a switched-off button, only the pointer events.
     document.addEventListener('pointerdown', (e) => this.onPointer(e));
     document.addEventListener('pointerup', (e) => this.onPointer(e));
@@ -290,10 +291,19 @@ export class UI {
 
   /** An order given from inside an info panel (cover, regroup) shows its result there at once. */
   refreshInfo() {
-    if (this.modal?.kind === 'info') this.renderModal();
+    if (this.modal?.kind !== 'info') return;
+    this.renderModal();
+    this.requestRedraw?.();
   }
 
   // ── Keys, clicks and inputs ───────────────────────────────────────────────
+
+  private releasePointer() {
+    this.pointerBusy = false;
+    if (!this.updateDeferred) return;
+    this.updateDeferred = false;
+    this.requestRedraw?.();
+  }
 
   private onKey(e: KeyboardEvent) { runShortcut(this, e); }
 
@@ -353,7 +363,11 @@ export class UI {
       s.pendingVictory = false;
       this.openModal({ kind: 'victory' });
     }
-    if (this.pointerBusy) return;
+    if (this.pointerBusy) {
+      // While paused there is no periodic update to retry after the click.
+      this.updateDeferred = this.paused;
+      return;
+    }
     this.set('hud', hudHtml(s));
     this.set('phasebar', phasebarHtml(s));
     this.renderForecast(s);
