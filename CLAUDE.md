@@ -28,7 +28,7 @@ Design: the Game Design Document (GDD) in `docs/gdd/`, one file per section, ind
 
 ## Keeping changes apart
 Several branches are open at once, so unrelated features must not edit the same lines (`npm test -- structure` checks part of this):
-- **Imports:** more than four names, or a line over 120 characters: one name per line, sorted. Import from the file that defines a name, never from the re-exports `src/people.ts` and `src/ui/side.ts` (kept for older branches).
+- **Imports:** more than four names, or a line over 120 characters: one name per line, sorted. Import from the file that defines a name.
 - **Shared lists and tables:** insert in sorted order, never at the end. Lists where order matters (`DEST_STEPS`, `TURN_STEPS`) say so.
 - **A new button** goes in its area's file in `src/ui/actions/`; **a new shortcut** is a row in `src/ui/keys.ts`.
 - **What only one building shows** on its card goes in its own file in `src/ui/side/buildings/`, listed in `index.ts` there.

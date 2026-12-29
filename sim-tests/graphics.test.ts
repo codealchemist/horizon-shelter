@@ -9,7 +9,7 @@ try {
   const compact = { matches: false };
   (globalThis as any).matchMedia = (query: string) => query.includes('860px') ? compact : { matches: false };
   const { UI, readForecastExpanded } = await server.ssrLoadModule('/src/ui.ts');
-  const { graphicsPanel } = await server.ssrLoadModule('/src/ui/side.ts');
+  const { graphicsPanel } = await server.ssrLoadModule('/src/ui/side/graphics.ts');
   const { defaultTheme, mergeTheme } = await server.ssrLoadModule('/src/theme.ts');
 
   const theme = defaultTheme();

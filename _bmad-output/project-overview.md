@@ -110,8 +110,6 @@ A single Vite project. Game code in `src/` (with `src/three/` for 3D and `src/ui
 
 - `npm run check` passed on master on 2026-12-27 (types OK, 1,006 checks passed, 0 failed, build OK); PR #106 was
   tested locally by the owner before it was merged on 2026-12-28.
-- Issue #99 (split the shared files) is done except step 9: removing the re-exports kept in `src/people.ts` and
-  `src/ui/side.ts` for older branches.
 - The victory scene is a placeholder; a rendered video of a robot reaching the summit is still planned (owner,
   2026-12-28).
 - The earlier design doc had drifted from the code in a few places (see below); the GDD in `docs/gdd/` fixes them.

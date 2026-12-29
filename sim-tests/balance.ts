@@ -12,7 +12,7 @@ import './setup.ts';
 const st = await import('../src/state.ts');
 const sim = await import('../src/sim.ts');
 const bots = await import('../src/bots.ts');
-const ppl = await import('../src/people.ts');
+const { coverageAt } = await import('../src/domes.ts');
 const { COOP } = await import('../src/config.ts');
 
 const arg = (name: string, def: string) => {
@@ -49,7 +49,7 @@ for (const p of players) {
       playSecond(s, solo);
       if (trace && s.wave.phase === 'alert' && !pre) {
         const others = s.buildings.filter((b: any) => b.type !== 'main_shelter');
-        const domed = others.filter((b: any) => { const pl = st.plotOf(b); return ppl.coverageAt(s, pl.x, pl.y, 1) > 0; }).length;
+        const domed = others.filter((b: any) => { const pl = st.plotOf(b); return coverageAt(s, pl.x, pl.y, 1) > 0; }).length;
         pre = `pop ${s.people.length} idle ${st.idleWorkers(s)} | ${others.length} buildings, ${domed} domed, ${count(s, 'sewer')} sewers | mat ${r0(s.resources.materials)} | techs [${s.unlockedTechs.join(' ')}] | warning ${sim.warningLevel(s)}`;
       }
       if (s.wave.number !== lastWave) {

@@ -10,11 +10,13 @@ try {
   const load = (path: string) => server.ssrLoadModule(path);
   const { UI } = await load('/src/ui.ts');
   const { sound, waveSounds, SOUNDS, soundLength, channelOf, loadSoundSettings } = await load('/src/sound.ts');
-  const { graphicsPanel } = await load('/src/ui/side.ts');
+  const { graphicsPanel } = await load('/src/ui/side/graphics.ts');
   const { defaultTheme, defaultsDiff, mergeTheme } = await load('/src/theme.ts');
   const st = await load('/src/state.ts');
   const sim = await load('/src/sim.ts');
-  const ppl = await load('/src/people.ts');
+  const { releasePerson, shelterHere } = await load('/src/crews.ts');
+  const { injure } = await load('/src/damage.ts');
+  const { updatePeople } = await load('/src/people.ts');
   const bots = await load('/src/bots.ts');
   const save = await load('/src/save.ts');
   const { WEAR } = await load('/src/config.ts');
@@ -64,7 +66,7 @@ try {
     ['build', 'build', (c) => { c.ui.renderer.selected.slot = 2; return 'build:warehouse'; }],
     ['repair', 'repair', () => 'repair:1', (c) => { c.b.hp /= 2; }],
     ['repair by one robot', 'repair', (c) => `repairRobot:${c.p.id}`, (c) => { c.b.hp /= 2; }],
-    ['add a worker', 'order', () => 'workers:+', (c) => { ppl.releasePerson(c.s, c.p); ppl.updatePeople(c.s, 0.1, null); }],
+    ['add a worker', 'order', () => 'workers:+', (c) => { releasePerson(c.s, c.p); updatePeople(c.s, 0.1, null); }],
     ['remove a worker', 'cancel', () => 'workers:-'],
     ['charge', 'order', (c) => `pcharge:${c.p.id}`],
     ['cancel charging', 'cancel', (c) => `pcharge:${c.p.id}`, (c) => { c.p.chargeOrder = true; }],
@@ -76,7 +78,7 @@ try {
     ['stop working until flat', 'cancel', (c) => `pflat:${c.p.id}`, (c) => { c.p.untilFlat = true; }],
     ['back from charging', 'order', (c) => `pback:${c.p.id}`, (c) => { c.p.parked = c.b.uid; }],
     ['shelter here', 'order', (c) => `pshelter:${c.p.id}`],
-    ['restart after sheltering', 'order', (c) => `prestart:${c.p.id}`, (c) => { ppl.shelterHere(c.s, c.b, [c.p]); }],
+    ['restart after sheltering', 'order', (c) => `prestart:${c.p.id}`, (c) => { shelterHere(c.s, c.b, [c.p]); }],
     ['leave the job', 'cancel', (c) => `prelease:${c.p.id}`],
     ['× on an order', 'cancel', (c) => `pcancel:${c.p.id}`],
     ['crew: charge', 'order', (c) => `bcharge:${c.b.uid}`],
@@ -84,7 +86,7 @@ try {
     ['crew: until flat off', 'cancel', (c) => `bflat:${c.b.uid}`, (c) => { for (const p of c.crew) p.untilFlat = true; }],
     ['crew: back from charging', 'order', (c) => `bback:${c.b.uid}`, (c) => { for (const p of c.crew) p.parked = c.b.uid; }],
     ['crew: shelter here', 'order', (c) => `bshelter:${c.b.uid}`],
-    ['crew: restart', 'order', (c) => `brestart:${c.b.uid}`, (c) => { ppl.shelterHere(c.s, c.b); }],
+    ['crew: restart', 'order', (c) => `brestart:${c.b.uid}`, (c) => { shelterHere(c.s, c.b); }],
   ];
   for (const [what, want, act, prepare] of taken) {
     const c = city();
@@ -109,7 +111,7 @@ try {
   }
   {
     const c = city();
-    ppl.releasePerson(c.s, c.p);
+    releasePerson(c.s, c.p);
     away(c); c.p.injured = true;
     expect('add a worker with no robot free', () => c.click('workers:+'), 'rejected');
     expect('repair a building with no damage', () => c.click('repair:1'), 'rejected');
@@ -124,9 +126,9 @@ try {
   {
     const c = city();
     const hurt = c.s.people.find((p: any) => !p.job);
-    ppl.injure(c.s, hurt, 'open', 0.1, null);
-    const free = c.s.people.find((p: any) => !p.job && !p.injured) ?? (ppl.releasePerson(c.s, c.p), c.p);
-    ppl.updatePeople(c.s, 0.1, null);
+    injure(c.s, hurt, 'open', 0.1, null);
+    const free = c.s.people.find((p: any) => !p.job && !p.injured) ?? (releasePerson(c.s, c.p), c.p);
+    updatePeople(c.s, 0.1, null);
     Object.assign(hurt, { injured: true }); free.injured = false;
     expect('send a robot to a damaged one', () => rolled(0.5, () => c.click(`psend:${hurt.id}`)), 'order');
     expect('send a second one', () => rolled(0.5, () => c.click(`psendidle:${hurt.id}`)), 'rejected');

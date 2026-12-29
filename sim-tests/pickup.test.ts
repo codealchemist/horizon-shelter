@@ -3,9 +3,26 @@ import { ok } from './setup.ts';
 
 const st = await import('../src/state.ts');
 const sim = await import('../src/sim.ts');
-const ppl = await import('../src/people.ts');
+const { orderCharge, orderSpare } = await import('../src/batteries.ts');
+const { cancelRobotOrder } = await import('../src/cancel.ts');
+const { insideAt, reservedAt, shelterCounts } = await import('../src/cover.ts');
+const { finishRepair, repairCandidates, shelterHere } = await import('../src/crews.ts');
+const { injure, kill } = await import('../src/damage.ts');
+const { sendForService } = await import('../src/maintenance.ts');
+const {
+  bootProgress,
+  helperOf,
+  leaveQueue,
+  needPickup,
+  pickupHelpers,
+  repairQueue,
+  sendPickup,
+  sendPickups,
+} = await import('../src/pickup.ts');
 const bots = await import('../src/bots.ts');
-const side = await import('../src/ui/side.ts');
+const { buildPanel } = await import('../src/ui/side/build.ts');
+const { pickupPanel } = await import('../src/ui/side/pickup.ts');
+const { personPanel } = await import('../src/ui/side/robot.ts');
 const { t } = await import('../src/i18n.ts');
 const save = await import('../src/save.ts');
 const { REPAIR } = await import('../src/config.ts');
@@ -29,7 +46,7 @@ function run(s: State, sec: number, each: () => void = () => {}) {
 /** Damage a robot where it stands, or at a spot, without a roll to destroy it at once. */
 function damage(s: State, p: Person, at?: { x: number; y: number }) {
   if (at) { p.x = at.x; p.y = at.y; }
-  for (let i = 0; i < 100 && !p.injured; i++) ppl.injure(s, p, 'building', 0, null);
+  for (let i = 0; i < 100 && !p.injured; i++) injure(s, p, 'building', 0, null);
   p.bleedChecked = true; // tests of the short circuit set it back
 }
 const FAR = { x: 150, y: 500 }; // the west Perimeter
@@ -41,7 +58,7 @@ const FAR = { x: 150, y: 500 }; // the west Perimeter
   const ex = sim.build(s, 'extractor', 'lowlands', 0)!;
   walker.job = ex.uid;
   run(s, 2);
-  ppl.orderCharge(s, charging, true);
+  orderCharge(s, charging, true);
   charging.battery = 0.5;
   run(s, 8);
   const three = [walker, idle, charging];
@@ -53,7 +70,7 @@ const FAR = { x: 150, y: 500 }; // the west Perimeter
   sim.setCover(s, true);
   run(s, 30);
   ok('a take-cover order does not move them either: they stay exposed', three.every((p, i) => p.x === at[i][0] && p.y === at[i][1] && !p.inside));
-  const c = ppl.shelterCounts(s);
+  const c = shelterCounts(s);
   ok(`they are counted as damaged, not as lacking room (${c.damaged}, ${c.noRoom})`, c.damaged === 3 && c.noRoom === 0);
 }
 // 2. The two choices, and the trip: the robot moves only while carried, the helper goes back to its job
@@ -65,19 +82,19 @@ const FAR = { x: 150, y: 500 }; // the west Perimeter
   for (const p of s.people.slice(3)) p.battery = 0.1; // too low to help
   damage(s, victim, FAR);
   near.x = FAR.x + 50; near.y = FAR.y; far.x = FAR.x + 200; far.y = FAR.y;
-  const h = ppl.pickupHelpers(s, victim);
+  const h = pickupHelpers(s, victim);
   ok(`closest #${h.closest?.id}, closest idle #${h.idle?.id}`, h.closest === near && h.idle === far);
-  const list = side.pickupPanel(s, null);
+  const list = pickupPanel(s, null);
   ok('the list shows both orders, with distance and the job left', list.includes(`data-act="psend:${victim.id}"`) && list.includes(`data-act="psendidle:${victim.id}"`)
     && list.includes('50 m') && list.includes('200 m') && list.includes(t('pick.leaves').replace('{b}', t('b.extractor'))) && list.includes(`pfocus:${victim.id}`));
   near.job = null;
-  ok('one button when the closest robot is idle', !side.pickupPanel(s, null).includes('psendidle') && ppl.pickupHelpers(s, victim).idle === near);
+  ok('one button when the closest robot is idle', !pickupPanel(s, null).includes('psendidle') && pickupHelpers(s, victim).idle === near);
   near.job = ex.uid; far.job = ex.uid;
-  ok('the idle button is off when no robot is idle', new RegExp(`psendidle:${victim.id}" disabled`).test(side.pickupPanel(s, null)));
+  ok('the idle button is off when no robot is idle', new RegExp(`psendidle:${victim.id}" disabled`).test(pickupPanel(s, null)));
   far.job = null;
 
-  ok('the closest robot is sent', ppl.sendPickup(s, victim, near) && near.pickup === victim.id);
-  ok('it no longer counts as needing pickup, and nobody else can be sent', !ppl.needPickup(s).includes(victim) && !ppl.sendPickup(s, victim, far));
+  ok('the closest robot is sent', sendPickup(s, victim, near) && near.pickup === victim.id);
+  ok('it no longer counts as needing pickup, and nobody else can be sent', !needPickup(s).includes(victim) && !sendPickup(s, victim, far));
   let alone = true, carried = false, last = { x: victim.x, y: victim.y };
   run(s, 40, () => {
     const moved = victim.x !== last.x || victim.y !== last.y;
@@ -95,8 +112,8 @@ const FAR = { x: 150, y: 500 }; // the west Perimeter
   const { s } = fresh(false);
   const [victim, helper] = s.people;
   damage(s, victim);
-  const list = side.pickupPanel(s, null);
-  ok('sending is refused and disabled, with the reason', !ppl.sendPickup(s, victim, helper) && helper.pickup === null
+  const list = pickupPanel(s, null);
+  ok('sending is refused and disabled, with the reason', !sendPickup(s, victim, helper) && helper.pickup === null
     && list.includes(t('pick.noFacility')) && /psend:\d+" disabled/.test(list));
 }
 // 4. The queue: first come first served, damaged before maintenance, removal, and a facility that stops working
@@ -108,54 +125,54 @@ const FAR = { x: 150, y: 500 }; // the west Perimeter
   const drop = (p: Person) => { damage(s, p, { x: pl.x + 40, y: pl.y + 40 }); p.dest = { kind: 'queue', uid: shop.uid }; p.queuedAt = s.time; run(s, 0.4); };
   [a, b, c, d].forEach(drop);
   damage(s, e, { x: pl.x + 150, y: pl.y });
-  ppl.sendPickup(s, e, worker);
+  sendPickup(s, e, worker);
   run(s, 15);
-  ok(`beyond the stations, robots queue in order (${ppl.repairQueue(s, shop).map((p) => p.id)})`,
-    ppl.insideAt(s, shop.uid, 'repair') === REPAIR.stations && ppl.repairQueue(s, shop)[0] === d && ppl.repairQueue(s, shop)[1] === e && worker.pickup === null);
+  ok(`beyond the stations, robots queue in order (${repairQueue(s, shop).map((p) => p.id)})`,
+    insideAt(s, shop.uid, 'repair') === REPAIR.stations && repairQueue(s, shop)[0] === d && repairQueue(s, shop)[1] === e && worker.pickup === null);
   const theme = { buildings: { repair_shop: { color: '#fff' } } } as any;
-  const card = side.buildPanel(s, { sector: 'center', slot: 0 }, theme);
+  const card = buildPanel(s, { sector: 'center', slot: 0 }, theme);
   ok('the queue keeps the safe row and patch timer', card.includes(t('pick.safe')) && card.includes(t('pick.patch')));
   ok('the facility lists its queue, with a button to take each out', card.includes(t('pick.queue')) && card.includes(`data-act="pqueue:${d.id}"`) && card.includes(`data-act="pqueue:${e.id}"`));
-  worker.wear = 60; ppl.sendForService(s, worker, true);
-  ppl.leaveQueue(d);
+  worker.wear = 60; sendForService(s, worker, true);
+  leaveQueue(d);
   run(s, 0.4);
-  ok('a robot taken out needs pickup again', ppl.needPickup(s).includes(d) && !ppl.repairQueue(s, shop).includes(d));
+  ok('a robot taken out needs pickup again', needPickup(s).includes(d) && !repairQueue(s, shop).includes(d));
   let queueJumped = false;
-  run(s, 30, () => { if (worker.dest.kind === 'repair' && ppl.repairQueue(s, shop).length) queueJumped = true; });
+  run(s, 30, () => { if (worker.dest.kind === 'repair' && repairQueue(s, shop).length) queueJumped = true; });
   ok(`the queued robot gets the next station before maintenance (${e.inside})`, !queueJumped && (e.inside === 'repair' || !e.injured));
 
   for (const p of [a, b, c]) if (!p.injured) { p.job = null; drop(p); }
   shop.defect = true;
   run(s, 0.4);
   const lost = [a, b, c, e].filter((p) => p.injured);
-  ok(`when the facility stops, its robots need pickup again (${lost.length})`, lost.length >= 3 && lost.every((p) => !p.inside && ppl.needPickup(s).includes(p)));
+  ok(`when the facility stops, its robots need pickup again (${lost.length})`, lost.length >= 3 && lost.every((p) => !p.inside && needPickup(s).includes(p)));
 }
 // 5. A facility that stops while a robot is carried there: it is set down, and the helper is free
 {
   const { s, shop } = fresh();
   const [victim, helper] = s.people;
   damage(s, victim, FAR); helper.x = FAR.x + 20; helper.y = FAR.y;
-  ppl.sendPickup(s, victim, helper);
+  sendPickup(s, victim, helper);
   run(s, 6);
   const moved = helper.hauling;
   shop.defect = true;
   run(s, 0.6);
   const at = victim.x;
   run(s, 5);
-  ok('it is set down on the way and needs pickup', moved && helper.pickup === null && victim.x === at && ppl.needPickup(s).includes(victim));
+  ok('it is set down on the way and needs pickup', moved && helper.pickup === null && victim.x === at && needPickup(s).includes(victim));
 }
 // 6. A damaged or destroyed helper sets its robot down
 {
-  for (const lose of [(s: State, h: Person) => damage(s, h), (s: State, h: Person) => ppl.kill(s, h, null)]) {
+  for (const lose of [(s: State, h: Person) => damage(s, h), (s: State, h: Person) => kill(s, h, null)]) {
     const { s } = fresh();
     const [victim, helper] = s.people;
     damage(s, victim, FAR); helper.x = FAR.x + 20; helper.y = FAR.y;
-    ppl.sendPickup(s, victim, helper);
+    sendPickup(s, victim, helper);
     run(s, 6);
     const was = victim.dest.kind;
     lose(s, helper);
     run(s, 0.4);
-    ok(`the carried robot (${was}) needs pickup again`, was === 'carried' && ppl.needPickup(s).includes(victim));
+    ok(`the carried robot (${was}) needs pickup again`, was === 'carried' && needPickup(s).includes(victim));
   }
 }
 // 7. Take cover: the helper shelters with its load, takes two places, then finishes the trip
@@ -163,13 +180,13 @@ const FAR = { x: 150, y: 500 }; // the west Perimeter
   const { s, shop } = fresh();
   const [victim, helper] = s.people;
   damage(s, victim, FAR); helper.x = FAR.x + 20; helper.y = FAR.y;
-  ppl.sendPickup(s, victim, helper);
+  sendPickup(s, victim, helper);
   run(s, 6);
   sim.setCover(s, true);
   run(s, 30);
   const b = s.buildings.find((x) => x.uid === helper.at)!;
   ok(`both take cover (${helper.inside}, ${victim.inside})`, helper.inside === 'shelter' && victim.inside === 'shelter' && victim.at === helper.at);
-  ok(`each takes a place (${st.occupants(s, b)})`, st.occupants(s, b) >= 2 && ppl.reservedAt(s, b.uid, 'shelter') === st.occupants(s, b));
+  ok(`each takes a place (${st.occupants(s, b)})`, st.occupants(s, b) >= 2 && reservedAt(s, b.uid, 'shelter') === st.occupants(s, b));
   sim.setCover(s, false);
   run(s, 25);
   ok(`then the pickup goes on (${victim.dest.kind})`, victim.at === shop.uid || !victim.injured);
@@ -180,7 +197,7 @@ const FAR = { x: 150, y: 500 }; // the west Perimeter
   damage(s, victim, { x: 750, y: 900 }); // Lowlands, hit by a flood; the Center is not
   s.wave.riskKnown = true; s.wave.events = ['flood'];
   sim.setCover(s, true);
-  ppl.sendPickup(s, victim, helper);
+  sendPickup(s, victim, helper);
   run(s, 30);
   ok(`a helper does not walk into a threatened area (${helper.inside})`, helper.inside === 'shelter' && helper.pickup === victim.id && !victim.inside);
   sim.setCover(s, false);
@@ -190,12 +207,12 @@ const FAR = { x: 150, y: 500 }; // the west Perimeter
   const { s } = fresh();
   const p = s.people[0];
   damage(s, p, FAR);
-  const details = () => side.personPanel(s, p);
+  const details = () => personPanel(s, p);
   const safe = details();
   ok('no risk keeps both rows', safe.includes(t('pick.safe')) && safe.includes(t('pick.patch')));
   p.bleedChecked = false;
   const risk = t('pick.short').replace('{c}', String(Math.round(REPAIR.shortChance * 100)));
-  for (const html of [details(), side.pickupPanel(s, null)]) {
+  for (const html of [details(), pickupPanel(s, null)]) {
     ok('risk and patch have separate timers', html.includes(`${risk}<span>02:30</span></span>`) && html.includes(`${t('pick.patch')}<span>06:00</span>`));
   }
   p.injuredFor = REPAIR.fieldFixSec;
@@ -223,7 +240,7 @@ const FAR = { x: 150, y: 500 }; // the west Perimeter
     for (let sec = 1; sec <= 400 && !end; sec++) {
       first.heal = 0; // the station never frees up
       sim.advanceClock(s, 1, false);
-      if (ppl.bootProgress(p) !== null) booted++;
+      if (bootProgress(p) !== null) booted++;
       if (!p.injured || !s.people.includes(p)) end = sec;
     }
     Math.random = random;
@@ -243,9 +260,9 @@ const FAR = { x: 150, y: 500 }; // the west Perimeter
   const [victim, helper] = s.people;
   damage(s, victim, FAR); victim.bleedChecked = false;
   helper.x = FAR.x + 20; helper.y = FAR.y;
-  ppl.sendPickup(s, victim, helper);
+  sendPickup(s, victim, helper);
   for (let i = 0; i < 50 && victim.dest.kind !== 'carried'; i++) run(s, 0.2);
-  ok('carrying pauses only the risk display', side.personPanel(s, victim).includes('<span>⏸ ') && side.pickupPanel(s, null).includes(t('pick.patch')));
+  ok('carrying pauses only the risk display', personPanel(s, victim).includes('<span>⏸ ') && pickupPanel(s, null).includes(t('pick.patch')));
   const before = { short: victim.shortFor, total: victim.injuredFor };
   run(s, 3);
   ok('the short-circuit clock pauses while it is carried, the other runs on', victim.shortFor === before.short && victim.injuredFor > before.total + 2.5);
@@ -259,13 +276,13 @@ const FAR = { x: 150, y: 500 }; // the west Perimeter
   damage(s, victim, FAR);
   near.x = FAR.x + 20; near.y = FAR.y;
   sim.triggerManual(s, ['meteor_shower']);
-  ok('not during a strike there', st.struckSectors(['meteor_shower']).has('perimeter') && !ppl.sendPickups(s));
+  ok('not during a strike there', st.struckSectors(['meteor_shower']).has('perimeter') && !sendPickups(s));
   s.manualImpact = null;
   bots.decide(s, 1, ['people']);
-  ok(`the idle one goes, though further away (#${ppl.helperOf(s, victim)?.id})`, ppl.helperOf(s, victim) === far);
+  ok(`the idle one goes, though further away (#${helperOf(s, victim)?.id})`, helperOf(s, victim) === far);
   far.pickup = null; far.job = ex.uid;
   bots.decide(s, 1, ['people']);
-  ok(`with nobody idle, the closest goes (#${ppl.helperOf(s, victim)?.id})`, ppl.helperOf(s, victim) === near);
+  ok(`with nobody idle, the closest goes (#${helperOf(s, victim)?.id})`, helperOf(s, victim) === near);
 }
 // 10. A robot with a flat battery that is damaged too is carried off, not brought a battery; older saves load
 {
@@ -273,9 +290,9 @@ const FAR = { x: 150, y: 500 }; // the west Perimeter
   const [victim, helper] = s.people;
   damage(s, victim, FAR); victim.battery = 0;
   run(s, 5);
-  ok('nobody brings it a battery', !s.people.some((p) => p.rescue !== null) && ppl.needPickup(s).includes(victim));
+  ok('nobody brings it a battery', !s.people.some((p) => p.rescue !== null) && needPickup(s).includes(victim));
   helper.x = FAR.x + 20; helper.y = FAR.y;
-  ppl.sendPickup(s, victim, helper);
+  sendPickup(s, victim, helper);
   run(s, 25);
   ok(`it reaches the facility (${victim.inside})`, victim.inside === 'repair');
 
@@ -286,14 +303,14 @@ const FAR = { x: 150, y: 500 }; // the west Perimeter
   const back = save.fromSaveFile(old);
   const p = back.people[2];
   sim.advanceClock(back, 1, false);
-  ok(`a damaged robot walking in an older save stops and needs pickup (${p.shortFor.toFixed(0)} s)`, p.x === FAR.x && ppl.needPickup(back).includes(p) && p.shortFor >= 100);
+  ok(`a damaged robot walking in an older save stops and needs pickup (${p.shortFor.toFixed(0)} s)`, p.x === FAR.x && needPickup(back).includes(p) && p.shortFor >= 100);
 }
 // 11. A damaged robot gets a battery only when the player orders one
 {
   const { s } = fresh();
   const [victim] = s.people;
   damage(s, victim, FAR); victim.battery = 0;
-  ppl.orderSpare(s, victim);
+  orderSpare(s, victim);
   let sent = false;
   run(s, 60, () => { if (s.people.some((p) => p.rescue === victim.id)) sent = true; });
   ok(`an ordered battery is brought to it (${victim.battery})`, sent && victim.battery === 1 && victim.injured && !victim.swapOrder);
@@ -306,15 +323,15 @@ const FAR = { x: 150, y: 500 }; // the west Perimeter
   const p = s.people.find((q) => q.job === ex.uid && q.inside === 'work')!;
   s.instantBuild = false;
   ex.hp = ex.maxHp * 0.5;
-  ppl.sendForService(s, p, true);
+  sendForService(s, p, true);
   ok('it joins the building repair', sim.repair(s, ex, 1, p.id) && !!p.repairReturn);
   damage(s, p);
   p.dest = { kind: 'queue', uid: shop.uid }; p.queuedAt = s.time;
   run(s, 0.4);
-  ppl.finishRepair(s, ex);
+  finishRepair(s, ex);
   run(s, 0.4);
   ok(`the finished repair does not move it (${p.inside})`, !p.repairReturn && p.job === ex.uid && p.inside === 'repair' && p.at === shop.uid);
-  ppl.cancelRobotOrder(s, p, 1e9);
+  cancelRobotOrder(s, p, 1e9);
   run(s, 0.4);
   ok(`nor does cancelling its maintenance (${p.inside})`, !p.service && p.inside === 'repair' && p.at === shop.uid);
 }
@@ -326,11 +343,11 @@ const FAR = { x: 150, y: 500 }; // the west Perimeter
   const worker = s.people.find((q) => q.job === ex.uid && q.inside === 'work')!;
   const [victim, helper] = s.people.filter((q) => !q.job);
   damage(s, victim, FAR);
-  ppl.shelterHere(s, ex, [worker]);
-  ok('a robot sheltering at work is not sent', !!worker.localShelter && !ppl.sendPickup(s, victim, worker));
-  ppl.sendPickup(s, victim, helper);
+  shelterHere(s, ex, [worker]);
+  ok('a robot sheltering at work is not sent', !!worker.localShelter && !sendPickup(s, victim, worker));
+  sendPickup(s, victim, helper);
   ex.hp = ex.maxHp * 0.5;
-  ok('a helper is not offered for a building repair', helper.pickup === victim.id && !ppl.repairCandidates(s, ex, true).includes(helper));
+  ok('a helper is not offered for a building repair', helper.pickup === victim.id && !repairCandidates(s, ex, true).includes(helper));
   damage(s, worker);
-  ok('damaged in a workplace shelter without a cover order, it lies outside', !worker.localShelter && !worker.inside && ppl.needPickup(s).includes(worker));
+  ok('damaged in a workplace shelter without a cover order, it lies outside', !worker.localShelter && !worker.inside && needPickup(s).includes(worker));
 }

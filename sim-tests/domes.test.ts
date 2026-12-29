@@ -8,8 +8,8 @@ try {
   const load = (p: string) => server.ssrLoadModule(p);
   const { createState, plotAt } = await load('/src/state.ts');
   const { build, energy, triggerManual, advanceClock } = await load('/src/sim.ts');
-  const { coverageAt, domesOver } = await load('/src/people.ts');
-  const { buildPanel } = await load('/src/ui/side.ts');
+  const { coverageAt, domesOver } = await load('/src/domes.ts');
+  const { buildPanel } = await load('/src/ui/side/build.ts');
   const { stabilityHtml } = await load('/src/ui/panels/stability.ts');
   const { defaultTheme } = await load('/src/theme.ts');
   const { setLang } = await load('/src/i18n.ts');

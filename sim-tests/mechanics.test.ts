@@ -2,16 +2,17 @@ import { ok } from './setup.ts';
 
 const { createState } = await import('../src/state.ts');
 const sim = await import('../src/sim.ts');
-const ppl = await import('../src/people.ts');
+const { assignJob, unassignJob } = await import('../src/crews.ts');
+const { needPickup, pickupHelpers, sendPickup } = await import('../src/pickup.ts');
 const st = await import('../src/state.ts');
 const { pStatus } = await import('../src/ui/helpers.ts');
 
 // 1. Construction needs workers; more crew = faster
 {
   const s = createState(1); s.resources.materials = 500;
-  const a = sim.build(s, 'warehouse', 'center', 0)!; while (a.workers) ppl.unassignJob(s, a);
-  const b = sim.build(s, 'warehouse', 'center', 2)!; while (b.workers > 1) ppl.unassignJob(s, b);
-  const c = sim.build(s, 'warehouse', 'center', 5)!; while (c.workers < 3) ppl.assignJob(s, c);
+  const a = sim.build(s, 'warehouse', 'center', 0)!; while (a.workers) unassignJob(s, a);
+  const b = sim.build(s, 'warehouse', 'center', 2)!; while (b.workers > 1) unassignJob(s, b);
+  const c = sim.build(s, 'warehouse', 'center', 5)!; while (c.workers < 3) assignJob(s, c);
   sim.advanceClock(s, 15, false);
   ok(`no crew → no progress (${a.progress.toFixed(2)})`, a.progress === 0);
   ok(`3 crew faster than 1 (${c.progress.toFixed(2)} > ${b.progress.toFixed(2)})`, c.progress > b.progress);
@@ -40,7 +41,7 @@ const { pStatus } = await import('../src/ui/helpers.ts');
   sim.advanceClock(s, 10, false);
   ok(`damaged robot stays inside while cover is active (${victim.inside})`, victim.inside === 'shelter');
   sim.setCover(s, false); sim.advanceClock(s, 1, false);
-  ok(`after the order ends it waits for pickup (${victim.dest.kind})`, !victim.inside && ppl.needPickup(s).includes(victim));
+  ok(`after the order ends it waits for pickup (${victim.dest.kind})`, !victim.inside && needPickup(s).includes(victim));
 }
 // 4. Damaged robots are carried to the Repair Facility (it runs on its own) and get fixed
 {
@@ -49,7 +50,7 @@ const { pStatus } = await import('../src/ui/helpers.ts');
   sim.advanceClock(s, 20, false); s.instantBuild = false;
   const victim = s.people.find((p) => !p.job)!;
   victim.injured = true;
-  ppl.sendPickup(s, victim, ppl.pickupHelpers(s, victim).closest);
+  sendPickup(s, victim, pickupHelpers(s, victim).closest);
   sim.advanceClock(s, 20, false);
   ok(`damaged robot is carried into the repair facility (${victim.inside})`, victim.inside === 'repair');
   ok(`repair facility needs no staff (${cl.present})`, cl.present === 0);
@@ -61,7 +62,7 @@ const { pStatus } = await import('../src/ui/helpers.ts');
   const s = createState(1); s.resources.materials = 500; s.instantBuild = true;
   const e = sim.build(s, 'extractor', 'lowlands', 0)!;
   sim.advanceClock(s, 30, false);
-  while (e.workers) ppl.unassignJob(s, e);
+  while (e.workers) unassignJob(s, e);
   s.buildings[0].workers = 0; for (const p of s.people) if (p.job === 'b_shelter') p.job = null;
   sim.advanceClock(s, 10, false);
   ok(`unstaffed income 0 (${s.incomePerSec})`, s.incomePerSec === 0);

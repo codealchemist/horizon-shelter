@@ -3,10 +3,14 @@ import { ok } from './setup.ts';
 
 const st = await import('../src/state.ts');
 const sim = await import('../src/sim.ts');
-const ppl = await import('../src/people.ts');
+const { insideAt } = await import('../src/cover.ts');
+const { injure } = await import('../src/damage.ts');
+const { needPickup, repairQueue, sendPickup } = await import('../src/pickup.ts');
 const trucks = await import('../src/trucks.ts');
 const bots = await import('../src/bots.ts');
-const side = await import('../src/ui/side.ts');
+const { buildPanel } = await import('../src/ui/side/build.ts');
+const { pickupPanel } = await import('../src/ui/side/pickup.ts');
+const { personStatus } = await import('../src/ui/side/robot.ts');
 const save = await import('../src/save.ts');
 const regions = await import('../src/regions.ts');
 const { t } = await import('../src/i18n.ts');
@@ -33,10 +37,10 @@ function run(s: State, sec: number, each: () => void = () => {}) {
 }
 function damage(s: State, p: Person, at: { x: number; y: number }) {
   p.x = at.x; p.y = at.y;
-  for (let i = 0; i < 100 && !p.injured; i++) ppl.injure(s, p, 'building', 0, null);
+  for (let i = 0; i < 100 && !p.injured; i++) injure(s, p, 'building', 0, null);
   p.bleedChecked = true;
 }
-const panel = (s: State) => side.buildPanel(s, { sector: 'center', slot: 2 }, theme);
+const panel = (s: State) => buildPanel(s, { sector: 'center', slot: 2 }, theme);
 const WEST = { x: 150, y: 500 };  // Perimeter
 const SOUTH = { x: 750, y: 900 }; // Lowlands
 
@@ -51,7 +55,7 @@ const SOUTH = { x: 750, y: 900 }; // Lowlands
   s.regions.push(region); st.applyRegions(s);
   s.resources.materials = 2000;
   ok('a second one in the starting land is refused, and the Build tab says why', !sim.build(s, 'truck_depot', home.sector, home.slotIndex)
-    && side.buildPanel(s, { sector: home.sector, slot: home.slotIndex }, theme).includes(t('zone.full').replace('{b}', t('b.truck_depot'))));
+    && buildPanel(s, { sector: home.sector, slot: home.slotIndex }, theme).includes(t('zone.full').replace('{b}', t('b.truck_depot'))));
   const there = st.PLOTS.find((p) => p.region === region.id && !p.tags.includes('acid'))!;
   ok('a claimed region can have its own', !!sim.build(s, 'truck_depot', there.sector, there.slotIndex));
 }
@@ -82,14 +86,14 @@ const SOUTH = { x: 750, y: 900 }; // Lowlands
   const [victim] = s.people, tr = s.trucks[0];
   damage(s, victim, WEST);
   run(s, 0.4);
-  ok('the free truck answers at once, and the robot no longer needs a helper', tr.pickup === victim.id && !ppl.needPickup(s).includes(victim)
-    && !ppl.sendPickup(s, victim, s.people[1]));
-  ok('the panels show it', panel(s).includes(t('truck.pickup').replace('{n}', String(victim.id))) && side.personStatus(s, victim).includes(t('ps.truckComing'))
-    && side.pickupPanel(s, null).includes(t('ps.truckComing')));
+  ok('the free truck answers at once, and the robot no longer needs a helper', tr.pickup === victim.id && !needPickup(s).includes(victim)
+    && !sendPickup(s, victim, s.people[1]));
+  ok('the panels show it', panel(s).includes(t('truck.pickup').replace('{n}', String(victim.id))) && personStatus(s, victim).includes(t('ps.truckComing'))
+    && pickupPanel(s, null).includes(t('ps.truckComing')));
   let alone = false, shown = false;
   run(s, 25, () => {
     if (tr.hauling && (victim.x !== tr.x || victim.y !== tr.y)) alone = true;
-    if (tr.hauling && panel(s).includes(t('truck.haul').replace('{n}', String(victim.id))) && side.personStatus(s, victim).includes(t('ps.truckCarried'))) shown = true;
+    if (tr.hauling && panel(s).includes(t('truck.haul').replace('{n}', String(victim.id))) && personStatus(s, victim).includes(t('ps.truckCarried'))) shown = true;
   });
   ok(`it is taken to a repair station (${victim.inside})`, !alone && shown && (victim.inside === 'repair' ? victim.at === shop.uid : !victim.injured));
   run(s, 25);
@@ -102,10 +106,10 @@ const SOUTH = { x: 750, y: 900 }; // Lowlands
   const [a, b, c] = s.people;
   damage(s, a, WEST); damage(s, b, SOUTH); damage(s, c, { x: 750, y: 150 });
   run(s, 0.4);
-  ok('each truck takes one robot; the third waits', new Set(s.trucks.map((tr) => tr.pickup)).size === 2 && ppl.needPickup(s).length === 1);
+  ok('each truck takes one robot; the third waits', new Set(s.trucks.map((tr) => tr.pickup)).size === 2 && needPickup(s).length === 1);
   let queued = 0;
-  run(s, 40, () => { queued = Math.max(queued, ppl.repairQueue(s, shop).length); });
-  ok(`with no free station they queue (${queued})`, queued >= 2 && ppl.insideAt(s, shop.uid, 'repair') === 1 && ppl.needPickup(s).length === 0);
+  run(s, 40, () => { queued = Math.max(queued, repairQueue(s, shop).length); });
+  ok(`with no free station they queue (${queued})`, queued >= 2 && insideAt(s, shop.uid, 'repair') === 1 && needPickup(s).length === 0);
 }
 // 5. No facility, another zone, or a robot already helped: no truck
 {
@@ -123,7 +127,7 @@ const SOUTH = { x: 750, y: 900 }; // Lowlands
   damage(s, far, { x: r.x + r.w / 2, y: r.y + r.h / 2 });
   s.trucks[0].pickup = -1; // busy for the moment
   damage(s, helped, WEST);
-  ppl.sendPickup(s, helped, helper);
+  sendPickup(s, helped, helper);
   run(s, 2);
   ok('robots in another zone, or with a helper on the way, are left alone', s.trucks[0].pickup === null && trucks.signalsFor(s, depot).length === 0);
 }
@@ -188,7 +192,7 @@ const SOUTH = { x: 750, y: 900 }; // Lowlands
   run(s, 1);
   shop.defect = true;
   run(s, 0.6);
-  ok('with nowhere to go it sets the robot down', tr.pickup === null && ppl.needPickup(s).includes(victim) && victim.x > WEST.x);
+  ok('with nowhere to go it sets the robot down', tr.pickup === null && needPickup(s).includes(victim) && victim.x > WEST.x);
   shop.defect = false;
   run(s, 1);
   s.people = s.people.filter((p) => p !== victim);
