@@ -20,13 +20,19 @@ work. BMAD's own GitHub and label setup is not used.
 
 | Group | Labels | Meaning |
 | --- | --- | --- |
-| Kind | `bug`, `enhancement`, `cleanup`, `documentation`, `accessibility` | `cleanup` = simpler or shared code, no behaviour change |
+| Type | `type:feature`, `type:fix`, `type:refactor`, `type:docs`, `type:chore` | Exactly one per issue, set when it is created; the release notes group by it |
+| Release level | `release:major`, `release:minor`, `release:patch`, `release:none` | Exactly one per issue; refactors, docs and most chores are `release:none` |
+| Topic | `accessibility` | Optional, beside the type |
 | Routing | `agent:claude`, `agent:codex`, `agent:copilot` | Which agent picks the issue up |
 | Lifecycle | `status:ready` → `status:in-progress` → `status:in-review` → `status:done` | Set by the owner and the agents |
 | Effort | `model:light`, `model:standard`, `model:deep` | Which model setting agents use |
 | Priority | `priority:low` … `priority:critical` | |
 | Review | `reviewer:claude`, `reviewer:codex`, `reviewer:copilot`; `review:pending`, `review:complete`, `review:changes-requested` | Cross-agent code review |
 | Owner testing | `test:passed`, `test:changes-needed` | Result of the owner's test on a deploy preview |
+
+A pull request that closes an issue takes the issue's type and release level; one with no issue to close carries both
+itself. The web forms in `.github/ISSUE_TEMPLATE/` set both labels; issues made with `gh` or the API need them added.
+`CLAUDE.md` (Tickets) gives the full rules.
 
 Copilot is assigned automatically by `.github/workflows/assign-copilot-on-label.yml` when an issue has
 `agent:copilot` and `status:ready`.

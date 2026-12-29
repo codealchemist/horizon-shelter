@@ -7,7 +7,13 @@ Design: the Game Design Document (GDD) in `docs/gdd/`, one file per section, ind
 ## Workflow
 - **Git:** commit directly on master. The remote is `origin` (GitHub, `codealchemist/horizon-shelter`). Commit only after the user says so, then ask about the next step. Push only when the user asks.
 - **Tickets:** work for later goes in GitHub Issues on `codealchemist/horizon-shelter` (`gh issue create`), never only in a chat message. File one for each planned feature, each bug found outside the current task, and each review finding that is skipped.
-  - Body: what is wrong or wanted, where in the code (files, functions), and how to check it is done. Labels: `bug`, `enhancement` or `cleanup`.
+  - Body: what is wrong or wanted, where in the code (files, functions), and how to check it is done.
+  - Labels: exactly one type and one release level, set when the issue is created. The release notes group by them, so never leave them to be guessed.
+    - Type: `type:feature` (players notice something new), `type:fix` (something did not work), `type:refactor` (simpler or shared code, no change players notice), `type:docs` (documentation only), `type:chore` (tooling, workflows, dependencies, setup).
+    - Release level: `release:major` (breaks saves or removes something players rely on), `release:minor` (feature), `release:patch` (fix, or a chore that changes the shipped game), `release:none` (refactor, docs and other chores).
+    - A BMAD story or spec that becomes an issue keeps its type: a quick-dev spec's `type:` maps `feature`, `bugfix`, `refactor` and `chore` to `type:feature`, `type:fix`, `type:refactor` and `type:chore`; a story with no type gets one before the issue is created.
+    - A pull request that closes an issue (`Fixes #12`) takes the issue's labels. A pull request with no issue to close carries both labels itself.
+    - The web forms in `.github/ISSUE_TEMPLATE/` set both labels; issues made with `gh` or the API need them added by hand.
   - Before starting work, check `gh issue list` for a matching issue; reference it in the commit (`Fixes #12`) so it closes when pushed.
   - `gh` is not signed in: it uses git's saved token for this repo, in the same command and never printed. Git keys it by repo path (`credential.useHttpPath`), so the path is required: `GITHUB_TOKEN="$(printf 'protocol=https\nhost=github.com\npath=codealchemist/horizon-shelter.git\n\n' | git credential fill | sed -n 's/^password=//p')" gh issue list -R codealchemist/horizon-shelter`. The local `gh` is old (1.11): no `gh label`; use `gh api` for labels.
 - **Check everything with one command:** `npm run check` runs types, sim tests and the build, and prints only failures.
