@@ -1,13 +1,13 @@
 import './style.css';
 import { runBots } from './bots';
-import { getLang, setLang } from './i18n';
+import { getLang, setLang, t } from './i18n';
 import { Install } from './install';
 import { Minimap } from './minimap';
 import { Renderer } from './render';
-import { AUTOSAVE, saveSlot } from './save';
+import { AUTOSAVE, autosaveDue, saveSlot } from './save';
 import { activeEvents, advanceClock, tick } from './sim';
 import { waveSounds } from './sound';
-import { createState, GameState, landBounds } from './state';
+import { createState, GameState, landBounds, log } from './state';
 import { loadTheme } from './theme';
 import type { World3D } from './three/world';
 import { UI } from './ui';
@@ -17,7 +17,6 @@ setLang(getLang());
 const install = new Install(window, navigator);
 let state: GameState = createState(1);
 let running = false;
-let lastWave = 1;
 const theme = loadTheme();
 const renderer = new Renderer(document.getElementById('map') as HTMLCanvasElement, theme);
 const minimap = new Minimap(document.querySelector('#minimap canvas') as HTMLCanvasElement, document.getElementById('minimap-home')!);
@@ -26,7 +25,6 @@ let world: World3D | null = null;
 /** A new or loaded game: play it, frame the whole map, and show it from the starting land. */
 function startGame(s: GameState) {
   state = s;
-  lastWave = s.wave.number;
   waveSounds.reset(s);
   renderer.fit();
   world?.reset();
@@ -90,7 +88,6 @@ const dev = {
     state.pendingReport = null;
     state.pendingVictory = false;
     ui.closeModal();
-    lastWave = state.wave.number;
     waveSounds.reset(state);
     ui.update();
     return dev.summary();
@@ -133,11 +130,12 @@ function frame(now: number) {
   const dt = running && !ui.paused ? realDt : 0;
   animationTime += dt;
   if (dt > 0) {
+    const previousPhase = state.wave.phase;
     tick(state, dt);
     runBots(state, dt);
-    if (state.wave.number !== lastWave) {
-      lastWave = state.wave.number;
-      saveSlot(AUTOSAVE, state);
+    if (autosaveDue(previousPhase, state.wave.phase)) {
+      const saved = saveSlot(AUTOSAVE, state);
+      log(state, t(saved ? 'autosaved' : 'autosaveFailed'), saved ? 'info' : 'bad');
     }
   }
   waveSounds.update(state);

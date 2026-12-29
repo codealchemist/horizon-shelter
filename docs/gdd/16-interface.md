@@ -55,7 +55,9 @@ In online games the report opens without pausing (§12).
 
 - **Welcome and pause menus:** new game (solo or co-op with bot allies), resume, saves, install, language; the version from `package.json` sits below the title.
 - **Install:** offered when supported (the browser's prompt on Chromium, home-screen or Dock steps on Safari); hidden once installed.
-- **Saves:** 3 manual slots and an autosave (each new wave and whenever the menu opens) in browser storage; export and import as JSON files.
+- **Saves:** Browser storage holds three manual slots and one autosave.
+  The game autosaves at the start of each alert so players can replay the event.
+  Players can export and import saves as JSON files.
   Saves from before the robots or from other software are rejected with a message.
   Saving over a used slot and deleting a save ask first, inside the menu, naming the slot, the wave and the date of the save.
   During a game, loading, importing and starting a new game also ask first, because the game in progress closes.

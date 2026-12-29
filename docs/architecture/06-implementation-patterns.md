@@ -50,7 +50,7 @@ These rules exist so that agents working in parallel make the same choice.
 - **Pause:** solo and local bots pause while any modal is open; online games never pause (ADR-15).
 - **Model loading:** procedural stand-in first, GLB swapped in when it and its sidecar pass their checks; failures are logged and the stand-in stays.
 - **Media loading** (epics 2, 4): the game never waits for the video or music; if a file is not cached or fails, the placeholder victory screen or silence is used.
-- **Saves:** autosave at each new wave and when the menu opens; old versions upgraded in `fromSaveFile`, unknown ones rejected with a message.
+- **Saves:** autosave at the start of each alert; old versions upgraded in `fromSaveFile`, unknown ones rejected with a message.
 
 ## Location patterns
 
