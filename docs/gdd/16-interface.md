@@ -59,6 +59,10 @@ In online games the report opens without pausing (§12).
   The game autosaves at the start of each alert so players can replay the event.
   Players can export and import saves as JSON files.
   Saves from before the robots or from other software are rejected with a message.
+  Saving over a used slot and deleting a save ask first, inside the menu, naming the slot, the wave and the date of the save.
+  During a game, loading, importing and starting a new game also ask first, because the game in progress closes.
+  Saving into an empty slot asks nothing, and neither does loading, importing or starting a game from the welcome menu.
+  Cancel has the focus, and Esc cancels the confirmation before it closes the menu.
 - **Language:** English and Spanish, switchable from the menu.
 
 ## Text rules

@@ -23,6 +23,7 @@ import {
   viewbarHtml,
 } from './ui/hud';
 import { runShortcut } from './ui/keys';
+import { MenuConfirm } from './ui/menu';
 import { Modal, modalHtml, modalKey } from './ui/modals';
 import { goLandscape, portraitPhone, rotateHtml } from './ui/screen';
 import { signalNote } from './ui/side/robot';
@@ -47,6 +48,10 @@ export class UI {
   modalTab = '';
   modalFilter = 'all';
   confirmUid: string | null = null;
+  /** The menu action waiting for a yes, because it replaces or erases a game. */
+  menuConfirm: MenuConfirm | null = null;
+  /** The menu's "Bot allies" checkbox: kept here so writing the menu again doesn't tick it back. */
+  menuBots = true;
   private pointerBusy = false;
   private pressedDisabled: HTMLElement | null = null;
   graphicsDirty = true;
@@ -87,7 +92,7 @@ export class UI {
     panel.addEventListener('change', (e) => this.onSoundInput(e, true));
     panel.addEventListener('input', (e) => onThemeInput(this, e.target as HTMLInputElement, false));
     panel.addEventListener('change', (e) => onThemeInput(this, e.target as HTMLInputElement, true));
-    this.els.modal.addEventListener('change', (e) => this.onModalFile(e));
+    this.els.modal.addEventListener('change', (e) => this.onModalChange(e));
     window.addEventListener('keydown', (e) => this.onKey(e));
     // Map taps pick plots; robots are picked from a building's list (or the Robots panel).
     renderer.onTap = (plot) => this.onMapTap(plot);
@@ -206,12 +211,15 @@ export class UI {
     this.installSteps = false;
     this.modalTab = '';
     this.modalFilter = 'all';
+    this.menuConfirm = null;
+    this.menuBots = true;
     this.renderModal();
   }
 
   closeModal() {
     if (!this.gameStarted) return; // the start menu stays until a game begins
     this.modal = null;
+    this.menuConfirm = null;
     this.els.modal.hidden = true;
     this.els.modal.innerHTML = '';
   }
@@ -228,8 +236,19 @@ export class UI {
     if (card) { card.dataset.key = key; card.scrollTop = keep; }
   }
 
-  private onModalFile(e: Event) {
+  /** Opens a confirmation in the menu, with Cancel focused. With null, cancels the open one and returns to its button. */
+  confirmInMenu(ask: MenuConfirm | null) {
+    const back = this.menuConfirm;
+    this.menuConfirm = ask;
+    this.renderModal();
+    const focus = ask ? 'cancelmenu' : back?.data;
+    this.els.modal.querySelector<HTMLElement>(`[data-act="${focus}"]`)?.focus({ preventScroll: true });
+    this.els.modal.querySelector('.menu-confirm')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  private onModalChange(e: Event) {
     const el = e.target as HTMLInputElement;
+    if (el.id === 'menu-bots') this.menuBots = el.checked;
     if (el.id !== 'game-file' || !el.files?.[0]) return;
     importGame(el.files[0]).then((st) => this.loadState(st)).catch((err) => {
       this.flash = `${t('loadFailed')}: ${err.message}`;
@@ -260,6 +279,7 @@ export class UI {
   redrawAll() {
     this.last = {};
     this.graphicsDirty = true;
+    this.menuConfirm = null;
     this.renderRotate();
     this.renderModal();
   }
