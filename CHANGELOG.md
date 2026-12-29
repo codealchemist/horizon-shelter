@@ -2,6 +2,24 @@
 
 Every release of this project, the newest first.
 
+## v1.3.0 (2026-12-29)
+
+This release protects your progress better. The main menu now asks for confirmation before you overwrite or delete a save, or load, import or start a game while another is in progress. The game also autosaves when the alert phase starts, so you can replay the event, and opening the menu no longer overwrites that autosave.
+
+The rest is work behind the scenes that does not change gameplay: updated design and architecture documentation, a safety check for releases, and the removal of leftover code.
+
+### Features
+
+- **Autosave when the alert phase starts, so the player can replay the event** (PR [#117](https://github.com/codealchemist/horizon-shelter/pull/117), issue [#115](https://github.com/codealchemist/horizon-shelter/issues/115)): The game now autosaves when the alert phase starts, so you can replay the event, and opening the menu no longer overwrites that autosave.
+- **Ask before a save, load, import, new game or delete replaces a game** (PR [#116](https://github.com/codealchemist/horizon-shelter/pull/116), issue [#114](https://github.com/codealchemist/horizon-shelter/issues/114)): The main menu now asks for confirmation before you overwrite or delete a save, or load, import or start a game while another is in progress.
+
+### Maintenance
+
+- **docs: game architecture (BMAD) and the owner's co-op decisions** (PR [#112](https://github.com/codealchemist/horizon-shelter/pull/112)): New architecture documentation gives a clear technical plan for future work such as online co-op, the victory video and the soundtrack.
+- **Check that release pull requests change only the version** (PR [#109](https://github.com/codealchemist/horizon-shelter/pull/109)): An automatic check makes releases safer by making sure a release changes only the version and the changelog.
+- **Replace the design doc with the BMAD GDD and refresh the BMAD docs** (PR [#108](https://github.com/codealchemist/horizon-shelter/pull/108)): The game's design documentation is rewritten to match how the game works today and to set out what is planned next.
+- **Remove the re-exports left by the hotspot split (step 9 of 99)** (PR [#113](https://github.com/codealchemist/horizon-shelter/pull/113), issue [#110](https://github.com/codealchemist/horizon-shelter/issues/110)): Leftover code from an earlier reorganization is removed, which makes the game easier to maintain without changing gameplay.
+
 ## v1.2.0 (2026-12-28)
 
 You can now win the game: climb into the harsher northern mountains, survive 20 waves and hold a claimed region there, then play on if you like. Strikes matter more for your robots, which build up damage and may need to be carried or trucked to a Repair Facility. In return, you can shelter single robots or whole crews, choose who does a repair and swap in spare batteries.
