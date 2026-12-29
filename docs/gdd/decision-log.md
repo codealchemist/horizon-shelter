@@ -19,4 +19,6 @@
 | 2026-12-28 | Success metrics: `npm run check` on every PR, performance targets, offline play, saves load; bot runs win at least half of 32-wave games in waves 21–26 with no collapse by wave 12 | Owner | §20 |
 | 2026-12-28 | Out of scope: the proposed list, except music: a soundtrack is in scope for the solo release | Owner | §17, §21 |
 | 2026-12-28 | v0.1 draft written from the old design doc, the code after PR #106 and the BMAD current-state docs; open items tagged `[ASSUMPTION]` | GDD workflow | §22 |
+| 2026-12-29 | Online games have no pause: menus, panels and reports don't stop the shared clock (from the game architecture, D3) | Owner | §12, §16, §22 |
+| 2026-12-29 | If the host leaves an online game, another player becomes host and the game goes on (from the game architecture, D4) | Owner | §12 |
 | 2026-12-28 | v1.0: all 10 open decisions answered by the owner; two small items left open (§22); implementation detail of the old doc (state snapshot JSON, dev camera slider ranges) left to code and `_bmad-output/` | GDD workflow | §22 |

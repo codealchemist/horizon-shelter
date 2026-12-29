@@ -51,3 +51,4 @@ Give a mechanic that needs more than a few words its own bullet instead of a lon
 | 22 | [Assumptions and Dependencies](22-assumptions-and-dependencies.md) | Assumptions, dependencies, open items |
 
 Decisions and version history: [decision-log.md](decision-log.md).
+How the game is built: the game architecture in [`docs/architecture/`](../architecture/architecture.md).

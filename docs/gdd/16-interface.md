@@ -32,6 +32,7 @@ With **Building badges** off, the counts at each building's bottom edge are hidd
 ## Event report (after-action brief)
 
 When an impact ends, the game pauses and shows a report for that event; past reports stay in the Reports tab.
+In online games the report opens without pausing (§12).
 
 - **Header:** wave, event(s), a grade `A–F` and a score out of 100.
 - **Score:** `55%` robots protected (`1 − (destroyed + 0.4 × damaged) ÷ robots`) + `30%` building damage blocked + `15%` Stability shielded − `4%` per destroyed building (max `−20%`).
