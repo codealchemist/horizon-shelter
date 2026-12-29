@@ -1,0 +1,26 @@
+name: Chore
+description: "Tooling, workflows, dependencies or setup."
+labels: ['type:chore', 'release:none']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This form sets the labels `type:chore` and `release:none`, which the release notes group by.
+        If it changes the shipped game, such as a dependency update, change `release:none` to `release:patch`.
+  - type: textarea
+    id: what
+    attributes:
+      label: What to do
+    validations:
+      required: true
+  - type: textarea
+    id: where
+    attributes:
+      label: Where in the code
+      description: Files and functions, if known.
+  - type: textarea
+    id: check
+    attributes:
+      label: How to check it is done
+    validations:
+      required: true

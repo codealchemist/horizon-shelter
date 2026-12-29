@@ -1,0 +1,26 @@
+name: Docs
+description: "Documentation only: GDD, architecture, README, agent notes."
+labels: ['type:docs', 'release:none']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This form sets the labels `type:docs` and `release:none`, which the release notes group by.
+        Docs do not change the version.
+  - type: textarea
+    id: what
+    attributes:
+      label: What to write or correct
+    validations:
+      required: true
+  - type: textarea
+    id: where
+    attributes:
+      label: Where in the code
+      description: Files and functions, if known.
+  - type: textarea
+    id: check
+    attributes:
+      label: How to check it is done
+    validations:
+      required: true
