@@ -15,6 +15,7 @@ Clicking the wave, Materials, Energy, robots or Stability block opens a panel wi
 - a headline number with its trend across waves, and up to three status chips;
 - one "what to do now" line, most urgent first, with a button when there is a direct action (Take cover, Regroup);
 - tabs: **Overview** (grouped cards with bars, meters, a Stability gauge, the wave timeline, warning levels), a filterable **list** (robots, producers, energy sources and consumers, past waves), and **How it works** (short rule cards that read their numbers from the game's settings).
+- Each robot row shows battery hours and damage below two bars, keeps the Worn badge, and lets you select the robot or order and cancel charging or maintenance.
 
 ## Building card
 

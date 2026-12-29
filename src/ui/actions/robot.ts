@@ -53,6 +53,7 @@ export const ROBOT_ACTIONS: Actions = {
   pcharge(c) {
     const p = robot(c), on = !p || !canCancelCharge(p);
     playResult(p && orderCharge(c.s, p, on), on ? 'order' : 'cancel');
+    c.ui.refreshInfo();
   },
   pdeselect({ ui }) { ui.renderer.selectedPerson = null; },
   // a robot picked from a building's list keeps the building selected: closing the robot goes back to it
@@ -89,6 +90,7 @@ export const ROBOT_ACTIONS: Actions = {
   pservice(c) {
     const p = robot(c), on = !p?.service;
     playResult(p && sendForService(c.s, p, on), on ? 'order' : 'cancel');
+    c.ui.refreshInfo();
   },
   pshelter(c) {
     const p = robot(c);
