@@ -38,6 +38,12 @@ function lost(before,after){
   }
   return undefined;
 }
+// Whether the new lines are one block: the entry for the version, right before an older
+// section or at the end. A changelog that did not exist has nothing to protect.
+function onlyAdds(before,after,version){
+  const start=after.findIndex(line=>heading(line)===version),end=start+after.length-before.length;
+  return !before.length||isDeepStrictEqual([...after.slice(0,start),...after.slice(end)],before)&&(end===after.length||after[end].startsWith('## '));
+}
 
 // changed: paths of all changed files. before and after: {path: {mode, text}} of the
 // three files, without the ones that do not exist. Returns what is wrong, or [].
@@ -73,6 +79,7 @@ export function releaseProblems({changed,before,after,title}){
   if(known.includes(version))problems.push('CHANGELOG.md already had an entry for '+version+'.');
   else if(found.length!==known.length+1||added[0]!==version)problems.push('CHANGELOG.md must get one new entry, for '+version+'. New ones: '+(added.join(', ')||'none')+'.');
   else if(found[0]!==version)problems.push('The entry for '+version+' is not the first one in CHANGELOG.md.');
+  else if(gone===undefined&&!onlyAdds(lines(text),changelog,version))problems.push('CHANGELOG.md changes outside the new entry for '+version+'.');
 
   const named=String(title).match(/(?<![\d.])\d+\.\d+\.\d+(?![\d.]*\d)/g)||[];
   if(named.length!==1||named[0]!==version)problems.push('The title of the pull request does not name the version '+version+'.');

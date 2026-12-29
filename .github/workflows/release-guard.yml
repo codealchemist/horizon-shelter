@@ -2,7 +2,10 @@
 # BranchValet made this file and release-guard.mjs. Its docs/releases.md describes them.
 name: Release check
 on:
-  pull_request:
+  # Not pull_request: that runs this file as the pull request has it, so a release could switch off
+  # its own check. This one runs the file of the default branch. Never check out or run anything of
+  # the pull request here.
+  pull_request_target:
     # edited: a new title counts too.
     types: [opened, synchronize, reopened, edited]
 permissions:
@@ -16,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      # The script comes from the base branch. Nothing of the pull request is checked out or run.
+      # The script comes from the same trusted commit as this file. Nothing of the pull request is checked out or run.
       - name: Only the version and the changelog
         env:
           GH_TOKEN: ${{ github.token }}
@@ -28,6 +31,6 @@ jobs:
           git clone -q --bare --filter=blob:none "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$RUNNER_TEMP/repo.git"
           cd "$RUNNER_TEMP/repo.git"
           git fetch -q origin "refs/pull/$NUMBER/head"
-          git show "refs/heads/$BASE:.github/workflows/release-guard.mjs" > "$RUNNER_TEMP/release-guard.mjs"
+          git show "$GITHUB_WORKFLOW_SHA:.github/workflows/release-guard.mjs" > "$RUNNER_TEMP/release-guard.mjs"
           title=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq .title)
           node "$RUNNER_TEMP/release-guard.mjs" --base "$(git rev-parse "refs/heads/$BASE")" --head "$HEAD" --title "$title"
