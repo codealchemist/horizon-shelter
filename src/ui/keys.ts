@@ -20,7 +20,8 @@ const SHORTCUTS: Shortcut[] = [
     key: 'ESCAPE',
     anytime: true,
     run(ui) {
-      if (ui.modal) ui.closeModal();
+      if (ui.menuConfirm) ui.confirmInMenu(null);
+      else if (ui.modal) ui.closeModal();
       else if (ui.confirmUid !== null) ui.confirmUid = null;
       else if (ui.gameStarted) ui.openModal({ kind: 'menu' });
     },

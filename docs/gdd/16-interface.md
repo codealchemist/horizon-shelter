@@ -57,6 +57,10 @@ In online games the report opens without pausing (§12).
 - **Install:** offered when supported (the browser's prompt on Chromium, home-screen or Dock steps on Safari); hidden once installed.
 - **Saves:** 3 manual slots and an autosave (each new wave and whenever the menu opens) in browser storage; export and import as JSON files.
   Saves from before the robots or from other software are rejected with a message.
+  Saving over a used slot and deleting a save ask first, inside the menu, naming the slot, the wave and the date of the save.
+  During a game, loading, importing and starting a new game also ask first, because the game in progress closes.
+  Saving into an empty slot asks nothing, and neither does loading, importing or starting a game from the welcome menu.
+  Cancel has the focus, and Esc cancels the confirmation before it closes the menu.
 - **Language:** English and Spanish, switchable from the menu.
 
 ## Text rules
