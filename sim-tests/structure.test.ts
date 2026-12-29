@@ -19,6 +19,9 @@ ok(`no line of the GDD is longer than 300 characters: one sentence per line (${p
 const index = read('docs/gdd/gdd.md');
 const sections = gdd.filter((path) => path !== 'docs/gdd/gdd.md').map((path) => path.slice('docs/gdd/'.length));
 ok(`the GDD's index links all ${sections.length} section files`, sections.length > 0 && sections.every((name) => index.includes(`(${name})`)));
+const linked = [...index.matchAll(/\]\(([\w-]+\.md)\)/g)].map((m) => m[1]);
+const broken = linked.filter((name) => !sections.includes(name));
+ok(`every file the GDD's index links exists (${broken.join(' ') || 'none missing'})`, linked.length > 0 && !broken.length);
 
 const before = (globalThis as any).matchMedia;
 const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });

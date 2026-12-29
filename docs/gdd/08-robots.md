@@ -18,7 +18,9 @@ Every robot is an individual on the map.
 ## Jobs
 
 - Each robot has at most one job (a building).
-  Nothing is built, repaired or operated without robots physically on site; an unstaffed building shows a red `👷 0` badge and produces, protects, researches and consumes nothing.
+  Nothing is built or repaired without robots physically on site.
+  A building that takes workers (§7) operates only with robots on site; unstaffed, it shows a red `👷 0` badge and produces, researches and consumes nothing.
+  Self-running buildings (§7) work with no robots once built: an unstaffed warehouse still raises the Materials cap, and domes, sewers and power plants still work.
 - Robots walk to their job and take `1 s` to get started.
 
 ## Places and protection

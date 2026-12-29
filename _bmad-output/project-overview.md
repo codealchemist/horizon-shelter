@@ -15,7 +15,7 @@ claiming land northward into the mountains and, from wave 21, holding one mounta
 The game plays solo or in "co-op" with 1 to 3 bot allies that run in the same browser (there is no networking yet;
 online co-op with other people is still a goal). It ships
 as an installable, offline-capable web app on Netlify, in English and Spanish, for desktop and phones (phones play in
-landscape). The current version in `package.json` is `1.0.0`; the README still calls the build a prototype.
+landscape). The current version in `package.json` is `1.2.0` (releases go through release pull requests); the README still calls the build a prototype.
 
 ## Project Classification
 
