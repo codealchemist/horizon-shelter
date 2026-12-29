@@ -98,5 +98,5 @@ export const ROBOT_ACTIONS: Actions = {
     playResult(p && b && shelterHere(c.s, b, [p]), 'order');
   },
   pspare(c) { const p = robot(c); playResult(p && orderSpare(c.s, p), 'order'); },
-  serviceworn({ ui, s }) { playResult(serviceWorn(s), 'order'); if (ui.modal) ui.renderModal(); },
+  serviceworn({ ui, s }) { playResult(serviceWorn(s), 'order'); ui.refreshInfo(); },
 };

@@ -65,7 +65,7 @@ export class Crowd {
   }
 
   /** Loads the Blender robot and its sidecar; on failure the capsules stay. */
-  load() {
+  load(onReady: () => void) {
     loadModelWithParts(new GLTFLoader(), 'robot', ['hip', 'leg_x']).then(({ root, parts }) => {
       const part = (name: string) => {
         const o = root.getObjectByName(name) as THREE.Mesh | undefined;
@@ -87,6 +87,7 @@ export class Crowd {
       this.group.remove(this.capsule);
       this.group.add(fig.body, fig.legs, fig.head, fig.light);
       this.fig = fig;
+      onReady();
     }).catch((e) => console.warn(`Robot model not loaded; robots stay capsules.\n${e instanceof Error ? e.message : e}`));
   }
 

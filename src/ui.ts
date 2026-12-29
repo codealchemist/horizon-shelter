@@ -34,6 +34,7 @@ export { readForecastExpanded } from './ui/forecast';
 
 export class UI {
   tab: Tab = 'build';
+  requestRedraw?: () => void;
   /** Overview = display-only 3D city; map = the interactive 2D map. */
   view: View = 'overview';
   /** Set by main once the 3D world is up. */
@@ -53,6 +54,7 @@ export class UI {
   /** The menu's "Bot allies" checkbox: kept here so writing the menu again doesn't tick it back. */
   menuBots = true;
   private pointerBusy = false;
+  private updateDeferred = false;
   private pressedDisabled: HTMLElement | null = null;
   graphicsDirty = true;
   gameStarted = false;
@@ -82,7 +84,7 @@ export class UI {
     document.addEventListener('click', (e) => this.onClick(e));
     // Don't swap DOM under a pressed pointer, or the click is lost.
     document.addEventListener('pointerdown', () => (this.pointerBusy = true));
-    window.addEventListener('pointerup', () => setTimeout(() => (this.pointerBusy = false), 0));
+    window.addEventListener('pointerup', () => setTimeout(() => this.releasePointer(), 0));
     // Browsers send no click from a switched-off button, only the pointer events.
     document.addEventListener('pointerdown', (e) => this.onPointer(e));
     document.addEventListener('pointerup', (e) => this.onPointer(e));
@@ -188,6 +190,7 @@ export class UI {
 
   /** The "turn your phone sideways" screen, shown by CSS on upright phones. */
   private renderRotate() {
+    this.requestRedraw?.();
     document.getElementById('rotate')!.innerHTML = rotateHtml();
     document.getElementById('drawer-btn')!.title = t('panels');
   }
@@ -208,6 +211,7 @@ export class UI {
 
   openModal(m: Modal) {
     this.modal = m;
+    this.requestRedraw?.();
     this.installSteps = false;
     this.modalTab = '';
     this.modalFilter = 'all';
@@ -219,6 +223,7 @@ export class UI {
   closeModal() {
     if (!this.gameStarted) return; // the start menu stays until a game begins
     this.modal = null;
+    this.requestRedraw?.();
     this.menuConfirm = null;
     this.els.modal.hidden = true;
     this.els.modal.innerHTML = '';
@@ -286,10 +291,19 @@ export class UI {
 
   /** An order given from inside an info panel (cover, regroup) shows its result there at once. */
   refreshInfo() {
-    if (this.modal?.kind === 'info') this.renderModal();
+    if (this.modal?.kind !== 'info') return;
+    this.renderModal();
+    this.requestRedraw?.();
   }
 
   // ── Keys, clicks and inputs ───────────────────────────────────────────────
+
+  private releasePointer() {
+    this.pointerBusy = false;
+    if (!this.updateDeferred) return;
+    this.updateDeferred = false;
+    this.requestRedraw?.();
+  }
 
   private onKey(e: KeyboardEvent) { runShortcut(this, e); }
 
@@ -313,6 +327,7 @@ export class UI {
   /** Saves the theme and redraws the Graphics or Dev tab. */
   themeChanged() {
     saveTheme(this.theme);
+    this.requestRedraw?.();
     this.graphicsDirty = true;
   }
 
@@ -348,7 +363,11 @@ export class UI {
       s.pendingVictory = false;
       this.openModal({ kind: 'victory' });
     }
-    if (this.pointerBusy) return;
+    if (this.pointerBusy) {
+      // While paused there is no periodic update to retry after the click.
+      this.updateDeferred = this.paused;
+      return;
+    }
     this.set('hud', hudHtml(s));
     this.set('phasebar', phasebarHtml(s));
     this.renderForecast(s);

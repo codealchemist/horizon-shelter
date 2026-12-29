@@ -103,7 +103,10 @@ export class Renderer {
 
   // ── Camera & input ────────────────────────────────────────────────────────
 
+  requestRedraw?: () => void;
+
   resize() {
+    this.requestRedraw?.();
     this.dpr = Math.min(2, window.devicePixelRatio || 1);
     const r = this.canvas.getBoundingClientRect();
     this.size = { w: r.width, h: r.height };
