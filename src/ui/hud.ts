@@ -1,10 +1,9 @@
-// What is always on screen: the header, the phase bar, the view bar, the recovery banner and the latest messages.
-import { DISASTER_DEFS, PHASES } from '../config';
+// What is always on screen: the header, the phase bar, the recovery banner and the latest messages.
+import { PHASES } from '../config';
 import { shelterCounts } from '../cover';
 import { t } from '../i18n';
 import { needPickup } from '../pickup';
-import { Area, areaKey, AREAS } from '../render';
-import { energy, forecast } from '../sim';
+import { energy } from '../sim';
 import {
   activeEvents,
   clock,
@@ -16,16 +15,7 @@ import {
   lowBattery,
   materialCap,
 } from '../state';
-import { areaAction, areaShortcut } from './areas';
-import {
-  esc,
-  fmt,
-  keyAttrs,
-  keyCap,
-  r0,
-} from './helpers';
-
-export type View = 'overview' | 'map';
+import { esc, fmt, r0 } from './helpers';
 
 /** The header: one button per resource, then alerts and Take cover. */
 export function hudHtml(s: GameState): string {
@@ -55,23 +45,7 @@ export function hudHtml(s: GameState): string {
 /** The wave's phases, with a cursor at the present. */
 export function phasebarHtml(s: GameState): string {
   const segs = PHASES.map((p) => `<div class="seg ph-${p.id}" style="flex:${p.end - p.start}"></div>`).join('');
-  return `${segs}<div class="cursor" style="left:${((s.wave.elapsedSec / s.wave.durationSec) * 100).toFixed(2)}%"></div>`;
-}
-
-/** Overview: [Overview][Map]. Map: [🌍] followed by one chip per area (⚠ when it's threatened). */
-export function viewbarHtml(s: GameState, view: View, cur: Area | null): string {
-  if (view === 'overview') {
-    return (['overview', 'map'] as View[]).map((v) =>
-      `<button class="${view === v ? 'on' : ''}" data-act="view:${v}">${v === 'overview' ? '🌍' : '🗺'} ${t('view.' + v)}</button>`).join('');
-  }
-  const fc = forecast(s);
-  const risk = new Set([...(fc.revealed && !s.wave.impactEnded ? fc.riskSectors : []), ...activeEvents(s).flatMap((e) => DISASTER_DEFS[e].sectors)]);
-  const chips = AREAS.map((a, i) => {
-    const on = cur !== null && areaKey(cur) === areaKey(a);
-    const label = t(a.sector === 'perimeter' ? `area.perimeter.${a.wing}` : `area.${a.sector}`);
-    return `<button class="${on ? 'on' : ''} ${risk.has(a.sector) ? 'risk' : ''}" data-act="${areaAction(a)}"${keyAttrs(areaShortcut(i))}>${risk.has(a.sector) ? '⚠ ' : ''}${label}${keyCap(areaShortcut(i))}</button>`;
-  }).join('');
-  return `<button data-act="view:overview" title="${t('view.overview')}">🌍</button><span class="sep"></span>${chips}`;
+  return `${segs}<div class="cursor" style="left:${((s.wave.elapsedSec / s.wave.durationSec) * 100).toFixed(1)}%"></div>`;
 }
 
 export function bannerHtml(s: GameState): string {

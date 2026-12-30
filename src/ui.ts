@@ -14,21 +14,16 @@ import { disabledAction, runAction } from './ui/actions/index';
 import { areaAt } from './ui/areas';
 import { compactCard, forecastHtml, readForecastExpanded, saveForecastExpanded } from './ui/forecast';
 import { goalCard, goalSummary } from './ui/goal';
-import {
-  bannerHtml,
-  hudHtml,
-  phasebarHtml,
-  tickerHtml,
-  View,
-  viewbarHtml,
-} from './ui/hud';
+import { bannerHtml, hudHtml, phasebarHtml, tickerHtml } from './ui/hud';
 import { runShortcut } from './ui/keys';
+import { renderLive } from './ui/live';
 import { MenuConfirm } from './ui/menu';
 import { Modal, modalHtml, modalKey } from './ui/modals';
 import { goLandscape, portraitPhone, rotateHtml } from './ui/screen';
 import { signalNote } from './ui/side/robot';
 import { renderSidePanel, Tab, tabsHtml } from './ui/sidePanel';
 import { onThemeInput } from './ui/themeEdit';
+import { View, viewbarHtml } from './ui/viewbar';
 
 export { readForecastExpanded } from './ui/forecast';
 
@@ -81,6 +76,11 @@ export class UI {
     for (const id of ['hud', 'phasebar', 'forecast-header', 'forecast-info', 'goals', 'impact-clock', 'banner', 'ticker', 'signal-note', 'tabs', 'panel', 'modal', 'viewbar', 'view-hint', 'pip-btn']) {
       this.els[id] = document.getElementById(id)!;
     }
+    const insets = new ResizeObserver(() => {
+      if (this.view === 'map') this.renderer.measureInsets();
+    });
+    insets.observe(this.els.viewbar);
+    insets.observe(this.els['impact-clock']);
     document.addEventListener('click', (e) => this.onClick(e));
     // Don't swap DOM under a pressed pointer, or the click is lost.
     document.addEventListener('pointerdown', () => (this.pointerBusy = true));
@@ -203,8 +203,11 @@ export class UI {
 
   set(id: string, html: string) {
     if (this.last[id] === html) return;
+    const root = this.els[id];
+    const livePanel = id === 'panel' && (this.tab === 'build' || this.tab === 'research');
+    const live = livePanel || ['hud', 'phasebar', 'goals', 'impact-clock', 'forecast-info', 'banner'].includes(id);
+    renderLive(root, iconize(html), live);
     this.last[id] = html;
-    this.els[id].innerHTML = iconize(html);
   }
 
   // ── Modals ────────────────────────────────────────────────────────────────
@@ -375,9 +378,8 @@ export class UI {
     this.set('ticker', tickerHtml(s));
     this.set('signal-note', signalNote(s));
     this.set('viewbar', this.viewbar(s));
-    if (this.view === 'map') this.renderer.measureInsets();
     this.set('view-hint', t('view.hint'));
-    this.els['pip-btn'].title = t('view.pip');
+    if (this.els['pip-btn'].title !== t('view.pip')) this.els['pip-btn'].title = t('view.pip');
     this.set('tabs', tabsHtml(this.tab));
     renderSidePanel(this, s);
   }
@@ -393,7 +395,8 @@ export class UI {
 
   private renderForecast(s: GameState) {
     const expanded = compactCard.matches ? this.compactExpanded : this.desktopExpanded;
-    this.els['forecast-header'].setAttribute('aria-expanded', String(expanded));
+    const header = this.els['forecast-header'];
+    if (header.ariaExpanded !== String(expanded)) header.setAttribute('aria-expanded', String(expanded));
     this.set('forecast-header', `<span>${t('forecast')}</span><span>${t('goals')}</span><i aria-hidden="true"></i>`);
     const { summary, details } = forecastHtml(s);
     this.set('impact-clock', summary);
@@ -402,8 +405,9 @@ export class UI {
   }
 
   private renderBanner(s: GameState) {
-    this.els.banner.hidden = !s.shelter.inRecoveryMode;
-    if (!s.shelter.inRecoveryMode) return;
+    const hidden = !s.shelter.inRecoveryMode;
+    if (this.els.banner.hidden !== hidden) this.els.banner.hidden = hidden;
+    if (hidden) return;
     this.set('banner', bannerHtml(s));
   }
 }
