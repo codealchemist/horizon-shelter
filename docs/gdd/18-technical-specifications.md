@@ -16,6 +16,9 @@ Targets set by the owner on 2026-12-28, to be measured:
 - First playable screen in under 5 s on a fresh visit over broadband; under 2 s on an installed, offline start.
 - The simulation runs in fixed steps (0.25 s; 0.5 s when fast-forwarding and in headless runs) and must stay deterministic enough for headless tests and bot balance runs.
 
+To save work, screens faster than 100 Hz draw about every second frame (60 a second at 120 Hz).
+Shadows refresh 20 times a second and the map preview 8.
+
 ## Platform-specific details
 
 - **Phones:** landscape lock and fullscreen where the browser allows it (Android); a turn-your-phone screen elsewhere; side panels slide in; High quality off by default.

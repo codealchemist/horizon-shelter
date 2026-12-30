@@ -26,6 +26,7 @@ try {
     strokeRect: () => calls.push('outline'),
   };
   const ctx = new Proxy(known, { get: (o, k: string) => o[k] ?? (() => {}) });
+  (globalThis as any).document.createElement = () => ({ getContext: () => ctx }); // the pictures of free plots
   const theme = defaultTheme();
   const canvas = { width: 400, height: 300, getContext: () => ctx, getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 300 }), addEventListener() {} };
   const renderer = new Renderer(canvas, theme);

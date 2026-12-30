@@ -103,8 +103,10 @@ const WALK_CYCLE = 0.26;
 const PAD_GEO = new THREE.CylinderGeometry(PLOT_SIZE * 0.47, PLOT_SIZE * 0.5, 6, 8);
 const PAD_MAT = new THREE.MeshLambertMaterial({ color: '#7d786c' });
 /** The corner preview of the overview, shown beside the map: frames per second, and pixels per CSS pixel. */
-const PIP_FPS = 12;
+const PIP_FPS = 8;
 const PIP_RES = 0.5;
+/** The sun's shadows are drawn again this often (what casts them moves slowly), not on every frame. */
+const SHADOW_FPS = 20;
 
 /** The map camera: the map point at the middle of the screen, and CSS pixels per map unit (render.ts `cam`). */
 export interface MapView { x: number; y: number; zoom: number }
@@ -145,6 +147,8 @@ export class World3D {
     canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; last: number;
     /** Off-screen image it is drawn into, read back without waiting on the GPU (busy until it arrives). */
     target: THREE.WebGLRenderTarget | null; busy: boolean;
+    /** The pixels read back, and the picture shown: made once per size. */
+    px: Uint8Array; img: ImageData;
   } | null = null;
   /** Canvas size in CSS pixels. */
   private size = { w: 1, h: 1 };
@@ -194,6 +198,8 @@ export class World3D {
   private hover: string | null = null;
   private quality: Quality = 'high';
   private ready = false;
+  /** When the shadows were last drawn (ms); 0: draw them on the next frame. */
+  private shadowsAt = 0;
 
   onSectorTap: (sector: SectorId, x: number, y: number) => void = () => {};
   /** The land that exists (starting map and claimed regions): the ground covers it. Offered land is not drawn. */
@@ -222,6 +228,7 @@ export class World3D {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false; // see refreshShadows
     this.outline = new OutlineEffect(this.renderer, { defaultThickness: 0.0042, defaultColor: [0.09, 0.07, 0.06], defaultAlpha: 0.9 });
 
     const sc = this.scene;
@@ -374,6 +381,7 @@ export class World3D {
     this.quality = q;
     this.renderer.shadowMap.enabled = q === 'high';
     this.sun.castShadow = q === 'high';
+    this.shadowsAt = 0;
     this.scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; });
     this.resize();
   }
@@ -390,7 +398,7 @@ export class World3D {
 
   /** The canvas for the corner preview: the overview at a low frame rate and resolution, while the map is open. */
   setPreview(canvas: HTMLCanvasElement) {
-    this.pip = { canvas, ctx: canvas.getContext('2d')!, last: 0, target: null, busy: false };
+    this.pip = { canvas, ctx: canvas.getContext('2d')!, last: 0, target: null, busy: false, px: new Uint8Array(), img: new ImageData(1, 1) };
     new ResizeObserver(() => {
       const r = canvas.getBoundingClientRect();
       canvas.width = Math.max(1, Math.round(r.width * PIP_RES));
@@ -691,6 +699,7 @@ export class World3D {
     this.camera.position.x += Math.sin(time * 0.05) * 18;
     this.camera.lookAt(this.camTarget);
 
+    this.refreshShadows(dt);
     if (!this.map) {
       this.render(this.camera);
       this.placeLabels(s, this.drawBatteries(s));
@@ -728,6 +737,17 @@ export class World3D {
     this.padCrates.instanceMatrix.needsUpdate = true;
   }
 
+  /**
+   * The shadows don't depend on the camera, so the overview, the map and the preview share them. A paused redraw (dt 0)
+   * may be the last frame, so it always draws them.
+   */
+  private refreshShadows(dt: number) {
+    const now = performance.now();
+    if (dt > 0 && this.shadowsAt && now - this.shadowsAt < 1000 / SHADOW_FPS - 4) return; // 4 ms: frames never land exactly on time
+    this.shadowsAt = now;
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
   private render(cam: THREE.Camera) {
     if (this.quality === 'high') this.outline.render(this.scene, cam);
     else this.renderer.render(this.scene, cam);
@@ -744,21 +764,19 @@ export class World3D {
       pip.target?.dispose();
       pip.target = new THREE.WebGLRenderTarget(w, h);
       pip.target.texture.colorSpace = THREE.SRGBColorSpace; // stored like the screen, so the bytes read back are ready to show
+      pip.px = new Uint8Array(w * h * 4);
+      pip.img = new ImageData(w, h);
     }
-    const target = pip.target;
+    const { target, px, img } = pip;
     const res = this.resolution.clone();
     this.resolution.set(w, h); // line widths are in pixels of the image they are drawn into
-    this.renderer.shadowMap.autoUpdate = false; // the sun's shadows don't depend on the camera: reuse the map pass's
     this.renderer.setRenderTarget(target);
     this.renderer.render(this.scene, this.camera); // no ink outlines: too fine to see at this size, and they double the work
     this.renderer.setRenderTarget(null);
-    this.renderer.shadowMap.autoUpdate = true;
     this.resolution.copy(res);
     pip.busy = true;
-    const px = new Uint8Array(w * h * 4);
     this.renderer.readRenderTargetPixelsAsync(target, 0, 0, w, h, px)
       .then(() => {
-        const img = new ImageData(w, h);
         const row = w * 4;
         for (let y = 0; y < h; y++) img.data.set(px.subarray((h - 1 - y) * row, (h - y) * row), y * row); // rows come bottom-up
         pip.ctx.putImageData(img, 0, 0);
@@ -1288,6 +1306,7 @@ export class World3D {
     if (key === this.landKey) return;
     const first = this.landKey === '';
     this.landKey = key;
+    this.shadowsAt = 0;
     this.land = landBounds(s);
     if (!s.regions.some((r) => r.id === this.focusId)) this.focusId = 'home';
     this.hover = null; // region ids restart at r1 in each game, so an old id could match a new region
@@ -1408,6 +1427,7 @@ export class World3D {
     this.fitCamera();
     this.camera.position.copy(this.camBase);
     this.camera.lookAt(this.camTarget);
+    this.renderer.shadowMap.needsUpdate = true;
     this.outline.render(this.scene, this.camera);
     const out = document.createElement('canvas');
     out.width = w; out.height = h;

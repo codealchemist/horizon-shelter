@@ -121,9 +121,10 @@ Both commands run the real game code in Node with no browser (`setup.ts` stubs `
 | `src/three/buildingModels.ts` | Loads the building, cargo drone, ally drone, truck, scaffolding and rubble models (`public/models/<type>.glb`, every type, each with its `<type>.parts.json` sidecar) and swaps them into shown buildings; lights keep their glow, other meshes turn toon |
 | `src/three/partsFormat.ts` | The model parts sidecar format and its checks (plain code, used by the sim tests) |
 | `src/three/modelParts.ts` | Loads a model with its sidecar, checks one against the other, finds lights, spinning parts and the scan beam start in a model or its copies |
+| `src/three/mergeModel.ts` | Fewer draw calls: merges a loaded model's meshes, with their colours stored per vertex, into one per part that moves on its own and one per light colour; the props use it too |
 | `src/three/fx.ts` | Disaster effects (meteors, lightning, flood water, cracks, rain/snow/embers/dust) and lighting mood |
 | `src/scatter.ts` | Where scenery props go (seeded; clear of plots, river and cliffs; junk near the town, plants by the river; ground cover and set pieces by feature on new land); plain math, tested in `sim-tests/scenery.test.ts` |
-| `src/three/scenery.ts` | Loads the scenery kit (`public/models/scenery.glb`) and draws the scattered props, one instanced batch per part |
+| `src/three/scenery.ts` | Loads the scenery kit (`public/models/scenery.glb`) and draws the scattered props, one instanced batch per kind |
 | `src/three/crowd.ts` | Robots in the 3D world as instanced batches: the Blender walking utility robot (`public/models/robot.glb` + `robot.parts.json` for hip height and leg offset; body, two swinging legs, visor head with paint by id, beacon in the team colour that goes dark when flat or damaged; chassis = status colour), capsules until it loads |
 | `art/robot.py` | Blender script for the walking utility robot; its vertex colours hold the part palette, with tint-able parts white |
 | `art/run_in_blender.py` | Runs a script from `art/` in the sandboxed Blender, with `art/lib_blender.py` (shared modelling helpers, part roles for the sidecar, ambient occlusion, export with a closed-mesh check) in front; `--check`, `-v`, `--pull DIR` (models and their sidecars); `art/BLENDER_NOTES.md` is the guide to both |
