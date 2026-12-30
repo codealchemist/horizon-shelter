@@ -209,8 +209,8 @@ const held = (s: any) => sim.goalProgress(s).held;
       ok(`${lang}: all three steps and pending value visible`, [t('goal.pending'), t('goal.holdShort'), t('goal.claim'), t('goal.hold')].every(label => panel().includes(label)));
       ok(`${lang}: the short hold label retains the full tooltip and accessible name`, panel().includes(`title="${t('goal.hold')}"`) && panel().includes(`aria-label="${t('goal.hold')}"`));
       s.wave.elapsedSec = s.wave.durationSec / 2;
-      ok(`${lang}: mid-wave progress fills both rings fractionally with a rounded label`,
-        [panel(), goal.goalSummary(s)].every(h => h.includes('--fill:2.5%') && h.includes('>3%</span>')));
+      ok(`${lang}: mid-wave progress rounds both ring fills to match the label`,
+        [panel(), goal.goalSummary(s)].every(h => h.includes('--fill:3%') && h.includes('>3%</span>')));
       s.wave.elapsedSec = 0;
       const lines: Record<string, string> = {};
       const card = Object.assign(Object.create(UI.prototype), {

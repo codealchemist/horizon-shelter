@@ -9,7 +9,7 @@ const fill = (key: string, vars: Record<string, string | number>) =>
   Object.entries(vars).reduce((text, [k, v]) => text.replace(`{${k}}`, String(v)), t(key));
 
 function ring(progress: number, label: string, tone = '', accessible = label) {
-  const percent = Math.min(100, progress * 100);
+  const percent = Math.round(Math.min(100, progress * 100));
   return `<span class="ring${tone}" style="--fill:${percent}%" role="img" aria-label="${accessible}">${label}</span>`;
 }
 

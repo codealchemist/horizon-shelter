@@ -114,7 +114,7 @@ export function buildingCard(s: GameState, b: Building, theme: Theme, confirmUid
       <div class="bc-title"><b>${t('b.' + b.type)}${b.reinforced ? ` <span title="${t('reinf.on')}">🏰</span>` : ''}</b><span class="muted small">${plotTitle(s, { sector: b.sector, slot: b.slotIndex })}</span></div>
       <button class="x" data-act="deselect">✕</button>
     </header>
-    <div class="sbar thin bc-hp"><div style="width:${Math.max(0, hpPct) * 100}%;background:${hpPct < 0.35 ? 'var(--bad)' : hpPct < 0.75 ? 'var(--warn)' : 'var(--good)'}"></div></div>
+    <div class="sbar thin bc-hp"><div style="width:${Math.round(Math.max(0, hpPct) * 100)}%;background:${hpPct < 0.35 ? 'var(--bad)' : hpPct < 0.75 ? 'var(--warn)' : 'var(--good)'}"></div></div>
     <div class="bc-chips">${stateChips(b)}</div>
     <p class="muted small">${t('bd.' + b.type)}${note ? ` ${note}` : ''}</p>
     ${facts.length ? `<dl class="bc-facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}
