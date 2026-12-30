@@ -294,7 +294,8 @@ export class Renderer {
     const cw = canvas.width / this.dpr, ch = canvas.height / this.dpr;
     this.clampCam();
     const z = this.cam.zoom * this.dpr;
-    ctx.setTransform(z, 0, 0, z, (cw / 2 - this.cam.x * this.cam.zoom) * this.dpr, (ch / 2 - this.cam.y * this.cam.zoom) * this.dpr);
+    const left = (cw / 2 - this.cam.x * this.cam.zoom) * this.dpr, top = (ch / 2 - this.cam.y * this.cam.zoom) * this.dpr;
+    ctx.setTransform(z, 0, 0, z, left, top);
     const area = this.area ? areaRect(this.area) : null;
     if (area) {
       // the open area stands out as a card: the land around it is dimmed, and nothing outside it is labelled
@@ -312,10 +313,10 @@ export class Renderer {
     }
 
     this.drawRisk(s, time);
-    this.drawPlots(s);
+    this.drawPlots(s, z, left, top);
     this.drawPowerLines(s, time);
     this.drawCoverage(s);
-    for (const b of s.buildings) this.drawBuilding(b, time);
+    for (const b of this.shown(s)) this.drawBuilding(b, time);
     const charging = new ChargingRows();
     this.drawPeople(s, time, charging);
     this.drawSelection(time); // under the badges, so its outline never crosses their text
@@ -346,32 +347,60 @@ export class Renderer {
     }
   }
 
-  /** Free plots: a dashed square with a "+". */
-  private drawPlots(s: GameState) {
+  /** Whether a plot is in the open area (always, on the whole map). */
+  private inArea(p: Plot) { return !this.area || inRect(areaRect(this.area), p.x, p.y); }
+
+  /** The buildings in the open area: marks on the others would be clipped away. */
+  private shown(s: GameState) {
+    return this.area ? s.buildings.filter((b) => { const p = this.plotOf(b); return p && this.inArea(p); }) : s.buildings;
+  }
+
+  /** Free plots in the open area: a dashed square with a "+". `z`, `left`, `top`: map to device pixels, as set in draw. */
+  private drawPlots(s: GameState, z: number, left: number, top: number) {
     const { ctx } = this;
+    const taken = new Set(s.buildings.map((b) => `${b.sector}:${b.slotIndex}`));
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0); // the pictures are in device pixels: placed on whole ones they stay sharp
+    for (const p of PLOTS) {
+      if (taken.has(`${p.sector}:${p.slotIndex}`) || !this.inArea(p)) continue;
+      const img = this.plotImage(p.tags, z);
+      ctx.drawImage(img, Math.round(p.x * z + left - img.width / 2), Math.round(p.y * z + top - img.height / 2));
+    }
+    ctx.restore();
+  }
+
+  /** Pictures of a free plot by its tags, at `plotScale` device pixels per map unit (drawing blurred shadows is slow). */
+  private plotImages = new Map<string, HTMLCanvasElement>();
+  private plotScale = 0;
+  private plotImage(tags: PlotTag[], scale: number): HTMLCanvasElement {
+    if (scale !== this.plotScale) { this.plotImages.clear(); this.plotScale = scale; }
+    const key = tags.join();
+    const cached = this.plotImages.get(key);
+    if (cached) return cached;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 2 * Math.ceil((PLOT_SIZE / 2 + 1) * scale + 8); // 8: room for the shadow
+    const ctx = canvas.getContext('2d')!;
+    ctx.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2);
     const h = PLOT_SIZE / 2;
     ctx.setLineDash([8, 6]);
     ctx.lineWidth = 2;
-    ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+    ctx.strokeStyle = tags.includes('acid') ? 'rgba(182,240,60,0.8)' : 'rgba(255,255,255,0.6)';
     ctx.fillStyle = 'rgba(255,255,255,0.75)';
     ctx.font = '28px system-ui';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 4;
-    for (const p of PLOTS) {
-      if (s.buildings.some((b) => b.sector === p.sector && b.slotIndex === p.slotIndex)) continue;
-      ctx.strokeStyle = p.tags.includes('acid') ? 'rgba(182,240,60,0.8)' : 'rgba(255,255,255,0.6)';
-      ctx.strokeRect(p.x - h, p.y - h, PLOT_SIZE, PLOT_SIZE);
-      ctx.fillText('+', p.x, p.y - (p.tags.length ? 10 : 0));
-      // what the plot is like: one small icon per tag along its bottom edge
-      const sz = 20, gap = 3, w = p.tags.length * (sz + gap) - gap;
-      p.tags.forEach((tag, i) => {
-        const [name, color] = TAG_IMG[tag];
-        const img = iconImage(name, color);
-        if (img) ctx.drawImage(img, p.x - w / 2 + i * (sz + gap), p.y + h - sz - 8, sz, sz);
-      });
-    }
-    ctx.shadowBlur = 0;
-    ctx.setLineDash([]);
+    ctx.strokeRect(-h, -h, PLOT_SIZE, PLOT_SIZE);
+    ctx.fillText('+', 0, tags.length ? -10 : 0);
+    // what the plot is like: one small icon per tag along its bottom edge
+    const sz = 20, gap = 3, w = tags.length * (sz + gap) - gap;
+    let loaded = true;
+    tags.forEach((tag, i) => {
+      const img = iconImage(...TAG_IMG[tag]);
+      if (img.complete) ctx.drawImage(img, -w / 2 + i * (sz + gap), h - sz - 8, sz, sz);
+      else loaded = false;
+    });
+    if (loaded) this.plotImages.set(key, canvas);
+    return canvas;
   }
 
   private drawSelection(time: number) {
@@ -568,7 +597,7 @@ export class Renderer {
    */
   private drawBadges(s: GameState) {
     const ratio = energy(s).ratio;
-    for (const b of s.buildings) {
+    for (const b of this.shown(s)) {
       const p = this.plotOf(b);
       if (!p) continue;
       const cut = b.type !== 'main_shelter' ? coverageAt(s, p.x, p.y, ratio) : 0;

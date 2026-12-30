@@ -1,6 +1,6 @@
 import './style.css';
 import { runBots } from './bots';
-import { shouldDrawFrame } from './frame';
+import { shouldDrawFrame, tooSoon } from './frame';
 import { getLang, setLang, t } from './i18n';
 import { Install } from './install';
 import { Minimap } from './minimap';
@@ -159,6 +159,9 @@ function frame(now: number) {
     if (hidden) scheduleFrame();
     return;
   }
+
+  // Fast screens (120 Hz and up): the game doesn't need every frame. `lastFrame` is null while paused.
+  if (!paused && tooSoon(now, lastFrame)) { scheduleFrame(); return; }
 
   redraw = false;
   // A visibility entry may still be queued when the first visible frame arrives.

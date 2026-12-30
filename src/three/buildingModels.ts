@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { BUILDING_TYPES, BuildingType } from '../config';
 import { PIECE_KINDS, PieceKind, setModelTemplate, setPieceTemplate } from './models';
 import { loadModelWithParts, resolveParts, ModelParts, ValueKey } from './modelParts';
+import { mergeModel } from './mergeModel';
 import { toonCopy } from './scenery';
 
 /** Buildings that have a made model: all of them (art/main_shelter.py, art/buildings.py). */
@@ -36,7 +37,7 @@ export function loadBuildingModels(onLoaded: (type: BuildingType) => void) {
     loadModelWithParts(loader, type, ['height'])
       .then(({ root, parts }) => {
         toonAllButLights(root, parts, mats);
-        setModelTemplate(type, root, parts);
+        setModelTemplate(type, root, mergeModel(root, parts));
         onLoaded(type);
       })
       .catch((e) => console.warn(`Model for ${type} not loaded; using the built-in one.\n${e instanceof Error ? e.message : e}`));
@@ -54,7 +55,9 @@ export function loadPieceModels(onLoaded: (kind: PieceKind) => void) {
     loadModelWithParts(loader, kind, PIECE_VALUES[kind])
       .then(({ root, parts }) => {
         toonAllButLights(root, parts, mats, (mesh) => { mesh.userData.team = (mesh.material as THREE.Material).name === 'team'; });
-        setPieceTemplate(kind, root, parts);
+        // scaffold tiers and rubble variants are copied one by one (models.ts): each merges on its own
+        const pieces = kind === 'scaffold' || kind === 'rubble' ? [...root.children] : [];
+        setPieceTemplate(kind, root, mergeModel(root, parts, pieces));
         onLoaded(kind);
       })
       .catch((e) => console.warn(`Model for the ${kind} not loaded; using the built-in one.\n${e instanceof Error ? e.message : e}`));
