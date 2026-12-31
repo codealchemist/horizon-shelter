@@ -2,6 +2,26 @@
 
 Every release of this project, the newest first.
 
+## v1.4.0 (2026-12-31)
+
+You can now check each robot’s damage and battery level side by side in the Robots list. From there, you can also order or cancel charging and maintenance.
+
+The game uses less processing power to draw the world, map and panels, and when paused or running in a hidden tab. Progress rings now match the percentages they show.
+
+### Features
+
+- **Show each robot's damage in the robots list, with quick charge and maintenance buttons** (PR [#120](https://github.com/codealchemist/horizon-shelter/pull/120), issue [#118](https://github.com/codealchemist/horizon-shelter/issues/118)): You can now see each robot’s damage alongside its battery level and order or cancel charging and maintenance directly from the Robots list.
+
+### Fixes
+
+- **Cut the CPU cost of drawing the 3D world in game** (PR [#128](https://github.com/codealchemist/horizon-shelter/pull/128), issue [#126](https://github.com/codealchemist/horizon-shelter/issues/126)): Drawing the 3D world and map now takes less processing power, with fewer frame updates on screens above 100 Hz.
+- **Stop rewriting the header, goals and phase bar several times a second when nothing visible changed** (PR [#127](https://github.com/codealchemist/horizon-shelter/pull/127), issue [#125](https://github.com/codealchemist/horizon-shelter/issues/125)): The header, goals, phase bar and other panels now update more efficiently, and progress rings match their displayed percentages.
+- **Stop rendering and per-frame work while the game is paused or the tab is hidden** (PR [#124](https://github.com/codealchemist/horizon-shelter/pull/124), issue [#122](https://github.com/codealchemist/horizon-shelter/issues/122)): The game uses less processing power when paused or when its browser tab is hidden.
+
+### Maintenance
+
+- **Add a type and a release level to every issue** (PR [#121](https://github.com/codealchemist/horizon-shelter/pull/121)): New issue forms automatically assign labels to help group changes more accurately in release notes.
+
 ## v1.3.0 (2026-12-29)
 
 This release protects your progress better. The main menu now asks for confirmation before you overwrite or delete a save, or load, import or start a game while another is in progress. The game also autosaves when the alert phase starts, so you can replay the event, and opening the menu no longer overwrites that autosave.
